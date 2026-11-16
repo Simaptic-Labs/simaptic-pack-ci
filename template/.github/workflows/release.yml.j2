@@ -1,12 +1,9 @@
 name: Release
-
 on:
   push:
     tags: ['v*']
-
 permissions:
   contents: write
-
 jobs:
   pack:
     uses: BC-SECURITY/empire-pack-ci/.github/workflows/pack.yml@{{ empire_pack_ci }}
