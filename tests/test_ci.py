@@ -258,10 +258,23 @@ def _generate_with(pack, body):
     return generate.main([str(pack), "--empire", str(EMPIRE)])
 
 
+def _assert_checkout_rootdir(out):
+    """The run must use the checkout's pytest.ini; a mis-parsed ``--pack PATH``
+    moves the rootdir elsewhere and the failure would be for another reason."""
+    assert f"rootdir: {EMPIRE}\n" in out
+    assert "configfile: pytest.ini" in out
+
+
 @pytest.mark.slow
 @needs_empire
 def test_failing_module_fails_generate(pack, capsys):
     assert _generate_with(pack, "        raise RuntimeError('boom')\n        note = 1") == 1
+    captured = capsys.readouterr()
+    err = captured.err
+    _assert_checkout_rootdir(captured.out)
+    assert "pack generation failed (pytest exit 1)" in err
+    assert "error: E " in err and "cifix_gen" in err and "Error generating script" in err
+    assert "read outside" not in err
 
 
 @pytest.mark.slow
@@ -271,6 +284,52 @@ def test_core_source_read_fails_generate(pack, capsys):
     assert core.is_file()
     body = f"        note = len(Path({str(core)!r}).read_bytes())"
     assert _generate_with(pack, body) == 1
+    captured = capsys.readouterr()
+    err = captured.err
+    _assert_checkout_rootdir(captured.out)
+    assert "read outside the installed pack's module_source" in err
+    assert str(core) in err
+    assert "Error generating script" not in err
+
+
+def test_generate_passes_pack_as_one_argument(pack, tmp_path, monkeypatch):
+    """``--pack PATH`` as two arguments is read by pytest as a path argument and
+    moves the rootdir off the checkout; it must be one ``--pack=PATH`` argument."""
+    empire = tmp_path / "empire"
+    (empire / "empire/test").mkdir(parents=True)
+    (empire / generate.TEST).write_text("")
+    seen = {}
+
+    def fake_run(command, **kwargs):
+        seen["command"] = command
+        return subprocess.CompletedProcess(command, 0, stdout="ok\n")
+
+    monkeypatch.setattr(generate.subprocess, "run", fake_run)
+    assert generate.main([str(pack), "--empire", str(empire)]) == 0
+    root = (pack / "pack").resolve()
+    assert f"--pack={root}" in seen["command"]
+    assert "--pack" not in seen["command"]
+    assert str(root) not in seen["command"]
+
+
+def test_generate_failure_names_the_cause(pack, tmp_path, monkeypatch, capsys):
+    empire = tmp_path / "empire"
+    (empire / "empire/test").mkdir(parents=True)
+    (empire / generate.TEST).write_text("")
+    out = (
+        "E   AssertionError: m [powershell]: read outside the installed pack's "
+        "module_source (/x): /core/powerview.ps1\n"
+        "ERROR    empire.server.core.module_service:x.py:1 noise\n"
+        "FAILED empire/test/test_pack_generation.py::test_pack_generation[m]\n"
+    )
+    monkeypatch.setattr(
+        generate.subprocess,
+        "run",
+        lambda c, **k: subprocess.CompletedProcess(c, 1, stdout=out),
+    )
+    assert generate.main([str(pack), "--empire", str(empire)]) == 1
+    err = capsys.readouterr().err
+    assert "read outside" in err and "FAILED empire/test" in err and "noise" not in err
 
 
 # --- package and publish_entry -------------------------------------------

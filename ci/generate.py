@@ -14,6 +14,7 @@ CI, on a throwaway checkout.
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -67,16 +68,35 @@ def main(argv: list[str] | None = None) -> int:
             f"--pack={root}",
             "-p",
             "no:cacheprovider",
+            "-rfE",
+            "--tb=short",
         ],
         cwd=empire,
         env=env,
         check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
     )
+    sys.stdout.write(result.stdout)
+    if not result.returncode:
+        return 0
     return report(
         [f"pack generation failed (pytest exit {result.returncode})"]
-        if result.returncode
-        else []
+        + failure_lines(result.stdout)
     )
+
+
+def failure_lines(output: str, limit: int = 30) -> list[str]:
+    """The lines that say why pytest failed: the FAILED/ERROR summary and the
+    ``E`` lines of each traceback (an audit violation or a generation error)."""
+    lines = [
+        line.rstrip()
+        for line in output.splitlines()
+        if line.startswith(("FAILED ", "E  ")) or re.match(r"ERROR \S+::", line)
+    ]
+    return lines[:limit] or ["pytest printed no FAILED/ERROR lines: see its output above"]
 
 
 if __name__ == "__main__":
