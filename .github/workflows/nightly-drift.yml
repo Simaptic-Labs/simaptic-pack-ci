@@ -1,5 +1,8 @@
 name: Nightly drift
 # Remote-only (after S2): report packs whose lock lags the manifest head.
+# Credentials (R3): a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner
+# BC-SECURITY). One minted read-only token clones every listed pack over HTTPS
+# with command-scoped auth; nothing persists.
 on:
   schedule:
     - cron: '17 3 * * *'
@@ -18,14 +21,21 @@ jobs:
           path: ci
       - name: Install PyYAML
         run: python3 -m pip install pyyaml
+      - name: Mint a read-only token for the pack clones
+        id: app-token
+        uses: actions/create-github-app-token@v2 # TODO(S2): pin to SHA
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          permission-contents: read
       - name: Clone every listed pack
         env:
-          GIT_SSH_COMMAND: ssh -i /tmp/bot_key -o StrictHostKeyChecking=accept-new
-          KEY: ${{ secrets.CI_SSH_KEY_BOT }}
+          TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          trap 'rm -f /tmp/bot_key' EXIT
-          install -m 600 /dev/null /tmp/bot_key
-          printf '%s\n' "$KEY" > /tmp/bot_key
+          b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$b64"
+          hdr="AUTHORIZATION: basic $b64"
           mkdir packs
           python3 - <<'PY' > packs.txt
           import yaml
@@ -33,7 +43,8 @@ jobs:
           print("\n".join(sorted({p for e in m.values() for p in e["packs"]})))
           PY
           while read -r pack; do
-            git clone -q "git@github.com:BC-SECURITY/empire-pack-${pack}-sponsors.git" \
+            git -c http.extraheader="$hdr" clone -q \
+              "https://github.com/BC-SECURITY/empire-pack-${pack}-sponsors.git" \
               "packs/empire-pack-${pack}-sponsors"
           done < packs.txt
       - name: Lag report

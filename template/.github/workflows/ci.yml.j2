@@ -11,5 +11,5 @@ jobs:
     with:
       empire-ref: v8
     secrets:
-      {% raw %}CI_SSH_KEY_BOT: ${{ secrets.CI_SSH_KEY_BOT }}
-      CI_GITHUB_TOKEN_BOT: ${{ secrets.CI_GITHUB_TOKEN_BOT }}{% endraw %}
+      {% raw %}CI_APP_ID: ${{ secrets.CI_APP_ID }}
+      CI_APP_PRIVATE_KEY: ${{ secrets.CI_APP_PRIVATE_KEY }}{% endraw %}

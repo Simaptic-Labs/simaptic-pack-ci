@@ -2,11 +2,12 @@ name: Pack CI
 # Reusable workflow for the module pack repositories (spec R3). Callers pin it
 # by full commit SHA; the jobs check out their helper scripts at that same SHA
 # (read back from the caller's own `uses:` line), so a pack's CI is exactly the
-# pinned commit. Credentials: CI_SSH_KEY_BOT in ssh-agent plus an insteadOf
-# rewrite for git, CI_GITHUB_TOKEN_BOT as EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN
-# and for cross-repo PRs and release assets. GITHUB_TOKEN is never used
-# cross-repo. Jobs that run pack-supplied code (validate, generate) get the SSH
-# key only for the Empire clone and never the token.
+# pinned commit. Credentials: a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner
+# BC-SECURITY). Each job mints a short-lived, least-privilege installation token
+# with actions/create-github-app-token. GITHUB_TOKEN is never used cross-repo.
+# Jobs that run pack-supplied code (validate, generate) hold the token only as a
+# step output: it is used command-scoped for the Empire clone, never written to
+# $GITHUB_ENV or a persisted remote, and the scrub step runs before pack code.
 on:
   workflow_call:
     inputs:
@@ -20,9 +21,9 @@ on:
         type: boolean
         default: false
     secrets:
-      CI_SSH_KEY_BOT:
+      CI_APP_ID:
         required: false
-      CI_GITHUB_TOKEN_BOT:
+      CI_APP_PRIVATE_KEY:
         required: false
 permissions:
   contents: read
@@ -55,27 +56,35 @@ jobs:
         with:
           path: pack-repo
           persist-credentials: false
+      - name: Mint a token (clone empire-pack-ci and Empire)
+        id: app-token
+        uses: actions/create-github-app-token@v2 # TODO(S2): pin to SHA
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: |
+            Empire-Sponsors
+            empire-pack-ci
+          permission-contents: read
       - name: Check out empire-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
           repository: BC-SECURITY/empire-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: ci
           fetch-depth: 0
       - name: Python and poetry
         uses: ./ci/.github/actions/poetry
-      - name: Credentials
-        uses: ./ci/.github/actions/credentials
-        with:
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
       - name: Empire
         uses: ./ci/.github/actions/empire
         with:
           ref: ${{ inputs.empire-ref }}
-      - name: Forget the SSH key before pack code runs
-        uses: ./ci/.github/actions/forget-ssh
+          token: ${{ steps.app-token.outputs.token }}
+      - name: Scrub credentials before pack code runs
+        uses: ./ci/.github/actions/scrub-credentials
       - name: Validate
         run: poetry -C empire run python ci/ci/validate.py pack-repo --empire empire
   drift:
@@ -87,12 +96,21 @@ jobs:
         with:
           path: pack-repo
           persist-credentials: false
+      - name: Mint a token (clone empire-pack-ci)
+        id: app-token
+        uses: actions/create-github-app-token@v2 # TODO(S2): pin to SHA
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: empire-pack-ci
+          permission-contents: read
       - name: Check out empire-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
           repository: BC-SECURITY/empire-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: ci
           fetch-depth: 0
@@ -118,29 +136,37 @@ jobs:
         with:
           path: pack-repo
           persist-credentials: false
+      - name: Mint a token (clone empire-pack-ci and Empire)
+        id: app-token
+        uses: actions/create-github-app-token@v2 # TODO(S2): pin to SHA
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: |
+            Empire-Sponsors
+            empire-pack-ci
+          permission-contents: read
       - name: Check out empire-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
           repository: BC-SECURITY/empire-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: ci
           fetch-depth: 0
       - name: Python and poetry
         uses: ./ci/.github/actions/poetry
-      - name: Credentials
-        uses: ./ci/.github/actions/credentials
-        with:
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
       - name: Empire
         id: empire
         uses: ./ci/.github/actions/empire
         with:
           ref: ${{ matrix.empire-ref }}
-      - name: Forget the SSH key before pack code runs
+          token: ${{ steps.app-token.outputs.token }}
+      - name: Scrub credentials before pack code runs
         if: steps.empire.outputs.skip != 'true'
-        uses: ./ci/.github/actions/forget-ssh
+        uses: ./ci/.github/actions/scrub-credentials
       - name: Generate against a checkout with core module_source removed
         if: steps.empire.outputs.skip != 'true'
         run: poetry -C empire run python ci/ci/generate.py pack-repo --empire empire
@@ -154,12 +180,23 @@ jobs:
         with:
           path: pack-repo
           persist-credentials: false
+      - name: Mint a token (clone empire-pack-ci and the registry)
+        id: app-token
+        uses: actions/create-github-app-token@v2 # TODO(S2): pin to SHA
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: |
+            empire-pack-ci
+            Empire-Plugin-Registry-Sponsors
+          permission-contents: read
       - name: Check out empire-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
           repository: BC-SECURITY/empire-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: ci
           fetch-depth: 0
@@ -168,7 +205,7 @@ jobs:
         with:
           repository: BC-SECURITY/Empire-Plugin-Registry-Sponsors
           ref: 8.x
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: registry
       - name: Set up Python
@@ -205,21 +242,32 @@ jobs:
           path: pack-repo
           persist-credentials: false
           fetch-depth: 0
+      - name: Mint a token (release on this repo, read empire-pack-ci)
+        id: app-token
+        uses: actions/create-github-app-token@v2 # TODO(S2): pin to SHA
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: |
+            ${{ github.event.repository.name }}
+            empire-pack-ci
+          permission-contents: write
       - name: Check out empire-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
           repository: BC-SECURITY/empire-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: ci
           fetch-depth: 0
-      - name: Credentials
-        uses: ./ci/.github/actions/credentials
-        with:
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
-          github-token: ${{ secrets.CI_GITHUB_TOKEN_BOT }}
-          export-token: true
+      - name: Export the marketplace token for Empire
+        env:
+          TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          echo "::add-mask::$TOKEN"
+          echo "EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -238,7 +286,7 @@ jobs:
         id: upload
         working-directory: pack-repo
         env:
-          GH_TOKEN: ${{ secrets.CI_GITHUB_TOKEN_BOT }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           ARCHIVE: ${{ steps.build.outputs.archive }}
         run: |
           gh release create "$GITHUB_REF_NAME" "../dist/$ARCHIVE" "../dist/$ARCHIVE.sha256" \
@@ -257,27 +305,39 @@ jobs:
         with:
           path: pack-repo
           persist-credentials: false
+      - name: Mint a token (open the registry PR)
+        id: app-token
+        uses: actions/create-github-app-token@v2 # TODO(S2): pin to SHA
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: |
+            empire-pack-ci
+            Empire-Plugin-Registry-Sponsors
+          permission-contents: write
+          permission-pull-requests: write
       - name: Check out empire-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
           repository: BC-SECURITY/empire-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: ci
           fetch-depth: 0
-      - name: Credentials
-        uses: ./ci/.github/actions/credentials
-        with:
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
-          github-token: ${{ secrets.CI_GITHUB_TOKEN_BOT }}
-          export-token: true
+      - name: Export the marketplace token for Empire
+        env:
+          TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          echo "::add-mask::$TOKEN"
+          echo "EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
       - name: Check out the registry (8.x)
         uses: actions/checkout@v7
         with:
           repository: BC-SECURITY/Empire-Plugin-Registry-Sponsors
           ref: 8.x
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: registry
       - name: Set up Python
@@ -288,7 +348,8 @@ jobs:
         run: python -m pip install pyyaml
       - name: Add the registry entry and open a PR on 8.x
         env:
-          GH_TOKEN: ${{ secrets.CI_GITHUB_TOKEN_BOT }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TOKEN: ${{ steps.app-token.outputs.token }}
           ASSET_URL: ${{ needs.package.outputs.asset-url }}
           SHA256: ${{ needs.package.outputs.sha256 }}
           VERSION: ${{ needs.package.outputs.version }}
@@ -297,12 +358,16 @@ jobs:
             --pack-yaml pack-repo/pack/plugin.yaml --registry registry/registry.yaml
           name=$(basename "$GITHUB_REPOSITORY")
           branch="pack/$name-$VERSION"
+          # Push over HTTPS with command-scoped auth so no token persists in the
+          # registry clone's config; origin stays tokenless.
+          b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$b64"
           cd registry
           git config user.name "empire-pack-ci"
           git config user.email "noreply@bc-security.org"
           git checkout -b "$branch"
           git commit -am "$name $VERSION"
-          git push origin "$branch"
+          git -c http.extraheader="AUTHORIZATION: basic $b64" push origin "$branch"
           # Opened for review: nothing merges automatically.
           gh pr create --repo BC-SECURITY/Empire-Plugin-Registry-Sponsors --base 8.x \
             --head "$branch" --title "$name $VERSION" \

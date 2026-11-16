@@ -1,11 +1,19 @@
 name: Empire checkout
 description: >-
   Clone BC-SECURITY/Empire-Sponsors at a ref (a branch or tag, or "latest-tag" for
-  the newest stable v8.* tag) into ./empire and install it with poetry. Run the poetry
-  and credentials actions first.
+  the newest stable v8.* tag) into ./empire and install it with poetry. The clone
+  and the latest-tag ls-remote use a GitHub App installation token over HTTPS with
+  command-scoped auth (git -c http.extraheader=...), so the token is never written
+  to the clone's config and origin stays tokenless. Run the poetry action first.
 inputs:
   ref:
     description: Branch, tag or "latest-tag"
+    required: true
+  token:
+    description: >-
+      A GitHub App installation token with contents:read on Empire-Sponsors. Used
+      command-scoped for the HTTPS clone and ls-remote; never persisted, never put
+      in $GITHUB_ENV.
     required: true
 outputs:
   skip:
@@ -21,11 +29,16 @@ runs:
       shell: bash
       env:
         REF: ${{ inputs.ref }}
+        TOKEN: ${{ inputs.token }}
       run: |
-        url=git@github.com:BC-SECURITY/Empire-Sponsors.git
+        echo "::add-mask::$TOKEN"
+        b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+        echo "::add-mask::$b64"
+        hdr="AUTHORIZATION: basic $b64"
+        url=https://github.com/BC-SECURITY/Empire-Sponsors.git
         test_file=empire/test/test_pack_generation.py
         if [ "$REF" = latest-tag ]; then
-          tags=$(git ls-remote --tags --refs --sort=-v:refname "$url" 'v8.*' \
+          tags=$(git -c http.extraheader="$hdr" ls-remote --tags --refs --sort=-v:refname "$url" 'v8.*' \
             | sed 's|.*refs/tags/||')
           # The newest stable tag; a pre-release only when there is no stable one.
           REF=$(echo "$tags" | grep -v -- '-' | head -n1 || true)
@@ -35,7 +48,7 @@ runs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          git clone --depth 1 --branch "$REF" "$url" empire
+          git -c http.extraheader="$hdr" clone --depth 1 --branch "$REF" "$url" empire
           if [ ! -f "empire/$test_file" ]; then
             echo "::notice::$REF has no $test_file; skipping the latest-tag leg"
             rm -rf empire
@@ -43,7 +56,7 @@ runs:
             exit 0
           fi
         else
-          git clone --depth 1 --branch "$REF" "$url" empire
+          git -c http.extraheader="$hdr" clone --depth 1 --branch "$REF" "$url" empire
         fi
         echo "skip=false" >> "$GITHUB_OUTPUT"
     - name: Install Empire

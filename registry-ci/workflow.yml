@@ -1,9 +1,13 @@
 name: Registry CI
 # Copied into Empire-Plugin-Registry-Sponsors (8.x) at S2 (spec R5). Pin
 # EMPIRE_PACK_CI_SHA to a full empire-pack-ci commit SHA when copying; the job
-# refuses anything else. Credentials as in R3: CI_SSH_KEY_BOT for the git clones,
-# CI_GITHUB_TOKEN_BOT (as EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN) for the
-# private release assets. GITHUB_TOKEN is never used cross-repo.
+# refuses anything else. Credentials (R3): a GitHub App (CI_APP_ID +
+# CI_APP_PRIVATE_KEY, owner BC-SECURITY). One minted read-only token clones
+# empire-pack-ci and Empire over HTTPS (command-scoped, nothing persisted) and is
+# exported as EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN so the check can read the
+# private pack release assets. The git clone auth is scrubbed before the registry
+# check runs; the read-only marketplace token stays, as before. GITHUB_TOKEN is
+# never used cross-repo.
 on:
   pull_request:
     branches: ['8.x']
@@ -32,30 +36,35 @@ jobs:
           ref: 8.x
           path: base
           persist-credentials: false
+      - name: Mint a read-only token for the clones and the marketplace
+        id: app-token
+        uses: actions/create-github-app-token@v2 # TODO(S2): pin to SHA
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          permission-contents: read
       - name: Check out empire-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
           repository: BC-SECURITY/empire-pack-ci
           ref: ${{ env.EMPIRE_PACK_CI_SHA }}
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: ci
       - name: Python and poetry
         uses: ./ci/.github/actions/poetry
-      - name: Credentials
-        uses: ./ci/.github/actions/credentials
-        with:
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
       - name: Empire
         uses: ./ci/.github/actions/empire
         with:
           ref: v8
-      - name: Forget the SSH key
-        uses: ./ci/.github/actions/forget-ssh
+          token: ${{ steps.app-token.outputs.token }}
+      - name: Scrub the clone credentials
+        uses: ./ci/.github/actions/scrub-credentials
       - name: Registry checks
         env:
           EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN: >-
-            ${{ secrets.CI_GITHUB_TOKEN_BOT }}
+            ${{ steps.app-token.outputs.token }}
         run: >
           poetry -C empire run python ci/registry-ci/check.py --base base/registry.yaml
           --head head/registry.yaml --empire empire

@@ -2,6 +2,11 @@ name: Shared sync
 # Remote-only (after S2): when the manifest changes on main, open a sync PR in
 # every pack the manifest lists. Locally, tools/sync_shared.py makes the
 # sync/<sha> branches and nothing here runs.
+# Credentials (R3): a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner
+# BC-SECURITY). The sync job mints a token scoped to the one pack it touches
+# (contents + pull-requests: write). The pack checkout stays persist-credentials:
+# false; the branch is pushed over HTTPS with command-scoped auth so no token
+# persists in the clone.
 on:
   push:
     branches: [main]
@@ -39,13 +44,23 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           path: ci
+      - name: Mint a token for this pack
+        id: app-token
+        uses: actions/create-github-app-token@v2 # TODO(S2): pin to SHA
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: empire-pack-${{ matrix.pack }}-sponsors
+          permission-contents: write
+          permission-pull-requests: write
       - name: Check out the pack
         uses: actions/checkout@v7
         with:
           repository: BC-SECURITY/empire-pack-${{ matrix.pack }}-sponsors
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          token: ${{ steps.app-token.outputs.token }}
           fetch-depth: 0
-          persist-credentials: true
+          persist-credentials: false
           path: packs/empire-pack-${{ matrix.pack }}-sponsors
       - name: Install PyYAML
         run: python3 -m pip install pyyaml
@@ -55,11 +70,14 @@ jobs:
           packs --ci-repo ci
       - name: Open the sync PR
         env:
-          GH_TOKEN: ${{ secrets.CI_GITHUB_TOKEN_BOT }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TOKEN: ${{ steps.app-token.outputs.token }}
         working-directory: packs/empire-pack-${{ matrix.pack }}-sponsors
         run: |
           if git rev-parse --verify -q "sync/$GITHUB_SHA" >/dev/null; then
-            git push origin "sync/$GITHUB_SHA"
+            b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+            echo "::add-mask::$b64"
+            git -c http.extraheader="AUTHORIZATION: basic $b64" push origin "sync/$GITHUB_SHA"
             gh pr create --head "sync/$GITHUB_SHA" \
               --title "chore: sync shared sources to empire-pack-ci ${GITHUB_SHA::12}" \
               --body "Updates the shared files, the lock and the workflow pin together (spec R4)."
