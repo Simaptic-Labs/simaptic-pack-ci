@@ -20,6 +20,16 @@ on:
         description: Package, upload and open the registry PR (tag v* only).
         type: boolean
         default: false
+      build-bofs:
+        description: Build the pack's BOFs with MinGW. Set by BOF pack repos; PS
+          and Python packs leave it off.
+        type: boolean
+        default: false
+      skip-publish:
+        description: Skip the registry PR after a release. Use for first-release
+          smoke tests so the dry-run does not noise the registry.
+        type: boolean
+        default: false
     secrets:
       CI_APP_ID:
         required: false
@@ -47,15 +57,53 @@ jobs:
             | head -n1 | sed -E 's/.*@([0-9a-f]{40}).*/\1/')
           [ -n "$sha" ] || { echo "::error::$file must pin empire-pack-ci by full commit SHA"; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-  validate:
+  bof-build:
+    name: Build BOFs with MinGW
+    if: ${{ inputs.build-bofs }}
     runs-on: ubuntu-latest
     needs: pin
     steps:
       - name: Check out the pack
         uses: actions/checkout@v7
         with:
+          persist-credentials: false
+      - name: Install MinGW-w64 (x86_64 and i686)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-mingw-w64-x86-64 gcc-mingw-w64-i686
+      - name: make
+        run: make
+      - name: Collect built .o files
+        run: |
+          find pack/module_source/bof -name '*.o' -print > /tmp/bofs.list
+          [ -s /tmp/bofs.list ] || { echo "::error::make produced no .o files under pack/module_source/bof/"; exit 1; }
+          echo "::notice::Built $(wc -l < /tmp/bofs.list) .o files"
+      - name: Upload built .o as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bof-build
+          path: pack/module_source/bof/**/*.o
+          if-no-files-found: error
+          retention-days: 7
+  validate:
+    runs-on: ubuntu-latest
+    # bof-build may be skipped (PS/Python packs) or must have succeeded.
+    if: ${{ always() && (needs.bof-build.result == 'success' || needs.bof-build.result
+      == 'skipped') }}
+    needs: [pin, bof-build]
+    steps:
+      - name: Check out the pack
+        uses: actions/checkout@v7
+        with:
           path: pack-repo
           persist-credentials: false
+      - name: Restore built .o into the pack
+        if: ${{ inputs.build-bofs }}
+        uses: actions/download-artifact@v4
+        with:
+          name: bof-build
+          path: pack-repo/pack/module_source/bof
       - name: Mint a token (clone empire-pack-ci and Empire)
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
@@ -125,7 +173,9 @@ jobs:
   generate:
     name: generate (${{ matrix.empire-ref }})
     runs-on: ubuntu-latest
-    needs: pin
+    if: ${{ always() && (needs.bof-build.result == 'success' || needs.bof-build.result
+      == 'skipped') }}
+    needs: [pin, bof-build]
     strategy:
       fail-fast: false
       matrix:
@@ -136,6 +186,12 @@ jobs:
         with:
           path: pack-repo
           persist-credentials: false
+      - name: Restore built .o into the pack
+        if: ${{ inputs.build-bofs }}
+        uses: actions/download-artifact@v4
+        with:
+          name: bof-build
+          path: pack-repo/pack/module_source/bof
       - name: Mint a token (clone empire-pack-ci and Empire)
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
@@ -228,9 +284,11 @@ jobs:
           [ -z "$TAG" ] || args+=(--tag "$TAG")
           python ci/ci/metadata.py pack-repo --registry registry/registry.yaml "${args[@]}"
   package:
-    if: ${{ inputs.release }}
+    # bof-build may be skipped (PS/Python packs) or must have succeeded.
+    if: ${{ inputs.release && (needs.bof-build.result == 'success' || needs.bof-build.result
+      == 'skipped') }}
     runs-on: ubuntu-latest
-    needs: [pin, validate, drift, generate, metadata]
+    needs: [pin, validate, drift, generate, metadata, bof-build]
     outputs:
       asset-url: ${{ steps.upload.outputs.asset-url }}
       sha256: ${{ steps.build.outputs.sha256 }}
@@ -274,29 +332,47 @@ jobs:
           python-version: '3.14'
       - name: Install PyYAML
         run: python -m pip install pyyaml
-      - name: Build the archive and check it against git archive
+      - name: Build the source archive and check it against git archive
         id: build
         run: |
           python ci/ci/package.py pack-repo --tag "$GITHUB_REF_NAME" --out dist
-          archive=$(ls dist/*.tar.gz)
+          archive=$(ls dist/*.tar.gz | grep -v -- '-bofs\.tar\.gz$')
           echo "sha256=$(cut -d' ' -f1 "$archive.sha256")" >> "$GITHUB_OUTPUT"
           echo "archive=$(basename "$archive")" >> "$GITHUB_OUTPUT"
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - name: Download built .o from bof-build
+        if: ${{ inputs.build-bofs }}
+        uses: actions/download-artifact@v4
+        with:
+          name: bof-build
+          path: pack-repo/pack/module_source/bof
+      - name: Build the BOF archive
+        if: ${{ inputs.build-bofs }}
+        id: build-bofs
+        run: |
+          python ci/ci/package_bofs.py pack-repo --tag "$GITHUB_REF_NAME" --out dist
+          bof_archive=$(ls dist/*-bofs.tar.gz)
+          echo "archive=$(basename "$bof_archive")" >> "$GITHUB_OUTPUT"
       - name: Upload to the private release
         id: upload
         working-directory: pack-repo
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           ARCHIVE: ${{ steps.build.outputs.archive }}
+          BOF_ARCHIVE: ${{ steps.build-bofs.outputs.archive }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "../dist/$ARCHIVE" "../dist/$ARCHIVE.sha256" \
+          assets=("../dist/$ARCHIVE" "../dist/$ARCHIVE.sha256")
+          if [ -n "$BOF_ARCHIVE" ]; then
+            assets+=("../dist/$BOF_ARCHIVE" "../dist/$BOF_ARCHIVE.sha256")
+          fi
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "Release $GITHUB_REF_NAME"
           url=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" \
             --jq ".assets[] | select(.name == \"$ARCHIVE\") | .url")
           [ -n "$url" ] || { echo "::error::asset $ARCHIVE not found on the release"; exit 1; }
           echo "asset-url=$url" >> "$GITHUB_OUTPUT"
   publish:
-    if: ${{ inputs.release }}
+    if: ${{ inputs.release && !inputs.skip-publish }}
     runs-on: ubuntu-latest
     needs: [pin, package]
     steps:

@@ -10,6 +10,7 @@ jobs:
     uses: BC-SECURITY/empire-pack-ci/.github/workflows/pack.yml@{{ empire_pack_ci }}
     with:
       empire-ref: v8
+      build-bofs: {{ 'true' if build_bofs else 'false' }}
     secrets:
       {% raw %}CI_APP_ID: ${{ secrets.CI_APP_ID }}
       CI_APP_PRIVATE_KEY: ${{ secrets.CI_APP_PRIVATE_KEY }}{% endraw %}
