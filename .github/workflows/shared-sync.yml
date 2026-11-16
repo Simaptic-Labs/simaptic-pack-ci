@@ -1,0 +1,66 @@
+name: Shared sync
+# Remote-only (after S2): when the manifest changes on main, open a sync PR in
+# every pack the manifest lists. Locally, tools/sync_shared.py makes the
+# sync/<sha> branches and nothing here runs.
+on:
+  push:
+    branches: [main]
+    paths: [shared-sources.yaml]
+permissions:
+  contents: read
+jobs:
+  packs:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: list
+        run: |
+          python3 -m pip install pyyaml
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, yaml
+          m = yaml.safe_load(open("shared-sources.yaml")) or {}
+          packs = sorted({p for e in m.values() for p in e["packs"]})
+          print("matrix=" + json.dumps({"pack": packs}))
+          PY
+  sync:
+    needs: packs
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.packs.outputs.matrix) }}
+    steps:
+      - name: Check out empire-pack-ci
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          path: ci
+      - name: Check out the pack
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/empire-pack-${{ matrix.pack }}-sponsors
+          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          fetch-depth: 0
+          persist-credentials: true
+          path: packs/empire-pack-${{ matrix.pack }}-sponsors
+      - name: Install PyYAML
+        run: python3 -m pip install pyyaml
+      - name: Make the sync branch
+        run: >-
+          python3 ci/tools/sync_shared.py --manifest-commit "$GITHUB_SHA" --packs-dir
+          packs --ci-repo ci
+      - name: Open the sync PR
+        env:
+          GH_TOKEN: ${{ secrets.CI_GITHUB_TOKEN_BOT }}
+        working-directory: packs/empire-pack-${{ matrix.pack }}-sponsors
+        run: |
+          if git rev-parse --verify -q "sync/$GITHUB_SHA" >/dev/null; then
+            git push origin "sync/$GITHUB_SHA"
+            gh pr create --head "sync/$GITHUB_SHA" \
+              --title "chore: sync shared sources to empire-pack-ci ${GITHUB_SHA::12}" \
+              --body "Updates the shared files, the lock and the workflow pin together (spec R4)."
+          fi

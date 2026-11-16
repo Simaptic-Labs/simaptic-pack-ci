@@ -1,0 +1,41 @@
+name: Nightly drift
+# Remote-only (after S2): report packs whose lock lags the manifest head.
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out empire-pack-ci
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          path: ci
+      - name: Install PyYAML
+        run: python3 -m pip install pyyaml
+      - name: Clone every listed pack
+        env:
+          GIT_SSH_COMMAND: ssh -i /tmp/bot_key -o StrictHostKeyChecking=accept-new
+          KEY: ${{ secrets.CI_SSH_KEY_BOT }}
+        run: |
+          install -m 600 /dev/null /tmp/bot_key
+          printf '%s\n' "$KEY" > /tmp/bot_key
+          mkdir packs
+          python3 - <<'PY' > packs.txt
+          import yaml
+          m = yaml.safe_load(open("ci/shared-sources.yaml")) or {}
+          print("\n".join(sorted({p for e in m.values() for p in e["packs"]})))
+          PY
+          while read -r pack; do
+            git clone -q "git@github.com:BC-SECURITY/empire-pack-${pack}-sponsors.git" \
+              "packs/empire-pack-${pack}-sponsors"
+          done < packs.txt
+          rm -f /tmp/bot_key
+      - name: Lag report
+        run: python3 ci/tools/lag_report.py --packs-dir packs --ci-repo ci | tee
+          "$GITHUB_STEP_SUMMARY"

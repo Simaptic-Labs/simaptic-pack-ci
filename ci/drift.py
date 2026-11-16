@@ -1,12 +1,10 @@
-"""drift job: ``drift.py <pack dir> [--ci-repo DIR] [--strict]`` (spec R4).
+"""drift job: ``drift.py <pack dir> [--ci-repo DIR]`` (spec R4).
 
 - Each file in the lock's ``files`` must hash to the lock's sha256.
 - The lock must equal ``shared-sources.yaml`` read at the ``empire_pack_ci``
   commit the lock records (``git show <sha>:shared-sources.yaml`` in
-  ``--ci-repo``), not at a branch head or the caller's pin. Until the manifest
-  is canonical (before the flip of a language the split tool regenerates it
-  and it is not committed here) a commit without one is a note, unless
-  ``--strict``.
+  ``--ci-repo``), not at a branch head or the caller's pin. The comparison is
+  mandatory: a recorded commit with no manifest fails.
 """
 
 import argparse
@@ -67,7 +65,6 @@ def main(argv: list[str] | None = None) -> int:
         default=Path(__file__).resolve().parent.parent,
         help="empire-pack-ci checkout with full history (default: this one)",
     )
-    parser.add_argument("--strict", action="store_true")
     args = parser.parse_args(argv)
     repo = args.pack_dir.resolve()
     try:
@@ -93,13 +90,10 @@ def main(argv: list[str] | None = None) -> int:
     except CIError as e:
         return report(problems + [str(e)])
     if manifest is None:
-        message = (
-            f"no {MANIFEST} at empire-pack-ci {lock['empire_pack_ci']}"
+        problems.append(
+            f"no {MANIFEST} at empire-pack-ci {lock['empire_pack_ci']} "
+            "(the lock must record a commit that holds the manifest)"
         )
-        if args.strict:
-            problems.append(message)
-        else:
-            print(f"note: {message}; manifest comparison skipped")
         return report(problems)
     mine = {
         rel: entry["sha256"]

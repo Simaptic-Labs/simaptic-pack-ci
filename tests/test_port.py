@@ -1,0 +1,184 @@
+"""port-from-core (R9): a core commit touching moved script paths becomes one
+branch per owning pack, plus a manifest patch for a shared file.
+
+Everything runs on throwaway git repos.
+"""
+
+import hashlib
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import port_core  # noqa: E402
+
+MODS = "empire/server/modules"
+SRC = "empire/server/data/module_source"
+YAML_REL = "powershell/credentials/mimikatz/logonpasswords.yaml"
+PS1_REL = "credentials/Invoke-Mimikatz.ps1"
+BOF_YAML = "bof/credentials/foo/foo.yaml"
+SHARED = ("powershell-credentials", "powershell-management", "powershell-persistence")
+
+PACKS_YAML = {
+    "packs": [
+        {"name": "powershell-credentials", "roots": ["powershell/credentials"]},
+        {"name": "powershell-management", "roots": ["powershell/management"]},
+        {"name": "powershell-persistence", "roots": ["powershell/persistence"]},
+        {"name": "powershell-situational-awareness",
+         "roots": ["powershell/situational_awareness"]},
+        {"name": "bof-credentials", "roots": ["bof/credentials"]},
+    ]
+}
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
+         "-c", "commit.gpgsign=false", *args],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+
+
+def write(root: Path, rel: str, text: str):
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def commit(repo: Path, msg: str) -> str:
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", msg)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def sha256(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+@pytest.fixture
+def world(tmp_path):
+    core = tmp_path / "core"
+    core.mkdir()
+    git(core, "init", "-q")
+    write(core, f"{MODS}/{YAML_REL}", "name: logonpasswords\n")
+    write(core, f"{SRC}/{PS1_REL}", "mimikatz v1\n")
+    write(core, f"{MODS}/{BOF_YAML}", "name: foo\n")
+    write(core, "README.md", "core\n")
+    base = commit(core, "base")
+
+    packs = tmp_path / "packs"
+    for name in SHARED:
+        repo = packs / port_core.repo_name(name)
+        write(repo, "pack/plugin.yaml", f"name: {name}\n")
+        write(repo, f"pack/module_source/{PS1_REL}", "mimikatz v1\n")
+        if name == "powershell-credentials":
+            write(repo, f"pack/modules/{YAML_REL}", "name: logonpasswords\n")
+        git(repo, "init", "-q")
+        commit(repo, "pack")
+    ci = tmp_path / "ci"
+    ci.mkdir()
+    git(ci, "init", "-q")
+    write(ci, "shared-sources.yaml", yaml.safe_dump(
+        {PS1_REL: {"packs": sorted(SHARED), "sha256": sha256("mimikatz v1\n")}}
+    ))
+    commit(ci, "manifest")
+    packs_yaml = tmp_path / "packs.yaml"
+    packs_yaml.write_text(yaml.safe_dump(PACKS_YAML))
+    return core, base, packs, ci, packs_yaml
+
+
+def port(world, rng, **kw):
+    core, _, packs, ci, packs_yaml = world
+    return port_core.main(
+        [str(core), rng, "--packs-dir", str(packs), "--packs-yaml", str(packs_yaml),
+         "--ci-repo", str(ci)] + [x for k, v in kw.items() for x in (f"--{k}", v)]
+    )
+
+
+def branches(repo: Path) -> list[str]:
+    return git(repo, "branch", "--list", "port/*", "--format=%(refname:short)").split()
+
+
+def test_port_from_core_maps_paths(world, capsys):
+    core, base, packs, ci, _ = world
+    write(core, f"{MODS}/{YAML_REL}", "name: logonpasswords\nfixed: true\n")
+    write(core, f"{SRC}/{PS1_REL}", "mimikatz v2\n")
+    fix = commit(core, "fix: mimikatz output\n\nbody text")
+    assert port(world, f"{base}..{fix}") == 0, capsys.readouterr().err
+    branch = f"port/{fix}"
+
+    def changed(name):
+        repo = packs / port_core.repo_name(name)
+        return branches(repo), sorted(git(repo, "diff", "--name-only", f"HEAD..{branch}").split())
+
+    got, files = changed("powershell-credentials")
+    assert got == [branch]
+    assert files == [f"pack/module_source/{PS1_REL}", f"pack/modules/{YAML_REL}"]
+    for name in ("powershell-management", "powershell-persistence"):
+        got, files = changed(name)
+        assert got == [branch] and files == [f"pack/module_source/{PS1_REL}"]
+    repo = packs / port_core.repo_name("powershell-credentials")
+    assert git(repo, "show", f"{branch}:pack/module_source/{PS1_REL}") == "mimikatz v2"
+    message = git(repo, "log", "-1", "--format=%B", branch)
+    assert message.startswith("fix: mimikatz output") and f"Ported-from-core: {fix}" in message
+    # The pack's checked-out branch and tree are untouched.
+    assert (repo / f"pack/module_source/{PS1_REL}").read_text() == "mimikatz v1\n"
+    # Manifest patch: same branch in the ci repo, new sha256 for the shared file.
+    assert branches(ci) == [branch]
+    manifest = yaml.safe_load(git(ci, "show", f"{branch}:shared-sources.yaml"))
+    assert manifest[PS1_REL]["sha256"] == sha256("mimikatz v2\n")
+    assert manifest[PS1_REL]["packs"] == sorted(SHARED)
+
+
+def test_port_bof_only_commit_yields_nothing(world, capsys):
+    core, base, packs, ci, _ = world
+    write(core, f"{MODS}/{BOF_YAML}", "name: foo\nfixed: 1\n")
+    fix = commit(core, "bof fix")
+    assert port(world, f"{base}..{fix}") == 0
+    out = capsys.readouterr().out
+    assert "skipped" in out and "bof is still authoritative in core" in out
+    assert "nothing to port" in out
+    assert all(not branches(p) for p in packs.iterdir()) and not branches(ci)
+
+
+def test_port_unmapped_paths_are_reported(world, capsys):
+    core, base, packs, ci, _ = world
+    write(core, f"{MODS}/powershell/newcat/x/x.yaml", "name: x\n")
+    write(core, f"{SRC}/brandnew/Thing.ps1", "t\n")
+    write(core, f"{MODS}/{YAML_REL}", "name: logonpasswords\nfixed: true\n")
+    fix = commit(core, "mixed")
+    assert port(world, f"{base}..{fix}") == 1
+    err = capsys.readouterr().err
+    assert "powershell/newcat/x/x.yaml: no pack in packs.yaml has this root" in err
+    assert "brandnew/Thing.ps1: no pack holds this source file" in err
+    # The mapped path is still ported.
+    assert branches(packs / port_core.repo_name("powershell-credentials")) == [f"port/{fix}"]
+
+
+def test_port_single_commit_and_patch_dir(world, tmp_path):
+    core, base, packs, ci, _ = world
+    write(core, f"{MODS}/{YAML_REL}", "name: logonpasswords\nv: 2\n")
+    c1 = commit(core, "one")
+    write(core, f"{MODS}/{YAML_REL}", "name: logonpasswords\nv: 3\n")
+    c2 = commit(core, "two")
+    assert port(world, f"{c1}^..{c2}", **{"patch-dir": str(tmp_path / "patches")}) == 0
+    repo = packs / port_core.repo_name("powershell-credentials")
+    assert git(repo, "rev-list", "--count", f"HEAD..port/{c1}") == "2"
+    assert (tmp_path / "patches/powershell-credentials" / f"{c1}.patch").is_file()
+    assert not branches(ci)
+
+
+def test_port_single_rev_means_that_commit(world):
+    core, base, packs, ci, _ = world
+    write(core, f"{MODS}/{YAML_REL}", "name: logonpasswords\nv: 2\n")
+    c1 = commit(core, "one")
+    write(core, f"{MODS}/{YAML_REL}", "name: logonpasswords\nv: 3\n")
+    commit(core, "two")
+    assert port(world, c1) == 0
+    repo = packs / port_core.repo_name("powershell-credentials")
+    assert git(repo, "rev-list", "--count", f"HEAD..port/{c1}") == "1"
