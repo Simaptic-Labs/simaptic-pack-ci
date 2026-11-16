@@ -1,8 +1,3 @@
-bof/ClipboardWindow/ClipboardWindow-Inject.x64.o:
-  packs:
-  - bof-management
-  - bof-situational-awareness
-  sha256: 412828c0c036e5fafc29ba80b02f1c1a1d8ad56d3d4d0b4dafc6a2e48dfdffd3
 code_execution/Invoke-Shellcode.ps1:
   packs:
   - powershell-code-execution
