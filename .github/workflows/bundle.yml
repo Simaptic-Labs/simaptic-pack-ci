@@ -97,7 +97,7 @@ jobs:
         run: |
           args=()
           if [ -n "$CURRENT_REF" ]; then args+=(--current-ref "$CURRENT_REF"); fi
-          poetry -C empire run python ci/bundle/cut.py --empire empire \
+          poetry -P empire run python ci/bundle/cut.py --empire empire \
             --registry registry/registry.yaml --default-set default/default-set.yaml \
             --packs-dir packs --out bundle-out "${args[@]}"
       - name: Keep the bundle for the owner to publish

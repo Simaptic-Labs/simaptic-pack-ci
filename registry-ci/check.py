@@ -5,7 +5,7 @@
 registry); ``--head`` is the proposed one. Run it under the Empire checkout's
 poetry environment so core's own schema code is importable:
 
-    poetry -C <empire> run python registry-ci/check.py --base ... --head ... --empire <empire>
+    poetry -P <empire> run python registry-ci/check.py --base ... --head ... --empire <empire>
 
 Checks, all run so every problem is listed:
 

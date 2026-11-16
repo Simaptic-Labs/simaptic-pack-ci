@@ -86,7 +86,7 @@ jobs:
       - name: Scrub credentials before pack code runs
         uses: ./ci/.github/actions/scrub-credentials
       - name: Validate
-        run: poetry -C empire run python ci/ci/validate.py pack-repo --empire empire
+        run: poetry -P empire run python ci/ci/validate.py pack-repo --empire empire
   drift:
     runs-on: ubuntu-latest
     needs: pin
@@ -169,7 +169,7 @@ jobs:
         uses: ./ci/.github/actions/scrub-credentials
       - name: Generate against a checkout with core module_source removed
         if: steps.empire.outputs.skip != 'true'
-        run: poetry -C empire run python ci/ci/generate.py pack-repo --empire empire
+        run: poetry -P empire run python ci/ci/generate.py pack-repo --empire empire
           --prune
   metadata:
     runs-on: ubuntu-latest

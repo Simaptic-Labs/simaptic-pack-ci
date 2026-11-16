@@ -66,6 +66,6 @@ jobs:
           EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN: >-
             ${{ steps.app-token.outputs.token }}
         run: >
-          poetry -C empire run python ci/registry-ci/check.py --base base/registry.yaml
+          poetry -P empire run python ci/registry-ci/check.py --base base/registry.yaml
           --head head/registry.yaml --empire empire
 

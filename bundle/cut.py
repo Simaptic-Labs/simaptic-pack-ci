@@ -25,7 +25,7 @@ Steps (local only: nothing is uploaded; publishing is a separate, owner-run step
    tree equals ``git archive <tag> pack/`` of its repository in ``--packs-dir``.
 8. Print ``ref``, ``sha256`` and ``release_repo``.
 
-Run it under the Empire checkout's poetry environment (``poetry -C <empire> run
+Run it under the Empire checkout's poetry environment (``poetry -P <empire> run
 python bundle/cut.py ...``): core's code, ``requests`` and ``cryptography`` are
 imported or launched from it. Asset downloads use
 ``EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN`` and only reach
