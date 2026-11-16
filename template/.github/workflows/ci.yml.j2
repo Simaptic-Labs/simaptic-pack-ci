@@ -1,0 +1,16 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    uses: BC-SECURITY/empire-pack-ci/.github/workflows/pack.yml@{{ empire_pack_ci }}
+    with:
+      empire-ref: v8
+    secrets: inherit

@@ -1,0 +1,311 @@
+"""Self-test of the pack CI job scripts: ``pack-ok`` passes every job and each
+deliberately bad copy is rejected by the job that owns the rule.
+
+    EMPIRE_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_ci.py -v
+
+``validate`` and ``generate`` need an Empire checkout (``EMPIRE_CHECKOUT``,
+default ``../../Empire-Sponsors/blenny`` beside this repo's parent).
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "ci"))
+
+import drift  # noqa: E402
+import generate  # noqa: E402
+import metadata  # noqa: E402
+import package  # noqa: E402
+import publish_entry  # noqa: E402
+import run_all  # noqa: E402
+import validate  # noqa: E402
+
+FIXTURE = ROOT / "tests/fixtures/pack-ok"
+EMPIRE = Path(
+    os.environ.get(
+        "EMPIRE_CHECKOUT", ROOT.parent.parent / "Empire-Sponsors/blenny"
+    )
+).resolve()
+CORE_SOURCE = "empire/server/data/module_source/situational_awareness/network/powerview.ps1"
+MODULES = "pack/modules/powershell/cifix"
+SHA = "a" * 64
+ASSET = "https://api.github.com/repos/BC-SECURITY/empire-pack-ci-fixture-sponsors/releases/assets/1"
+
+needs_empire = pytest.mark.skipif(
+    not (EMPIRE / "ps-empire").is_file(), reason="set EMPIRE_CHECKOUT to a v8 checkout"
+)
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
+         "-c", "commit.gpgsign=false", *args],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+
+
+@pytest.fixture(scope="session")
+def ci_repo(tmp_path_factory):
+    """A stand-in empire-pack-ci whose commit holds the shared-sources manifest."""
+    repo = tmp_path_factory.mktemp("ci-repo")
+    git(repo, "init", "-q")
+    digest = (FIXTURE / "shared-sources.lock").read_text()
+    digest = yaml.safe_load(digest)["files"]["cifix/clean.ps1"]
+    (repo / "shared-sources.yaml").write_text(
+        yaml.safe_dump({"cifix/clean.ps1": {"packs": ["ci-fixture"], "sha256": digest}})
+    )
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "manifest")
+    return repo, git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def pack(tmp_path, ci_repo):
+    """A fresh copy of pack-ok as a git repo tagged v1.0.0."""
+    repo = tmp_path / "pack-repo"
+    shutil.copytree(FIXTURE, repo)
+    lock = yaml.safe_load((repo / "shared-sources.lock").read_text())
+    lock["empire_pack_ci"] = ci_repo[1]
+    (repo / "shared-sources.lock").write_text(yaml.safe_dump(lock))
+    git(repo, "init", "-q")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "fixture")
+    git(repo, "tag", "v1.0.0")
+    return repo
+
+
+@pytest.fixture
+def registry(tmp_path):
+    path = tmp_path / "registry.yaml"
+    path.write_text("{}\n")
+    return path
+
+
+def edit(path: Path, old: str, new: str) -> None:
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new))
+
+
+def run_validate(pack):
+    return validate.main([str(pack), "--empire", str(EMPIRE)])
+
+
+def run_drift(pack, ci_repo):
+    return drift.main([str(pack), "--ci-repo", str(ci_repo[0])])
+
+
+# --- pack-ok passes -------------------------------------------------------
+
+
+@needs_empire
+def test_pack_ok_validates(pack, capsys):
+    assert run_validate(pack) == 0, capsys.readouterr().err
+
+
+def test_pack_ok_drift_and_metadata(pack, ci_repo, registry, capsys):
+    assert run_drift(pack, ci_repo) == 0, capsys.readouterr().err
+    assert metadata.main([str(pack), "--registry", str(registry), "--tag", "v1.0.0"]) == 0
+
+
+def test_pack_ok_package(pack, tmp_path, capsys):
+    out = tmp_path / "out"
+    assert package.main([str(pack), "--tag", "v1.0.0", "--out", str(out)]) == 0
+    tarball = out / "ci_fixture-1.0.0.tar.gz"
+    assert tarball.is_file() and (out / "ci_fixture-1.0.0.tar.gz.sha256").is_file()
+    again = tmp_path / "again"
+    package.main([str(pack), "--tag", "v1.0.0", "--out", str(again)])
+    assert (again / tarball.name).read_bytes() == tarball.read_bytes()
+    import tarfile
+
+    with tarfile.open(tarball) as tar:
+        names = tar.getnames()
+    assert names == sorted(names) and "plugin.yaml" in names
+    assert not any(n.startswith(("pack/", ".git")) for n in names)
+
+
+@pytest.mark.slow
+@needs_empire
+def test_pack_ok_generates_and_run_all(pack, ci_repo, registry, capsys):
+    assert run_all.main([str(pack), "--empire", str(EMPIRE), "--registry", str(registry),
+                         "--ci-repo", str(ci_repo[0])]) == 0
+
+
+# --- metadata -------------------------------------------------------------
+
+
+def test_tag_version_mismatch_fails_metadata(pack, registry, capsys):
+    assert metadata.main([str(pack), "--registry", str(registry), "--tag", "v1.0.1"]) == 1
+    assert "does not equal v1.0.0" in capsys.readouterr().err
+
+
+def test_version_not_newer_than_registry_fails_metadata(pack, registry, capsys):
+    registry.write_text(yaml.safe_dump({"schema_version": 2, "plugins": [
+        {"name": "ci-fixture", "versions": [{"name": "1.0.0"}, {"name": "0.9.0"}]}]}))
+    assert metadata.main([str(pack), "--registry", str(registry)]) == 1
+    assert "not newer" in capsys.readouterr().err
+
+
+def test_missing_changelog_section_fails_metadata(pack, registry, capsys):
+    edit(pack / "pack/plugin.yaml", "version: 1.0.0", "version: 1.1.0")
+    assert metadata.main([str(pack), "--registry", str(registry)]) == 1
+    assert "CHANGELOG.md has no '## [1.1.0]'" in capsys.readouterr().err
+
+
+def test_bad_version_format_fails_metadata(pack, registry, capsys):
+    edit(pack / "pack/plugin.yaml", "version: 1.0.0", "version: 1.0")
+    assert metadata.main([str(pack), "--registry", str(registry)]) == 1
+
+
+# --- validate -------------------------------------------------------------
+
+
+@needs_empire
+def test_yaml_outside_roots_fails_validate(pack, capsys):
+    other = pack / "pack/modules/powershell/elsewhere"
+    other.mkdir(parents=True)
+    shutil.copy(pack / MODULES / "plain.yaml", other / "plain.yaml")
+    assert run_validate(pack) == 1
+    assert "outside the pack's roots" in capsys.readouterr().err
+
+
+@needs_empire
+def test_unresolvable_script_path_fails_validate(pack, capsys):
+    edit(pack / MODULES / "plain.yaml", "script_path: cifix/clean.ps1",
+         "script_path: cifix/missing.ps1")
+    assert run_validate(pack) == 1
+    assert "script_path 'cifix/missing.ps1'" in capsys.readouterr().err
+
+
+@needs_empire
+def test_unresolvable_literal_fails_validate(pack, capsys):
+    edit(pack / MODULES / "gen.py", '"cifix/clean.ps1"', '"cifix/missing.ps1"')
+    assert run_validate(pack) == 1
+    assert "source path 'cifix/missing.ps1'" in capsys.readouterr().err
+
+
+@needs_empire
+def test_unpaired_python_fails_validate(pack, capsys):
+    (pack / MODULES / "helper.py").write_text("X = 1\n")
+    (pack / "pack/stray.py").write_text("X = 1\n")
+    assert run_validate(pack) == 1
+    err = capsys.readouterr().err
+    assert "helper.py" in err and "stray.py" in err
+
+
+@needs_empire
+def test_bof_path_that_does_not_resolve_fails_validate(pack, capsys):
+    edit(pack / MODULES / "plain.yaml", "script_path: cifix/clean.ps1",
+         "script_path: ''\nbof:\n  x86: cifix/a.x86.o\n  x64: cifix/a.x64.o")
+    assert run_validate(pack) == 1
+    assert "bof.x86" in capsys.readouterr().err
+
+
+# --- drift ----------------------------------------------------------------
+
+
+def test_drifted_shared_file_fails_drift(pack, ci_repo, capsys):
+    (pack / "pack/module_source/cifix/clean.ps1").write_text("tampered\n")
+    assert run_drift(pack, ci_repo) == 1
+    assert "differs from the lock" in capsys.readouterr().err
+
+
+def test_lock_not_matching_manifest_fails_drift(pack, ci_repo, capsys):
+    lock = yaml.safe_load((pack / "shared-sources.lock").read_text())
+    lock["files"]["cifix/clean.ps1"] = SHA
+    (pack / "shared-sources.lock").write_text(yaml.safe_dump(lock))
+    assert run_drift(pack, ci_repo) == 1
+    assert "manifest" in capsys.readouterr().err
+
+
+def test_lock_at_unknown_commit_fails_drift(pack, ci_repo, capsys):
+    edit(pack / "shared-sources.lock", ci_repo[1], "b" * 40)
+    assert run_drift(pack, ci_repo) == 1
+
+
+# --- generate (read audit) ------------------------------------------------
+
+
+def _generate_with(pack, body):
+    (pack / MODULES / "gen.py").write_text(
+        "from pathlib import Path\n\n"
+        "from empire.server.core.module_context import ModuleContext\n\n\n"
+        "class Module:\n    @staticmethod\n    def generate(context: ModuleContext):\n"
+        f"{body}\n        return context.finish(' # ' + str(note))\n"
+    )
+    return generate.main([str(pack), "--empire", str(EMPIRE)])
+
+
+@pytest.mark.slow
+@needs_empire
+def test_failing_module_fails_generate(pack, capsys):
+    assert _generate_with(pack, "        raise RuntimeError('boom')\n        note = 1") == 1
+
+
+@pytest.mark.slow
+@needs_empire
+def test_core_source_read_fails_generate(pack, capsys):
+    core = EMPIRE / CORE_SOURCE
+    assert core.is_file()
+    body = f"        note = len(Path({str(core)!r}).read_bytes())"
+    assert _generate_with(pack, body) == 1
+
+
+# --- package and publish_entry -------------------------------------------
+
+
+def test_package_refuses_missing_tag_and_dirty_tree(pack, tmp_path, capsys):
+    out = tmp_path / "out"
+    edit(pack / "pack/plugin.yaml", "version: 1.0.0", "version: 1.0.1")
+    assert package.main([str(pack), "--tag", "v1.0.1", "--out", str(out)]) == 1
+    assert "does not exist" in capsys.readouterr().err
+    git(pack, "tag", "v1.0.1")
+    assert package.main([str(pack), "--tag", "v1.0.1", "--out", str(out)]) == 1
+    assert "uncommitted" in capsys.readouterr().err
+    assert package.main([str(pack), "--tag", "v1.0.0", "--out", str(out)]) == 1
+
+
+def test_publish_entry_appends_and_refuses_duplicates(pack, registry, capsys):
+    args = ["--asset-url", ASSET, "--sha256", SHA,
+            "--pack-yaml", str(pack / "pack/plugin.yaml"), "--registry", str(registry)]
+    assert publish_entry.main(args) == 0
+    assert "+++ registry.yaml (after)" in capsys.readouterr().out
+    entry = yaml.safe_load(registry.read_text())["plugins"][0]["versions"][0]
+    assert entry == {"name": "1.0.0", "tar_url": ASSET, "sha256": SHA,
+                     "plugin_api": 1, "contents": ["modules"]}
+    assert publish_entry.main(args) == 1
+    assert "already in the registry" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("url,sha", [
+    ("https://github.com/BC-SECURITY/x/releases/download/v1/x.tar.gz", SHA),
+    ("https://api.github.com/repos/evil/x/releases/assets/1", SHA),
+    (ASSET, "xyz"),
+])
+def test_publish_entry_refuses_bad_urls_and_digests(pack, registry, url, sha):
+    args = ["--asset-url", url, "--sha256", sha,
+            "--pack-yaml", str(pack / "pack/plugin.yaml"), "--registry", str(registry)]
+    assert publish_entry.main(args) == 1
+    assert yaml.safe_load(registry.read_text()) == {}
+
+
+# --- run_all --------------------------------------------------------------
+
+
+@needs_empire
+def test_run_all_reports_every_failing_job(pack, ci_repo, registry, capsys):
+    (pack / "pack/module_source/cifix/clean.ps1").write_text("tampered\n")
+    edit(pack / MODULES / "plain.yaml", "script_path: cifix/clean.ps1",
+         "script_path: cifix/missing.ps1")
+    code = run_all.main([str(pack), "--empire", str(EMPIRE),
+                         "--registry", str(registry), "--ci-repo", str(ci_repo[0]),
+                         "--skip", "generate"])
+    assert code == 1
+    assert "FAILED validate, drift" in capsys.readouterr().out

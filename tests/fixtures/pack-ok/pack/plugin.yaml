@@ -1,0 +1,10 @@
+name: ci-fixture
+description: Fixture pack for the pack CI self-test.
+version: 1.0.0
+plugin_api: 1
+authors:
+  - name: Empire Tests
+    handle: '@empire-tests'
+    link: https://example.com
+modules_dir: modules
+module_source_dir: module_source

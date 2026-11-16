@@ -1,0 +1,201 @@
+"""validate job: ``validate.py <pack dir> --empire <checkout>`` (spec R3).
+
+1. ``./ps-empire plugin validate pack/`` must report no error and no "an
+   install skips this module" warning.
+2. Every module YAML lies under one of the lock's ``roots``.
+3. Every ``script_path``, ``bof.x86``/``bof.x64`` and source-like string literal
+   (a ``/`` and a known extension) in a module ``.py`` resolves to a file under
+   ``pack/module_source/``.
+4. No ``.py`` under ``pack/`` other than in ``module_source/`` or paired with a
+   same-named module YAML (it would count as server Python,
+   ``plugin_content.py``).
+"""
+
+import argparse
+import ast
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from ci_common import CIError, load_yaml, pack_root, read_lock, report  # noqa: E402
+
+SKIPPED = "an install skips this module"
+SOURCE_EXTENSIONS = frozenset(
+    {
+        ".ps1",
+        ".psm1",
+        ".psd1",
+        ".py",
+        ".o",
+        ".dll",
+        ".exe",
+        ".bin",
+        ".cs",
+        ".c",
+        ".h",
+        ".json",
+        ".xml",
+        ".txt",
+        ".dat",
+        ".zip",
+    }
+)
+MAX_LITERAL = 300
+
+
+def plugin_validate(repo: Path, empire: Path) -> list[str]:
+    result = subprocess.run(
+        [str(empire / "ps-empire"), "plugin", "validate", str(repo / "pack")],
+        cwd=empire,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    problems = []
+    lines = (result.stdout + result.stderr).splitlines()
+    if result.returncode:
+        problems.append(
+            "plugin validate failed:\n  "
+            + "\n  ".join(line for line in lines if line.strip())
+        )
+    problems += [
+        f"plugin validate: {line}" for line in lines if SKIPPED in line
+    ]
+    return problems
+
+
+def _module_yamls(modules: Path) -> list[Path]:
+    return sorted(
+        p for p in modules.rglob("*") if p.is_file() and p.suffix in {".yaml", ".yml"}
+    )
+
+
+def check_roots(repo: Path, modules: Path, roots: list[str]) -> list[str]:
+    problems = []
+    for path in _module_yamls(modules):
+        rel = path.relative_to(modules).as_posix()
+        if not any(rel.startswith(f"{root.rstrip('/')}/") for root in roots):
+            problems.append(
+                f"{path.relative_to(repo).as_posix()} is outside the pack's roots "
+                f"({', '.join(roots)})"
+            )
+    return problems
+
+
+def _resolves(source_dir: Path, value: str) -> bool:
+    path = Path(value)
+    if path.is_absolute() or ".." in path.parts:
+        return False
+    return (source_dir / path).is_file()
+
+
+def _is_source_like(value: str) -> bool:
+    return (
+        0 < len(value) <= MAX_LITERAL
+        and "/" in value
+        and "://" not in value
+        and not value.startswith(("/", "~"))
+        and not any(c in value for c in "\n\0\\ \t")
+        and Path(value).suffix.lower() in SOURCE_EXTENSIONS
+    )
+
+
+def check_sources(repo: Path, modules: Path, source_dir: Path) -> list[str]:
+    problems = []
+    for path in _module_yamls(modules):
+        label = path.relative_to(repo).as_posix()
+        try:
+            doc = load_yaml(path)
+        except CIError as e:
+            problems.append(str(e))
+            continue
+        doc = doc if isinstance(doc, dict) else {}
+        bof = doc.get("bof") if isinstance(doc.get("bof"), dict) else {}
+        refs = {
+            "script_path": doc.get("script_path"),
+            "bof.x86": bof.get("x86"),
+            "bof.x64": bof.get("x64"),
+        }
+        for key, value in refs.items():
+            if value and not _resolves(source_dir, str(value)):
+                problems.append(
+                    f"{label}: {key} {value!r} is not a file under pack/module_source/"
+                )
+        generator = path.with_suffix(".py")
+        if generator.is_file():
+            try:
+                tree = ast.parse(generator.read_text(encoding="utf-8"))
+            except (SyntaxError, UnicodeDecodeError) as e:
+                problems.append(f"{generator.relative_to(repo).as_posix()}: {e}")
+                continue
+            literals = {
+                node.value
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+                and _is_source_like(node.value)
+            }
+            problems += [
+                f"{generator.relative_to(repo).as_posix()}: source path {value!r} "
+                "is not a file under pack/module_source/"
+                for value in sorted(literals)
+                if not _resolves(source_dir, value)
+            ]
+    return problems
+
+
+def check_python(repo: Path, root: Path, modules: Path, source_dir: Path) -> list[str]:
+    problems = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(
+            d for d in dirnames if Path(dirpath, d) != source_dir and d != "__pycache__"
+        )
+        for name in sorted(filenames):
+            if not name.endswith(".py"):
+                continue
+            path = Path(dirpath) / name
+            in_modules = path.is_relative_to(modules)
+            paired = in_modules and any(
+                path.with_suffix(ext).is_file() for ext in (".yaml", ".yml")
+            )
+            if not paired:
+                problems.append(
+                    f"{path.relative_to(repo).as_posix()}: Python outside "
+                    "pack/module_source/ that is not a generator paired with a "
+                    "same-named module YAML (it would count as server Python)"
+                )
+    return problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("pack_dir", type=Path)
+    parser.add_argument("--empire", required=True, type=Path)
+    args = parser.parse_args(argv)
+    repo, empire = args.pack_dir.resolve(), args.empire.resolve()
+    try:
+        root = pack_root(repo)
+        lock = read_lock(repo)
+    except CIError as e:
+        return report([str(e)])
+    roots = lock.get("roots")
+    problems = []
+    if not isinstance(roots, list) or not roots:
+        problems.append("shared-sources.lock has no roots")
+        roots = []
+    problems += plugin_validate(repo, empire)
+    modules, source_dir = root / "modules", root / "module_source"
+    if modules.is_dir():
+        problems += check_roots(repo, modules, roots)
+        problems += check_sources(repo, modules, source_dir)
+        problems += check_python(repo, root, modules, source_dir)
+    else:
+        problems.append("pack/modules is not a directory")
+    return report(problems)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,17 @@
+name: plain
+authors:
+  - name: Empire Tests
+    handle: '@empire-tests'
+    link: https://example.com
+description: pack CI fixture module.
+software: ''
+tactics: [TA0007]
+techniques: [T1033]
+language: powershell
+min_language_version: '2'
+options:
+  - name: Agent
+    description: Agent to run module on.
+    required: true
+    value: ''
+script_path: cifix/clean.ps1

@@ -1,0 +1,80 @@
+"""generate job: ``generate.py <pack dir> --empire <checkout> [--prune]`` (spec R3).
+
+Runs ``DATABASE_USE=sqlite pytest empire/test/test_pack_generation.py
+--runslow --pack <pack dir>/pack`` from the Empire checkout. That test installs
+the pack as a local plugin into a throwaway install copy that has core's
+``data/module_source/`` left out and the replaced core modules dropped, and its
+read audit fails any access under a ``module_source`` directory other than the
+installed pack's own. It changes nothing under the checkout.
+
+``--prune`` additionally deletes, in the checkout itself, the pack's moved
+module trees and the whole ``empire/server/data/module_source/``. Use it only in
+CI, on a throwaway checkout.
+"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from ci_common import CIError, pack_root, report  # noqa: E402
+
+TEST = "empire/test/test_pack_generation.py"
+
+
+def prune(repo: Path, empire: Path) -> None:
+    modules = pack_root(repo) / "modules"
+    core_modules = empire / "empire/server/modules"
+    for path in modules.rglob("*"):
+        if path.suffix in {".yaml", ".yml", ".py"} and path.is_file():
+            (core_modules / path.relative_to(modules)).unlink(missing_ok=True)
+    shutil.rmtree(empire / "empire/server/data/module_source", ignore_errors=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("pack_dir", type=Path)
+    parser.add_argument("--empire", required=True, type=Path)
+    parser.add_argument("--prune", action="store_true")
+    args = parser.parse_args(argv)
+    repo, empire = args.pack_dir.resolve(), args.empire.resolve()
+    try:
+        root = pack_root(repo)
+    except CIError as e:
+        return report([str(e)])
+    if not (empire / TEST).is_file():
+        return report([f"{empire / TEST} not found: is --empire a v8 checkout?"])
+    if args.prune:
+        prune(repo, empire)
+    env = {**os.environ, "DATABASE_USE": "sqlite"}
+    result = subprocess.run(
+        [
+            "poetry",
+            "-C",
+            str(empire),
+            "run",
+            "pytest",
+            TEST,
+            "--runslow",
+            "--pack",
+            str(root),
+            "-p",
+            "no:cacheprovider",
+        ],
+        cwd=empire,
+        env=env,
+        check=False,
+    )
+    return report(
+        [f"pack generation failed (pytest exit {result.returncode})"]
+        if result.returncode
+        else []
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(main())

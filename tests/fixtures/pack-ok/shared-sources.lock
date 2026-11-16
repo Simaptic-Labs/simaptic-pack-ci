@@ -1,0 +1,5 @@
+empire_pack_ci: 0000000000000000000000000000000000000000
+files:
+  cifix/clean.ps1: ca59401f802745dae4d93c3ea163922327a1b6ed7ab11e4bf02f8ec371c12e20
+roots:
+- powershell/cifix

@@ -1,0 +1,43 @@
+name: Empire checkout
+description: >-
+  Clone BC-SECURITY/Empire-Sponsors at a ref (a branch or tag, or "latest-tag" for
+  the newest v8.* tag) into ./empire and install it with poetry. Run the credentials
+  action first.
+inputs:
+  ref:
+    description: Branch, tag or "latest-tag"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Resolve the ref
+      id: resolve
+      shell: bash
+      env:
+        REF: ${{ inputs.ref }}
+      run: |
+        if [ "$REF" = latest-tag ]; then
+          REF=$(git ls-remote --tags --refs --sort=-v:refname \
+            git@github.com:BC-SECURITY/Empire-Sponsors.git 'v8.*' | head -n1 | sed 's|.*refs/tags/||')
+          [ -n "$REF" ] || { echo "::error::no v8.* tag found"; exit 1; }
+        fi
+        echo "ref=$REF" >> "$GITHUB_OUTPUT"
+    - name: Clone Empire
+      shell: bash
+      env:
+        REF: ${{ steps.resolve.outputs.ref }}
+      run: |
+        git clone --depth 1 --branch "$REF" git@github.com:BC-SECURITY/Empire-Sponsors.git empire
+    - name: Install Python
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.14'
+    - name: Install poetry and Empire
+      shell: bash
+      run: |
+        curl -sL https://install.python-poetry.org | python - -y
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        export PATH="$HOME/.local/bin:$PATH"
+        cd empire
+        poetry env use 3.14
+        poetry install

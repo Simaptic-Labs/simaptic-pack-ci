@@ -1,0 +1,3 @@
+[tool.pytest.ini_options]
+markers = ["slow: runs pack generation against an Empire checkout"]
+testpaths = ["tests"]
