@@ -26,9 +26,10 @@ def _env() -> dict:
     return env
 
 
-def git(repo, *args, input=None, check=True):
-    """Run git in ``repo``; text mode unless ``input`` is bytes."""
-    binary = isinstance(input, bytes)
+def git(repo, *args, input=None, check=True, text=True):
+    """Run git in ``repo``; text mode unless ``input`` is bytes or ``text`` is
+    False (then stdout is bytes)."""
+    binary = isinstance(input, bytes) or not text
     result = subprocess.run(
         ["git", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false",
          "-C", str(repo), *args],
@@ -39,7 +40,9 @@ def git(repo, *args, input=None, check=True):
         check=False,
     )
     if check and result.returncode:
-        err = result.stderr if not binary else result.stderr.decode(errors="replace")
+        err = result.stderr
+        if isinstance(err, bytes):
+            err = err.decode(errors="replace")
         raise CIError(f"git {' '.join(args[:3])} failed in {repo}: {err.strip()}")
     return result
 

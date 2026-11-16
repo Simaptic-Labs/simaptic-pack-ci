@@ -177,3 +177,14 @@ def test_lag_report_lists_only_packs_that_differ(tmp_path, ci, capsys):
     ]
     assert lag_report.main(["--packs-dir", str(packs), "--ci-repo", str(ci)]) == 0
     assert "2 pack(s) lag" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("bad", ["../escape.ps1", "/abs/x.ps1", "a/../../x", "a//b"])
+def test_sync_shared_rejects_unsafe_manifest_keys(tmp_path, ci, capsys, bad):
+    sha = commit_manifest(ci, {bad: {"packs": ["pa"], "sha256": digest(V1)}})
+    make_pack(tmp_path / "packs/pa", "pa", sha, V1)
+    argv = ["--manifest-commit", sha, "--packs-dir", str(tmp_path / "packs"),
+            "--ci-repo", str(ci)]
+    assert sync_shared.main(argv) == 1
+    assert "unsafe path" in capsys.readouterr().err
+    assert not git(tmp_path / "packs/pa", "branch", "--list", f"sync/{sha}")

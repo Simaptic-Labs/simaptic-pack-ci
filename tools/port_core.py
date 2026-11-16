@@ -14,10 +14,12 @@ For each non-merge commit in the range, every path under
   every pack the manifest lists, and the manifest gets a patch of its own.
 
 Each affected pack gets one local branch ``port/<first-sha>`` holding one
-commit per core commit (original author, date and message, plus a
-``Ported-from-core: <sha>`` line). The manifest patch is a branch of the same
+commit per core commit (original author, date and message, with a
+``Ported-from-core: <sha>`` trailer). The manifest patch is a branch of the same
 name in ``--ci-repo``. A pack's patch is the core patch limited to that pack's
-paths, with its header paths rewritten, applied with ``git am``.
+paths, with its header paths rewritten, applied with ``git am``. Afterwards every
+path the branch changed must lie under ``pack/``, or the branch is deleted
+and the pack fails.
 
 Languages not in ``--flipped`` (default powershell,python) stay authoritative
 in core until their flip (BOF until 5b): their paths are reported as skipped
@@ -113,24 +115,23 @@ class Mapper:
         )
 
 
-def rewrite_patch(patch: str, mapping: dict[str, str], sha: str) -> str:
+def rewrite_patch(patch: str, mapping: dict[str, str]) -> str:
     """Rewrite ``a/<core path>``/``b/<core path>`` in the diff headers of a
-    format-patch to the pack path, and add the ``Ported-from-core`` line."""
-    lines = patch.split("\n")
-    out, in_header, message_done = [], False, False
-    for line in lines:
-        if not message_done and line == "---":
-            out.append(f"Ported-from-core: {sha}")
-            out.append(line)
-            message_done = True
-            continue
+    format-patch to the pack path. Refuses a C-quoted header (a path with a
+    quote, backslash or control character), which this rewrite cannot place."""
+    out, in_header = [], False
+    for line in patch.split("\n"):
         if line.startswith("diff --git "):
             in_header = True
+            if '"' in line:
+                raise CIError(f"cannot port a quoted path header: {line}")
             for old, new in mapping.items():
                 line = line.replace(f"a/{old}", f"a/{new}").replace(
                     f"b/{old}", f"b/{new}"
                 )
-        elif in_header and (line.startswith("--- ") or line.startswith("+++ ")):
+        elif in_header and line.startswith(("--- ", "+++ ")):
+            if line[4:].startswith('"'):
+                raise CIError(f"cannot port a quoted path header: {line}")
             for old, new in mapping.items():
                 line = line.replace(f"a/{old}", f"a/{new}", 1).replace(
                     f"b/{old}", f"b/{new}", 1
@@ -139,6 +140,16 @@ def rewrite_patch(patch: str, mapping: dict[str, str], sha: str) -> str:
             in_header = False
         out.append(line)
     return "\n".join(out)
+
+
+def check_inside_pack(work: Path, base: str, pack: str) -> None:
+    """Every path the ported commits touch must be under ``pack/``."""
+    names = git(work, "diff", "--name-only", "-z", f"{base}..HEAD").stdout
+    outside = [p for p in names.split("\0") if p and not p.startswith("pack/")]
+    if outside:
+        raise CIError(
+            f"{pack}: ported commits touch paths outside pack/: {', '.join(outside)}"
+        )
 
 
 def commits_in(core: Path, rng: str) -> list[str]:
@@ -210,24 +221,29 @@ def run(core, rng, packs_dir, packs_yaml, ci_repo, flipped, patch_dir=None):
             continue
         try:
             with branch_worktree(repo, branch) as work:
+                base = git(work, "rev-parse", "HEAD").stdout.strip()
                 for sha, mapping in per_pack[pack]:
-                    patch = git(
-                        core, "format-patch", "-1", "--stdout", "--binary",
-                        "--no-renames", sha, "--",
-                        *[f":(literal){p}" for p in mapping],
+                    raw = git(
+                        core, "-c", "core.quotepath=off", "format-patch", "-1",
+                        "--stdout", "--binary", "--no-renames", sha, "--",
+                        *[f":(literal){p}" for p in mapping], text=False,
                     ).stdout
-                    text = rewrite_patch(patch, mapping, sha)
+                    text = rewrite_patch(
+                        raw.decode("utf-8", "surrogateescape"), mapping
+                    )
+                    data = text.encode("utf-8", "surrogateescape")
                     if patch_dir:
                         pd = Path(patch_dir) / pack
                         pd.mkdir(parents=True, exist_ok=True)
-                        (pd / f"{sha}.patch").write_text(text)
-                    applied = git(work, "am", "--keep-cr", input=text, check=False)
+                        (pd / f"{sha}.patch").write_bytes(data)
+                    applied = git(work, "am", "--keep-cr", input=data, check=False)
                     if applied.returncode:
                         git(work, "am", "--abort", check=False)
-                        raise CIError(
-                            f"{pack}: core {sha[:12]} does not apply: "
-                            f"{(applied.stderr or applied.stdout).strip()}"
-                        )
+                        err = applied.stderr.decode("utf-8", "replace").strip()
+                        raise CIError(f"{pack}: core {sha[:12]} does not apply: {err}")
+                    git(work, "commit", "-q", "--amend", "--no-edit",
+                        "--trailer", f"Ported-from-core: {sha}")
+                check_inside_pack(work, base, pack)
             created.append(pack)
             print(f"{pack}: created {branch} ({len(per_pack[pack])} commit(s))")
         except CIError as e:

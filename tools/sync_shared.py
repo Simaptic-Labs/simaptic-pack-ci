@@ -42,6 +42,13 @@ def resolve_commit(ci_repo: Path, rev: str) -> str:
     return sha
 
 
+def check_manifest_keys(manifest: dict) -> None:
+    for rel in manifest:
+        parts = str(rel).split("/")
+        if not rel or str(rel).startswith("/") or ".." in parts or "" in parts:
+            raise CIError(f"{MANIFEST}: unsafe path {rel!r}")
+
+
 def pack_repos(packs_dir: Path):
     for repo in sorted(Path(packs_dir).iterdir()):
         if (repo / "pack" / "plugin.yaml").is_file() and (repo / ".git").exists():
@@ -121,6 +128,7 @@ def main(argv: list[str] | None = None) -> int:
         manifest = manifest_at(args.ci_repo, sha)
         if manifest is None:
             raise CIError(f"no {MANIFEST} at empire-pack-ci {sha}")
+        check_manifest_keys(manifest)
     except CIError as e:
         return report([str(e)])
     for repo in pack_repos(args.packs_dir):

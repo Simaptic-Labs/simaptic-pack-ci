@@ -23,6 +23,7 @@ jobs:
           GIT_SSH_COMMAND: ssh -i /tmp/bot_key -o StrictHostKeyChecking=accept-new
           KEY: ${{ secrets.CI_SSH_KEY_BOT }}
         run: |
+          trap 'rm -f /tmp/bot_key' EXIT
           install -m 600 /dev/null /tmp/bot_key
           printf '%s\n' "$KEY" > /tmp/bot_key
           mkdir packs
@@ -35,7 +36,6 @@ jobs:
             git clone -q "git@github.com:BC-SECURITY/empire-pack-${pack}-sponsors.git" \
               "packs/empire-pack-${pack}-sponsors"
           done < packs.txt
-          rm -f /tmp/bot_key
       - name: Lag report
         run: python3 ci/tools/lag_report.py --packs-dir packs --ci-repo ci | tee
           "$GITHUB_STEP_SUMMARY"

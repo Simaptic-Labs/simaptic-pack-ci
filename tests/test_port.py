@@ -182,3 +182,83 @@ def test_port_single_rev_means_that_commit(world):
     assert port(world, c1) == 0
     repo = packs / port_core.repo_name("powershell-credentials")
     assert git(repo, "rev-list", "--count", f"HEAD..port/{c1}") == "1"
+
+
+def commit_bytes(repo: Path, rel: str, data: bytes):
+    path = repo / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def cred_pack(packs: Path) -> Path:
+    return packs / port_core.repo_name("powershell-credentials")
+
+
+def test_port_awkward_filenames_land_under_pack(world, capsys):
+    core, base, packs, ci, _ = world
+    names = ["powershell/credentials/été/é.yaml",
+             "powershell/credentials/with space/a b.yaml"]
+    for rel in names:
+        write(core, f"{MODS}/{rel}", "name: x\n")
+    fix = commit(core, "add awkward names")
+    assert port(world, f"{base}..{fix}") == 0, capsys.readouterr().err
+    repo = cred_pack(packs)
+    added = git(repo, "-c", "core.quotepath=off", "diff", "--name-only", f"HEAD..port/{fix}")
+    assert sorted(added.split("\n")) == sorted(f"pack/modules/{n}" for n in names)
+
+
+def test_port_binary_file_and_deletion(world, capsys):
+    core, base, packs, ci, _ = world
+    blob = "credentials/blob.bin"
+    commit_bytes(core, f"{SRC}/{blob}", b"\x00\xff\x01v1")
+    commit_bytes(cred_pack(packs), f"pack/module_source/{blob}", b"\x00\xff\x01v1")
+    commit(cred_pack(packs), "blob")
+    c0 = commit(core, "add blob")
+    commit_bytes(core, f"{SRC}/{blob}", b"\x00\xff\x02v2")
+    (core / MODS / YAML_REL).unlink()
+    fix = commit(core, "edit blob, delete module")
+    assert port(world, f"{c0}..{fix}") == 0, capsys.readouterr().err
+    repo = cred_pack(packs)
+    branch = f"port/{fix}"
+    assert subprocess.run(
+        ["git", "-C", str(repo), "show", f"{branch}:pack/module_source/{blob}"],
+        capture_output=True, check=True,
+    ).stdout == b"\x00\xff\x02v2"
+    status = git(repo, "diff", "--name-status", f"HEAD..{branch}").split("\n")
+    assert f"D\tpack/modules/{YAML_REL}" in status
+    assert f"M\tpack/module_source/{blob}" in status
+
+
+def test_port_trailer_is_in_the_commit_message(world):
+    core, base, packs, ci, _ = world
+    write(core, f"{MODS}/{YAML_REL}", "name: logonpasswords\nv: 9\n")
+    fix = commit(core, "fix: thing\n\nlong body\n\nSigned-off-by: A <a@example.com>")
+    assert port(world, fix) == 0
+    message = git(cred_pack(packs), "log", "-1", "--format=%B", f"port/{fix}")
+    assert message.splitlines()[0] == "fix: thing" and "long body" in message
+    assert message.rstrip().splitlines()[-1] == f"Ported-from-core: {fix}"
+
+
+def test_port_guard_rejects_paths_outside_pack(world, monkeypatch, capsys):
+    core, base, packs, ci, _ = world
+    write(core, f"{MODS}/powershell/credentials/new/new.yaml", "name: new\n")
+    fix = commit(core, "add module")
+    real = port_core.rewrite_patch
+    # A forged mapping that points outside pack/ applies cleanly; the guard refuses.
+    monkeypatch.setattr(
+        port_core, "rewrite_patch",
+        lambda patch, mapping: real(patch, {k: "evil/new.yaml" for k in mapping}),
+    )
+    assert port(world, f"{base}..{fix}") == 1
+    err = capsys.readouterr().err
+    assert "outside pack/" in err and "evil/new.yaml" in err
+    assert all(not branches(p) for p in packs.iterdir())
+
+
+def test_port_refuses_quoted_header_paths(world, capsys):
+    core, base, packs, ci, _ = world
+    write(core, f'{MODS}/powershell/credentials/q"uote/x.yaml', "name: x\n")
+    fix = commit(core, "quote")
+    assert port(world, f"{base}..{fix}") == 1
+    assert "quoted path header" in capsys.readouterr().err
+    assert not branches(cred_pack(packs))
