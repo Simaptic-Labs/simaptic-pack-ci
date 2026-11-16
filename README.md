@@ -1,0 +1,36 @@
+# empire-pack-ci
+
+The shared CI and packaging tooling for Empire's module pack repositories.
+
+It holds:
+
+- the reusable `pack.yml` workflow that every pack repository calls,
+- the pack template that new and regenerated packs are rendered from,
+- the tools that split core's modules into packs, port core fixes into them and
+  keep their shared source files in step,
+- the registry check and the offline bundle cut.
+
+Pack repositories pin this repository by full commit SHA in the `uses:` line of
+their own workflows. The registry repository pins it in `EMPIRE_PACK_CI_SHA`.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `.github/workflows/` | `pack.yml` (reusable), `shared-sync.yml`, `nightly-drift.yml`, `bundle.yml` |
+| `.github/actions/` | composite actions: `poetry`, `empire`, `scrub-credentials` |
+| `ci/` | scripts the pack jobs run: `validate`, `drift`, `generate`, `metadata`, `package`, `publish_entry`, `run_all` |
+| `bundle/` | `cut.py` and helpers that build and verify the offline module bundle |
+| `registry-ci/` | `check.py` and the `workflow.yml` copied into the registry repository |
+| `template/` | files rendered or copied into every pack repository |
+| `tools/` | `port-from-core`, `sync_shared.py`, `lag_report.py` |
+| `tests/` | the test suite (`python -m pytest tests/ -q`) |
+| `packs.yaml` | the pack inventory (snapshot of core's `tools/module_packs/packs.yaml`) |
+| `shared-sources.yaml` | manifest of source files shared by more than one pack |
+| `SIGNOFF-NOTES.md` | owner checklist for the SHA-pin trust boundary |
+
+## Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the pack ecosystem fits together and what each CI job does.
+- [docs/SECURITY.md](docs/SECURITY.md): the GitHub App authentication model and the SHA-pin trust boundary.
+- [docs/RELEASING.md](docs/RELEASING.md): how a pack release and a bundle cut flow.
