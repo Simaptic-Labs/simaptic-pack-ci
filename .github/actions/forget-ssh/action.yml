@@ -1,0 +1,16 @@
+name: Forget the SSH key
+description: >-
+  Kill the ssh-agent, remove the key material and the insteadOf rewrite, so the steps
+  after this one (which run pack-supplied code) hold no credential.
+runs:
+  using: composite
+  steps:
+    - name: Drop the agent and the key
+      shell: bash
+      run: |
+        if [ -n "${SSH_AGENT_PID:-}" ]; then kill "$SSH_AGENT_PID" || true; fi
+        if [ -n "${SSH_AUTH_PID:-}" ]; then kill "$SSH_AUTH_PID" || true; fi
+        echo "SSH_AUTH_SOCK=" >> "$GITHUB_ENV"
+        echo "SSH_AUTH_PID=" >> "$GITHUB_ENV"
+        rm -rf ~/.ssh
+        git config --global --unset-all url.git@github.com:.insteadof || true

@@ -149,14 +149,29 @@ def test_tag_version_mismatch_fails_metadata(pack, registry, capsys):
 def test_version_not_newer_than_registry_fails_metadata(pack, registry, capsys):
     registry.write_text(yaml.safe_dump({"schema_version": 2, "plugins": [
         {"name": "ci-fixture", "versions": [{"name": "1.0.0"}, {"name": "0.9.0"}]}]}))
-    assert metadata.main([str(pack), "--registry", str(registry)]) == 1
+    assert metadata.main([str(pack), "--registry", str(registry), "--release"]) == 1
     assert "not newer" in capsys.readouterr().err
 
 
 def test_missing_changelog_section_fails_metadata(pack, registry, capsys):
     edit(pack / "pack/plugin.yaml", "version: 1.0.0", "version: 1.1.0")
-    assert metadata.main([str(pack), "--registry", str(registry)]) == 1
+    assert metadata.main([str(pack), "--registry", str(registry), "--release"]) == 1
     assert "CHANGELOG.md has no '## [1.1.0]'" in capsys.readouterr().err
+
+
+def test_unbumped_version_passes_metadata_outside_a_release(pack, registry):
+    registry.write_text(yaml.safe_dump({"schema_version": 2, "plugins": [
+        {"name": "ci-fixture", "versions": [{"name": "1.0.0"}]}]}))
+    edit(pack / "pack/plugin.yaml", "version: 1.0.0", "version: 1.1.0")  # no changelog section
+    assert metadata.main([str(pack), "--registry", str(registry)]) == 0
+    edit(pack / "pack/plugin.yaml", "version: 1.1.0", "version: 1.0.0")
+    assert metadata.main([str(pack), "--registry", str(registry)]) == 0
+    assert metadata.main([str(pack), "--registry", str(registry), "--release"]) == 1
+
+
+def test_unparseable_changelog_fails_metadata_everywhere(pack, registry):
+    (pack / "CHANGELOG.md").write_text("no sections\n")
+    assert metadata.main([str(pack), "--registry", str(registry)]) == 1
 
 
 def test_bad_version_format_fails_metadata(pack, registry, capsys):
@@ -312,10 +327,11 @@ def test_run_all_reports_every_failing_job(pack, ci_repo, registry, capsys):
 
 
 @needs_empire
-def test_core_data_literal_is_allowed_but_core_module_source_is_not(pack, capsys):
+def test_core_data_literal_is_noted_but_core_module_source_is_not(pack, capsys):
     generator = pack / MODULES / "gen.py"
     generator.write_text(generator.read_text() + '\nDATA = "data/misc/python_modules/mss.zip"\n')
     assert run_validate(pack) == 0, capsys.readouterr().err
-    generator.write_text(generator.read_text() + f'\nLEAK = "situational_awareness/network/powerview.ps1"\n')
+    assert "note: pack/modules/powershell/cifix/gen.py reads core file data/misc/python_modules/mss.zip" in capsys.readouterr().out
+    generator.write_text(generator.read_text() + '\nLEAK = "situational_awareness/network/powerview.ps1"\n')
     assert run_validate(pack) == 1
     assert "situational_awareness/network/powerview.ps1" in capsys.readouterr().err

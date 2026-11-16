@@ -5,7 +5,8 @@ name: Pack CI
 # pinned commit. Credentials: CI_SSH_KEY_BOT in ssh-agent plus an insteadOf
 # rewrite for git, CI_GITHUB_TOKEN_BOT as EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN
 # and for cross-repo PRs and release assets. GITHUB_TOKEN is never used
-# cross-repo.
+# cross-repo. Jobs that run pack-supplied code (validate, generate) get the SSH
+# key only for the Empire clone and never the token.
 on:
   workflow_call:
     inputs:
@@ -33,13 +34,15 @@ jobs:
       sha: ${{ steps.pin.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Read the SHA from the caller's uses line
         id: pin
         run: |
           # github.workflow_ref is "<owner>/<repo>/.github/workflows/<file>@<ref>"
           # for the caller's workflow, which holds the `uses: ...pack.yml@<sha>` line.
           file=".github/workflows/$(basename "${GITHUB_WORKFLOW_REF%%@*}")"
-          sha=$(grep -oE 'BC-SECURITY/empire-pack-ci/\.github/workflows/pack\.yml@[0-9a-f]{40}([^0-9a-f]|$)' "$file" \
+          sha=$(grep -E '^[[:space:]]*uses:[[:space:]]*BC-SECURITY/empire-pack-ci/\.github/workflows/pack\.yml@[0-9a-f]{40}[[:space:]]*(#.*)?$' "$file" \
             | head -n1 | sed -E 's/.*@([0-9a-f]{40}).*/\1/')
           [ -n "$sha" ] || { echo "::error::$file must pin empire-pack-ci by full commit SHA"; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
@@ -51,23 +54,28 @@ jobs:
         uses: actions/checkout@v7
         with:
           path: pack-repo
+          persist-credentials: false
       - name: Check out empire-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
           repository: BC-SECURITY/empire-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
           ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          persist-credentials: false
           path: ci
           fetch-depth: 0
+      - name: Python and poetry
+        uses: ./ci/.github/actions/poetry
       - name: Credentials
         uses: ./ci/.github/actions/credentials
         with:
           ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
-          github-token: ${{ secrets.CI_GITHUB_TOKEN_BOT }}
       - name: Empire
         uses: ./ci/.github/actions/empire
         with:
           ref: ${{ inputs.empire-ref }}
+      - name: Forget the SSH key before pack code runs
+        uses: ./ci/.github/actions/forget-ssh
       - name: Validate
         run: poetry -C empire run python ci/ci/validate.py pack-repo --empire empire
   drift:
@@ -78,19 +86,16 @@ jobs:
         uses: actions/checkout@v7
         with:
           path: pack-repo
+          persist-credentials: false
       - name: Check out empire-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
           repository: BC-SECURITY/empire-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
           ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          persist-credentials: false
           path: ci
           fetch-depth: 0
-      - name: Credentials
-        uses: ./ci/.github/actions/credentials
-        with:
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
-          github-token: ${{ secrets.CI_GITHUB_TOKEN_BOT }}
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -112,24 +117,32 @@ jobs:
         uses: actions/checkout@v7
         with:
           path: pack-repo
+          persist-credentials: false
       - name: Check out empire-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
           repository: BC-SECURITY/empire-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
           ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          persist-credentials: false
           path: ci
           fetch-depth: 0
+      - name: Python and poetry
+        uses: ./ci/.github/actions/poetry
       - name: Credentials
         uses: ./ci/.github/actions/credentials
         with:
           ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
-          github-token: ${{ secrets.CI_GITHUB_TOKEN_BOT }}
       - name: Empire
+        id: empire
         uses: ./ci/.github/actions/empire
         with:
           ref: ${{ matrix.empire-ref }}
+      - name: Forget the SSH key before pack code runs
+        if: steps.empire.outputs.skip != 'true'
+        uses: ./ci/.github/actions/forget-ssh
       - name: Generate against a checkout with core module_source removed
+        if: steps.empire.outputs.skip != 'true'
         run: poetry -C empire run python ci/ci/generate.py pack-repo --empire empire
           --prune
   metadata:
@@ -140,25 +153,23 @@ jobs:
         uses: actions/checkout@v7
         with:
           path: pack-repo
+          persist-credentials: false
       - name: Check out empire-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
           repository: BC-SECURITY/empire-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
           ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          persist-credentials: false
           path: ci
           fetch-depth: 0
-      - name: Credentials
-        uses: ./ci/.github/actions/credentials
-        with:
-          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
-          github-token: ${{ secrets.CI_GITHUB_TOKEN_BOT }}
       - name: Check out the registry (8.x)
         uses: actions/checkout@v7
         with:
           repository: BC-SECURITY/Empire-Plugin-Registry-Sponsors
           ref: 8.x
           ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          persist-credentials: false
           path: registry
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -166,15 +177,19 @@ jobs:
           python-version: '3.14'
       - name: Install PyYAML
         run: python -m pip install pyyaml
-      - name: Version, changelog, registry and tag checks
+      - name: Version and changelog checks (newer than the registry and the tag only
+          on a release)
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           RELEASE: ${{ inputs.release }}
         run: |
-          if [ "$RELEASE" = true ] && [ -z "$TAG" ]; then
-            echo "::error::a release runs on a v* tag"; exit 1
+          args=()
+          if [ "$RELEASE" = true ]; then
+            [ -n "$TAG" ] || { echo "::error::a release runs on a v* tag"; exit 1; }
+            args+=(--release)
           fi
-          python ci/ci/metadata.py pack-repo --registry registry/registry.yaml ${TAG:+--tag "$TAG"}
+          [ -z "$TAG" ] || args+=(--tag "$TAG")
+          python ci/ci/metadata.py pack-repo --registry registry/registry.yaml "${args[@]}"
   package:
     if: ${{ inputs.release }}
     runs-on: ubuntu-latest
@@ -188,6 +203,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           path: pack-repo
+          persist-credentials: false
           fetch-depth: 0
       - name: Check out empire-pack-ci at the pinned SHA
         uses: actions/checkout@v7
@@ -195,6 +211,7 @@ jobs:
           repository: BC-SECURITY/empire-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
           ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          persist-credentials: false
           path: ci
           fetch-depth: 0
       - name: Credentials
@@ -202,6 +219,7 @@ jobs:
         with:
           ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
           github-token: ${{ secrets.CI_GITHUB_TOKEN_BOT }}
+          export-token: true
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -238,12 +256,14 @@ jobs:
         uses: actions/checkout@v7
         with:
           path: pack-repo
+          persist-credentials: false
       - name: Check out empire-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
           repository: BC-SECURITY/empire-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
           ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          persist-credentials: false
           path: ci
           fetch-depth: 0
       - name: Credentials
@@ -251,12 +271,14 @@ jobs:
         with:
           ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
           github-token: ${{ secrets.CI_GITHUB_TOKEN_BOT }}
+          export-token: true
       - name: Check out the registry (8.x)
         uses: actions/checkout@v7
         with:
           repository: BC-SECURITY/Empire-Plugin-Registry-Sponsors
           ref: 8.x
           ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          persist-credentials: false
           path: registry
       - name: Set up Python
         uses: actions/setup-python@v6

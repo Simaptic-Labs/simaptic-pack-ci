@@ -3,11 +3,13 @@ on:
   push:
     tags: ['v*']
 permissions:
-  contents: write
+  contents: read
 jobs:
   pack:
     uses: BC-SECURITY/empire-pack-ci/.github/workflows/pack.yml@{{ empire_pack_ci }}
     with:
       empire-ref: v8
       release: true
-    secrets: inherit
+    secrets:
+      {% raw %}CI_SSH_KEY_BOT: ${{ secrets.CI_SSH_KEY_BOT }}
+      CI_GITHUB_TOKEN_BOT: ${{ secrets.CI_GITHUB_TOKEN_BOT }}{% endraw %}

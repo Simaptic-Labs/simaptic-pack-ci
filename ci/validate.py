@@ -6,7 +6,8 @@
 3. Every ``script_path``, ``bof.x86``/``bof.x64`` and source-like string literal
    (a ``/`` and a known extension) in a module ``.py`` resolves to a file under
    ``pack/module_source/``. A literal naming one of Empire's own non-module-source
-   files (``data/misc/...``) is a core-data reference and is allowed.
+   files under ``empire/server/data`` (``data/misc/...``) is a core-data reference:
+   allowed, with a note.
 4. No ``.py`` under ``pack/`` other than in ``module_source/`` or paired with a
    same-named module YAML (it would count as server Python,
    ``plugin_content.py``).
@@ -105,15 +106,16 @@ def _is_source_like(value: str) -> bool:
 
 
 def _core_data(empire: Path, value: str) -> bool:
-    """A literal that names a file of Empire's own ``empire/server`` tree other
-    than a module source (``data/misc/python_modules/mss.zip``): the module
+    """A literal that names a file of Empire's own ``empire/server/data`` tree
+    other than a module source (``data/misc/python_modules/mss.zip``): the module
     reads it from the install, not from the pack."""
-    server = empire / "empire/server"
-    path = server / value
+    data = empire / "empire/server/data"
+    path = data / Path(value).relative_to("data") if value.startswith("data/") else None
     return (
-        path.is_file()
+        path is not None
         and ".." not in Path(value).parts
-        and not path.is_relative_to(server / "data/module_source")
+        and path.is_file()
+        and not path.is_relative_to(data / "module_source")
     )
 
 
@@ -154,12 +156,17 @@ def check_sources(
                 and isinstance(node.value, str)
                 and _is_source_like(node.value)
             }
-            problems += [
-                f"{generator.relative_to(repo).as_posix()}: source path {value!r} "
-                "is not a file under pack/module_source/"
-                for value in sorted(literals)
-                if not _resolves(source_dir, value) and not _core_data(empire, value)
-            ]
+            name = generator.relative_to(repo).as_posix()
+            for value in sorted(literals):
+                if _resolves(source_dir, value):
+                    continue
+                if _core_data(empire, value):
+                    print(f"note: {name} reads core file {value}")
+                else:
+                    problems.append(
+                        f"{name}: source path {value!r} "
+                        "is not a file under pack/module_source/"
+                    )
     return problems
 
 
