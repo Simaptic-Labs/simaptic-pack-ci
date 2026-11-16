@@ -1,0 +1,86 @@
+name: Bundle cut
+# Run by hand (spec R6). Cuts the module bundle for an Empire release candidate and
+# verifies it; it never publishes. The release `bundle-<ref>` on
+# BC-SECURITY/empire-module-bundle-sponsors is created by the owner (S3) from the
+# uploaded workflow artifact, and a published ref is never rebuilt.
+# Credentials as in R3: CI_SSH_KEY_BOT for the git clones (dropped before any
+# pack code runs), CI_GITHUB_TOKEN_BOT as EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN
+# for the private release assets. GITHUB_TOKEN is never used cross-repo.
+on:
+  workflow_dispatch:
+    inputs:
+      empire-ref:
+        description: Empire-Sponsors release candidate (branch or tag)
+        required: true
+      registry-ref:
+        description: Empire-Plugin-Registry-Sponsors 8.x commit
+        required: true
+      current-ref:
+        description: empire-default version core pins now (stops with "pins unchanged")
+        required: false
+permissions:
+  contents: read
+jobs:
+  cut:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out empire-pack-ci
+        uses: actions/checkout@v7
+        with:
+          path: ci
+          persist-credentials: false
+      - name: Python and poetry
+        uses: ./ci/.github/actions/poetry
+      - name: Credentials
+        uses: ./ci/.github/actions/credentials
+        with:
+          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          github-token: ${{ secrets.CI_GITHUB_TOKEN_BOT }}
+          export-token: 'true'
+      - name: Empire release candidate
+        uses: ./ci/.github/actions/empire
+        with:
+          ref: ${{ inputs.empire-ref }}
+      - name: Clone the registry and the empire-default repository
+        env:
+          REGISTRY_REF: ${{ inputs.registry-ref }}
+        run: |
+          git clone git@github.com:BC-SECURITY/Empire-Plugin-Registry-Sponsors.git registry
+          git -C registry checkout --detach "$REGISTRY_REF"
+          git clone --depth 1 git@github.com:BC-SECURITY/empire-default-sponsors.git default
+      - name: Clone each selected pack at its tag
+        run: |
+          mkdir packs
+          python3 -m pip install pyyaml
+          python3 - <<'PY' > selection.txt
+          import sys, yaml
+          sys.path.insert(0, "ci/bundle")
+          import cut
+          selection = cut.select_newest(
+              yaml.safe_load(open("registry/registry.yaml")),
+              yaml.safe_load(open("default/default-set.yaml")),
+          )
+          print("\n".join(f"{n} {v}" for n, v in selection.items()))
+          PY
+          while read -r name version; do
+            git clone -q --branch "v${version}" \
+              "git@github.com:BC-SECURITY/empire-pack-${name}-sponsors.git" \
+              "packs/empire-pack-${name}-sponsors"
+          done < selection.txt
+      - name: Drop the SSH key
+        uses: ./ci/.github/actions/forget-ssh
+      - name: Cut and verify the bundle
+        env:
+          CURRENT_REF: ${{ inputs.current-ref }}
+        run: |
+          args=()
+          if [ -n "$CURRENT_REF" ]; then args+=(--current-ref "$CURRENT_REF"); fi
+          poetry -C empire run python ci/bundle/cut.py --empire empire \
+            --registry registry/registry.yaml --default-set default/default-set.yaml \
+            --packs-dir packs --out bundle-out "${args[@]}"
+      - name: Keep the bundle for the owner to publish
+        uses: actions/upload-artifact@v7
+        with:
+          name: module-bundle
+          path: bundle-out/
+          if-no-files-found: ignore

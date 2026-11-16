@@ -1,0 +1,525 @@
+"""Bundle cut (spec R6): ``cut.py --empire <checkout> --registry <registry.yaml>
+--default-set <default-set.yaml> --out <dir> [--local-rehearsal]``.
+
+Steps (local only: nothing is uploaded; publishing is a separate, owner-run step):
+
+1. Select: the newest version of each pack in ``default-set.yaml``.
+2. Gate: ``test_pack_generation.py --runslow`` over all of them together.
+3. Pin: the newest ``empire-default`` entry must pin exactly that selection.
+   If not, print the ``empire-default`` release that is needed and stop (1 or
+   more packs moved: release it, merge its registry PR, run again). If it does
+   and ``--current-ref`` is that version, print "pins unchanged" and stop: the
+   bundle core pins is already current.
+4. Trim: ``bundle-src/registry.yaml`` holds only ``empire-default@<v>`` and its
+   pins, copied verbatim (export takes every version).
+5. Export: ``marketplace export <dir> --registry BC-SECURITY-8 --relative`` under
+   a throwaway config.
+6. Package: ``empire-module-bundle-<ref>.tar.gz`` (``registry.yaml`` at the root),
+   ``registry.yaml.sha256``, ``SHA256SUMS`` and ``handoff.yaml`` in ``--out``.
+7. Verify: (a) the bundle installs through core's ``sync_module_bundle`` plus the
+   default install from a mock HTTPS release API, a relocated ``directory:`` and
+   a ``file://`` mirror, and a tampered ``registry.yaml`` is refused; the
+   installed module ids equal the selected packs' ids. (b) each pack tarball's
+   tree equals ``git archive <tag> pack/`` of its repository in ``--packs-dir``.
+8. Print ``ref``, ``sha256`` and ``release_repo``.
+
+Run it under the Empire checkout's poetry environment (``poetry -C <empire> run
+python bundle/cut.py ...``): core's code, ``requests`` and ``cryptography`` are
+imported or launched from it. Asset downloads use
+``EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN`` and only reach
+``https://api.github.com/repos/BC-SECURITY/...``. Exit codes: 0 done or
+"pins unchanged"; 1 a check failed; 2 an ``empire-default`` release is needed;
+3 the bundle for this ref is already in ``--out`` (a ref is never rebuilt).
+"""
+
+import argparse
+import contextlib
+import copy
+import gzip
+import hashlib
+import io
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.parse
+from pathlib import Path
+
+import yaml
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "ci"))
+sys.path.insert(0, str(HERE))
+
+import package as package_job  # noqa: E402
+from ci_common import SHA256, VERSION, CIError, plugin_id, version_key  # noqa: E402
+
+REGISTRY_NAME = "BC-SECURITY-8"
+DEFAULT_PACK = "empire-default"
+RELEASE_REPO = "BC-SECURITY/empire-module-bundle-sponsors"
+ASSET = "empire-module-bundle-{ref}.tar.gz"
+EXACT_PIN = re.compile(r"==(\d+\.\d+\.\d+)")
+BC_ASSET = re.compile(
+    r"https://api\.github\.com/repos/BC-SECURITY/[A-Za-z0-9._-]+/releases/assets/\d+"
+)
+TOKEN_ENV = "EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN"  # noqa: S105 - the env var's name
+GENERATION_TEST = "empire/test/test_pack_generation.py"
+
+EXIT_FAILED, EXIT_RELEASE_NEEDED, EXIT_EXISTS = 1, 2, 3
+
+
+class Stop(Exception):
+    """The cut stops with this exit code and message."""
+
+    def __init__(self, message: str, code: int = EXIT_FAILED):
+        super().__init__(message)
+        self.code = code
+
+
+# --- registry reading, select, pin, trim (pure) -------------------------------
+
+
+def load_yaml(path: Path):
+    try:
+        return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+        raise Stop(f"{path}: cannot read as YAML: {e}") from e
+
+
+def plugins_by_name(registry: dict) -> dict[str, dict]:
+    return {
+        p["name"]: p
+        for p in registry.get("plugins") or []
+        if isinstance(p, dict) and p.get("name")
+    }
+
+
+def versions_of(plugin: dict) -> dict[str, dict]:
+    return {
+        str(v["name"]): v
+        for v in plugin.get("versions") or []
+        if isinstance(v, dict) and VERSION.fullmatch(str(v.get("name")))
+    }
+
+
+def newest(plugin: dict) -> str:
+    versions = versions_of(plugin)
+    if not versions:
+        raise Stop(f"{plugin.get('name')} has no X.Y.Z version in the registry")
+    return max(versions, key=version_key)
+
+
+def select_newest(registry: dict, default_set: dict) -> dict[str, str]:
+    """``{pack: newest version}`` for each pack in ``default-set.yaml``."""
+    names = default_set.get("packs") if isinstance(default_set, dict) else None
+    if not names:
+        raise Stop("default-set.yaml lists no packs")
+    plugins = plugins_by_name(registry)
+    missing = [n for n in names if n not in plugins]
+    if missing:
+        raise Stop(f"packs not in the registry: {', '.join(missing)}")
+    return {name: newest(plugins[name]) for name in names}
+
+
+def pins_of(entry: dict) -> dict[str, str]:
+    """``{pack: version}`` from a metapackage entry's exact pins."""
+    pins = {}
+    for dep in entry.get("dependencies") or []:
+        match = EXACT_PIN.fullmatch(str(dep.get("version") or ""))
+        if not match or dep.get("registry"):
+            raise Stop(f"{DEFAULT_PACK} dependency {dep!r} is not an exact pin")
+        pins[dep["name"]] = match.group(1)
+    return pins
+
+
+def latest_default(registry: dict) -> tuple[str, dict[str, str]] | None:
+    plugin = plugins_by_name(registry).get(DEFAULT_PACK)
+    if plugin is None or not versions_of(plugin):
+        return None
+    version = newest(plugin)
+    return version, pins_of(versions_of(plugin)[version])
+
+
+def next_release(registry: dict) -> str:
+    current = latest_default(registry)
+    if current is None:
+        return "1.0.0"
+    major, minor, patch = version_key(current[0])
+    return f"{major}.{minor}.{patch + 1}"
+
+
+def decide(registry: dict, selection: dict[str, str], current_ref: str | None):
+    """``("cut", version)``, ``("unchanged", version)`` or
+    ``("release", next version)``."""
+    current = latest_default(registry)
+    if current is None or current[1] != selection:
+        return "release", next_release(registry)
+    if current_ref and current_ref == current[0]:
+        return "unchanged", current[0]
+    return "cut", current[0]
+
+
+def trim(registry: dict, version: str, selection: dict[str, str]) -> dict:
+    """The registry holding only ``empire-default@version`` and its pins, the
+    entries copied verbatim."""
+    plugins = plugins_by_name(registry)
+    wanted = {DEFAULT_PACK: version, **selection}
+    out = []
+    for name, pinned in wanted.items():
+        plugin = plugins.get(name)
+        entry = versions_of(plugin).get(pinned) if plugin else None
+        if entry is None:
+            raise Stop(f"{name} {pinned} is not in the registry")
+        out.append(
+            {
+                **{k: copy.deepcopy(v) for k, v in plugin.items() if k != "versions"},
+                "versions": [copy.deepcopy(entry)],
+            }
+        )
+    return {"schema_version": registry.get("schema_version", 2), "plugins": out}
+
+
+def check_urls(trimmed: dict, *, local: bool) -> None:
+    """Every kept entry is an API asset (or, rehearsing, an absolute file://)."""
+    for plugin in trimmed["plugins"]:
+        for v in plugin["versions"]:
+            url = str(v.get("tar_url") or "")
+            ok = BC_ASSET.fullmatch(url) or (local and url.startswith("file://"))
+            if not ok:
+                raise Stop(
+                    f"{plugin['name']} {v['name']}: tar_url {url!r} must be an "
+                    "https://api.github.com/repos/BC-SECURITY/<repo>/releases/"
+                    "assets/<id> URL" + (" (or file://)" if local else "")
+                )
+            if not SHA256.fullmatch(str(v.get("sha256") or "")):
+                raise Stop(f"{plugin['name']} {v['name']}: no sha256")
+
+
+# --- fetching the selected packs ---------------------------------------------
+
+
+def fetch_bytes(url: str) -> bytes:
+    if url.startswith("file://"):
+        return Path(url.removeprefix("file://")).read_bytes()
+    import requests  # noqa: PLC0415 - only the poetry env has it
+
+    if not BC_ASSET.fullmatch(url):
+        raise Stop(f"refusing to fetch {url!r}")
+    headers = {"Accept": "application/octet-stream"}
+    token = os.environ.get(TOKEN_ENV)
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    # requests drops Authorization when a redirect changes host.
+    response = requests.get(url, headers=headers, timeout=60)
+    if response.status_code != requests.codes.ok:
+        raise Stop(f"{url}: HTTP {response.status_code} (is {TOKEN_ENV} set?)")
+    return response.content
+
+
+def fetch_packs(
+    registry: dict, selection: dict[str, str], dest: Path
+) -> dict[str, Path]:
+    """Each selected pack's tarball fetched (sha256 checked against its entry)
+    and extracted under ``dest``; ``{pack: extracted plugin root}``."""
+    roots = {}
+    plugins = plugins_by_name(registry)
+    for name, version in selection.items():
+        entry = versions_of(plugins[name])[version]
+        data = fetch_bytes(entry["tar_url"])
+        if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+            raise Stop(
+                f"{name} {entry['name']}: tarball differs from its entry's sha256"
+            )
+        root = dest / name
+        root.mkdir(parents=True)
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+            tar.extractall(root, filter="data")
+        roots[name] = root
+    return roots
+
+
+# --- gate, export -------------------------------------------------------------
+
+
+def gate(empire: Path, roots: dict[str, Path]) -> None:
+    if not (empire / GENERATION_TEST).is_file():
+        raise Stop(f"{empire / GENERATION_TEST} not found: is --empire a v8 checkout?")
+    command = [
+        "poetry", "-C", str(empire), "run", "pytest", GENERATION_TEST,
+        "--runslow", "-p", "no:cacheprovider",
+    ]  # fmt: skip
+    for root in roots.values():
+        command += ["--pack", str(root)]
+    # The packs' own code runs here: it never sees the marketplace token.
+    env = {k: v for k, v in os.environ.items() if k != TOKEN_ENV}
+    env["DATABASE_USE"] = "sqlite"
+    if subprocess.run(command, cwd=empire, env=env, check=False).returncode:
+        raise Stop("gate: pack generation failed over the selected set")
+
+
+def throwaway_env(tmp: Path, registry_file: Path | None = None) -> dict[str, str]:
+    """XDG dirs under ``tmp``; with ``registry_file``, a config naming it as the
+    trusted ``BC-SECURITY-8`` location registry."""
+    config = tmp / "config" / "empire"
+    config.mkdir(parents=True)
+    if registry_file is not None:
+        (config / "config.user.yaml").write_text(
+            yaml.safe_dump(
+                {
+                    "plugin_marketplace": {
+                        "enabled": True,
+                        "registries": [
+                            {
+                                "name": REGISTRY_NAME,
+                                "location": str(registry_file),
+                                "trusted": True,
+                            }
+                        ],
+                    }
+                }
+            )
+        )
+    return {
+        **os.environ,
+        "XDG_CONFIG_HOME": str(tmp / "config"),
+        "XDG_DATA_HOME": str(tmp / "data"),
+        "XDG_CACHE_HOME": str(tmp / "cache"),
+    }
+
+
+def export(empire: Path, registry_file: Path, out: Path, tmp: Path) -> None:
+    env = throwaway_env(tmp / "export-xdg", registry_file)
+    command = [
+        sys.executable, "empire.py", "marketplace", "export", str(out),
+        "--registry", REGISTRY_NAME, "--relative",
+    ]  # fmt: skip
+    run = subprocess.run(
+        command, cwd=empire, env=env, capture_output=True, text=True, check=False
+    )
+    if run.returncode:
+        raise Stop(f"marketplace export failed:\n{run.stdout}{run.stderr}")
+
+
+# --- package ------------------------------------------------------------------
+
+
+def write_bundle(exported: Path, dest: Path, ref: str) -> tuple[Path, str]:
+    """``dest/empire-module-bundle-<ref>.tar.gz`` from the export directory:
+    ``registry.yaml`` at the root and ``plugins/``; the export's marker is left
+    out. Sorted members, fixed owner and mtime, so the same export gives the
+    same bytes. Returns the tarball and the sha256 of ``registry.yaml``."""
+    files = [exported / "registry.yaml"] + sorted(
+        p for p in (exported / "plugins").rglob("*") if p.is_file()
+    )
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for path in files:
+            info = tarfile.TarInfo(path.relative_to(exported).as_posix())
+            data = path.read_bytes()
+            info.size, info.mode, info.mtime = len(data), 0o644, 0
+            info.uid = info.gid = 0
+            info.uname = info.gname = ""
+            tar.addfile(info, io.BytesIO(data))
+    buffer = io.BytesIO()
+    with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as gz:
+        gz.write(raw.getvalue())
+    tarball = dest / ASSET.format(ref=ref)
+    tarball.write_bytes(buffer.getvalue())
+    return tarball, hashlib.sha256(
+        (exported / "registry.yaml").read_bytes()
+    ).hexdigest()
+
+
+def write_sums(dest: Path, tarball: Path, sha256: str, ref: str) -> None:
+    (dest / "registry.yaml.sha256").write_text(f"{sha256}  registry.yaml\n")
+    tar_digest = hashlib.sha256(tarball.read_bytes()).hexdigest()
+    (dest / "SHA256SUMS").write_text(
+        f"{tar_digest}  {tarball.name}\n{sha256}  registry.yaml\n"
+    )
+    (dest / "handoff.yaml").write_text(
+        yaml.safe_dump(
+            {"ref": ref, "release_repo": RELEASE_REPO, "sha256": sha256},
+            sort_keys=False,
+        )
+    )
+
+
+# --- verify -------------------------------------------------------------------
+
+
+def pack_tarballs(bundle_tree: Path) -> dict[str, tuple[str, Path]]:
+    """``{pack: (version, tarball)}`` from an extracted bundle's registry."""
+    registry = load_yaml(bundle_tree / "registry.yaml")
+    found = {}
+    for plugin in registry["plugins"]:
+        entry = plugin["versions"][0]
+        found[plugin["name"]] = (
+            str(entry["name"]),
+            bundle_tree / urllib.parse.unquote(entry["tar_url"]),
+        )
+    return found
+
+
+def expected_module_ids(tarball: Path) -> set[str]:
+    """The module ids a pack tarball provides (core's rule: the YAMLs under its
+    ``modules_dir``, minus ``*template.yaml``, slugified)."""
+    with tarfile.open(tarball) as tar:
+        manifest = tar.extractfile("plugin.yaml")
+        config = yaml.safe_load(manifest.read())
+        root = Path(str(config.get("modules_dir") or ""))
+        ids = set()
+        for member in tar.getmembers():
+            path = Path(member.name)
+            if (
+                config.get("modules_dir")
+                and member.isfile()
+                and path.suffix in (".yaml", ".yml")
+                and path.is_relative_to(root)
+                and not path.name.endswith("template.yaml")
+            ):
+                ids.add(plugin_id(path.relative_to(root).with_suffix("").as_posix()))
+        return ids
+
+
+def verify_trees(
+    bundle_tree: Path, selection: dict[str, str], packs_dir: Path
+) -> list[str]:
+    """(b) Each selected pack's tarball in the bundle holds exactly the files of
+    ``git archive v<version> pack/`` in its repository (``package.py``'s check)."""
+    problems = []
+    tarballs = pack_tarballs(bundle_tree)
+    for name, version in selection.items():
+        repo = packs_dir / f"empire-pack-{name}-sponsors"
+        if name not in tarballs or tarballs[name][0] != version:
+            problems.append(f"{name} {version} is not in the bundle")
+            continue
+        if not repo.is_dir():
+            problems.append(f"{name}: no repository at {repo}")
+            continue
+        archive = tarballs[name][1].read_bytes()
+        problems += [
+            f"{name}: {p}"
+            for p in package_job.check_against_git(repo, f"v{version}", archive)
+        ]
+    return problems
+
+
+def verify(
+    bundle_tree: Path, tarball: Path, ref: str, sha256: str,
+    selection: dict[str, str], packs_dir: Path, tmp: Path, empire: Path,
+) -> None:  # fmt: skip
+    import verify_install  # noqa: PLC0415
+
+    problems = verify_trees(bundle_tree, selection, packs_dir)
+    expected = set()
+    for _version, archive in pack_tarballs(bundle_tree).values():
+        expected |= expected_module_ids(archive)
+    problems += verify_install.verify_sources(
+        empire=empire, tarball=tarball, ref=ref, sha256=sha256,
+        expected_ids=expected, tmp=tmp,
+        pack_tarballs=[path for _v, path in pack_tarballs(bundle_tree).values()],
+    )  # fmt: skip
+    if problems:
+        raise Stop("verify:\n  " + "\n  ".join(problems))
+
+
+# --- main ---------------------------------------------------------------------
+
+
+def extract(tarball: Path, dest: Path) -> Path:
+    dest.mkdir(parents=True)
+    with tarfile.open(tarball) as tar:
+        tar.extractall(dest, filter="data")
+    return dest
+
+
+@contextlib.contextmanager
+def scratch_dir(keep: Path | None):
+    """A scratch tree: ``keep`` (emptied first, left in place for inspection)
+    or a temp directory removed on exit."""
+    if keep is None:
+        with tempfile.TemporaryDirectory(prefix="bundle-cut-") as scratch:
+            yield Path(scratch)
+        return
+    shutil.rmtree(keep, ignore_errors=True)
+    keep.mkdir(parents=True)
+    yield keep
+
+
+def cut(args) -> int:
+    registry = load_yaml(args.registry)
+    selection = select_newest(registry, load_yaml(args.default_set))
+    print(f"select: {len(selection)} packs")
+    with scratch_dir(args.work) as tmp:
+        if args.skip_gate:
+            print("gate: skipped (--skip-gate)")
+        else:
+            roots = fetch_packs(registry, selection, tmp / "packs")
+            print("gate: test_pack_generation.py over the selection")
+            gate(args.empire, roots)
+        action, ref = decide(registry, selection, args.current_ref)
+        if action == "release":
+            pins = ", ".join(f"{n}=={v}" for n, v in selection.items())
+            raise Stop(
+                f"the newest {DEFAULT_PACK} does not pin the selection: release "
+                f"{DEFAULT_PACK} {ref} with {pins}, merge its registry PR, then "
+                "run the cut again",
+                EXIT_RELEASE_NEEDED,
+            )
+        if action == "unchanged":
+            print(f"pins unchanged: {DEFAULT_PACK} {ref} is the pinned bundle")
+            return 0
+        if (args.out / ASSET.format(ref=ref)).exists():
+            raise Stop(
+                f"{args.out / ASSET.format(ref=ref)} exists; a ref is never rebuilt",
+                EXIT_EXISTS,
+            )
+        trimmed = trim(registry, ref, selection)
+        check_urls(trimmed, local=args.local_rehearsal)
+        src = tmp / "bundle-src"
+        src.mkdir()
+        registry_file = src / "registry.yaml"
+        registry_file.write_text(yaml.safe_dump(trimmed, sort_keys=False))
+        exported = tmp / "out"
+        export(args.empire, registry_file, exported, tmp)
+        args.out.mkdir(parents=True, exist_ok=True)
+        tarball, sha256 = write_bundle(exported, tmp, ref)
+        tree = extract(tarball, tmp / "bundle-tree")
+        verify(tree, tarball, ref, sha256, selection, args.packs_dir, tmp, args.empire)
+        shutil.copy2(tarball, args.out / tarball.name)
+        write_sums(args.out, args.out / tarball.name, sha256, ref)
+    print(f"ref: {ref}\nsha256: {sha256}\nrelease_repo: {RELEASE_REPO}")
+    print(f"written to {args.out} (not uploaded)")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--empire", required=True, type=Path)
+    parser.add_argument("--registry", required=True, type=Path)
+    parser.add_argument("--default-set", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--local-rehearsal", action="store_true")
+    parser.add_argument(
+        "--current-ref", help="the empire-default version core pins now"
+    )
+    parser.add_argument(
+        "--packs-dir", type=Path, default=HERE.parent.parent / "packs",
+        help="holds empire-pack-<name>-sponsors repositories with v<version> tags",
+    )  # fmt: skip
+    parser.add_argument("--work", type=Path, help="keep the scratch tree here")
+    parser.add_argument("--skip-gate", action="store_true", help="tests only")
+    args = parser.parse_args(argv)
+    args.empire, args.out = args.empire.resolve(), args.out.resolve()
+    try:
+        return cut(args)
+    except (Stop, CIError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return e.code if isinstance(e, Stop) else EXIT_FAILED
+
+
+if __name__ == "__main__":
+    sys.exit(main())
