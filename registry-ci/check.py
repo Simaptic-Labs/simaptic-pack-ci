@@ -145,6 +145,8 @@ def check_form(head: dict, *, local: bool) -> list[str]:
                     str(dep.get("version") or "")
                 ):
                     problems.append(f"{label} dependency {dep!r} is not an exact pin")
+                elif str(dep.get("name")).startswith("bof-"):
+                    problems.append(f"{label} pins BOF pack {dep['name']}")
                 elif dep.get("registry"):
                     problems.append(f"{label} dependency {dep['name']} sets registry")
         elif v.get("contents") != ["modules"]:

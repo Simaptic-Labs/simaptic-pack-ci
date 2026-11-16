@@ -40,7 +40,6 @@ jobs:
           ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
           persist-credentials: false
           path: ci
-          fetch-depth: 0
       - name: Python and poetry
         uses: ./ci/.github/actions/poetry
       - name: Credentials
@@ -55,8 +54,8 @@ jobs:
         uses: ./ci/.github/actions/forget-ssh
       - name: Registry checks
         env:
-          EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN: ${{ secrets.CI_GITHUB_TOKEN_BOT
-            }}
+          EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN: >-
+            ${{ secrets.CI_GITHUB_TOKEN_BOT }}
         run: >
           poetry -C empire run python ci/registry-ci/check.py --base base/registry.yaml
           --head head/registry.yaml --empire empire

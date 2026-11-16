@@ -9,6 +9,7 @@ exits. It never commits or pushes: the workflow opens the PR.
 """
 
 import argparse
+import copy
 import difflib
 import re
 import sys
@@ -39,7 +40,11 @@ def add_entry(registry: dict, config: dict, asset_url: str, sha256: str) -> dict
     registry["schema_version"] = 2
     plugins = registry.setdefault("plugins", [])
     plugin = next(
-        (p for p in plugins if plugin_id(str(p.get("name"))) == plugin_id(config["name"])),
+        (
+            p
+            for p in plugins
+            if plugin_id(str(p.get("name"))) == plugin_id(config["name"])
+        ),
         None,
     )
     if plugin is None:
@@ -53,15 +58,21 @@ def add_entry(registry: dict, config: dict, asset_url: str, sha256: str) -> dict
     versions = plugin.setdefault("versions", [])
     if any(str(v.get("name")) == version for v in versions):
         raise CIError(f"{config['name']} {version} is already in the registry")
-    versions.append(
-        {
-            "name": version,
-            "tar_url": asset_url,
-            "sha256": sha256,
-            "plugin_api": config.get("plugin_api", 1),
-            "contents": ["modules"],
-        }
-    )
+    new = {
+        "name": version,
+        "tar_url": asset_url,
+        "sha256": sha256,
+        "plugin_api": config.get("plugin_api", 1),
+    }
+    if config.get("dependencies") and not config.get("modules_dir"):
+        # A metapackage (empire-default): core recognises it by an entry that
+        # lists no modules/parsers/main in `contents` and exact-pin
+        # dependencies (plugin_registry_service._listed_metapackage), so the key
+        # is omitted and the dependencies are copied exactly from plugin.yaml.
+        new["dependencies"] = copy.deepcopy(config["dependencies"])
+    else:
+        new["contents"] = ["modules"]
+    versions.append(new)
     return registry
 
 
@@ -86,7 +97,9 @@ def main(argv: list[str] | None = None) -> int:
         config = load_yaml(args.pack_yaml)
         if not isinstance(config, dict) or not config.get("name"):
             raise CIError(f"{args.pack_yaml} has no name")
-        before = args.registry.read_text(encoding="utf-8") if args.registry.is_file() else ""
+        before = (
+            args.registry.read_text(encoding="utf-8") if args.registry.is_file() else ""
+        )
         loaded = load_yaml(args.registry) if before.strip() else None
         registry = add_entry(loaded or {}, config, args.asset_url, args.sha256)
     except CIError as e:

@@ -421,5 +421,72 @@ def test_registry_entry_disagreeing_with_plugin_yaml_fails(
     assert "lists different dependencies" in err
 
 
+# --- publish_entry (metapackage mode) ----------------------------------------
+
+
+def _publish(tmp_path, repo, registry, capsys):
+    publish = _load("publish_entry_mod", ROOT / "ci/publish_entry.py")
+    code = publish.main(
+        [
+            "--asset-url",
+            ASSET,
+            "--sha256",
+            "a" * 64,
+            "--pack-yaml",
+            str(repo / "pack/plugin.yaml"),
+            "--registry",
+            str(registry),
+        ]
+    )
+    capsys.readouterr()
+    return code
+
+
+def test_published_empire_default_entry_passes_check_form_and_pins(
+    tmp_path, default_repo, capsys
+):
+    registry = pins_registry(tmp_path, default_repo)
+    assert _publish(tmp_path, default_repo, registry, capsys) == 0
+    doc = yaml.safe_load(registry.read_text())
+    entry = next(p for p in doc["plugins"] if p["name"] == "empire-default")[
+        "versions"
+    ][0]
+    config = yaml.safe_load((default_repo / "pack/plugin.yaml").read_text())
+    assert entry["dependencies"] == config["dependencies"]
+    assert "contents" not in entry
+    assert check.check_form(doc, local=False) == []
+    code, err = run_pins(default_repo, registry, capsys)
+    assert (code, err) == (0, "")
+
+
+def test_published_pack_entry_is_unchanged(tmp_path, capsys):
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    (pack / "plugin.yaml").write_text(
+        yaml.safe_dump({"name": "pack-a", "version": "1.0.0", "modules_dir": "modules"})
+    )
+    registry = tmp_path / "registry.yaml"
+    repo = tmp_path
+    assert _publish(tmp_path, repo, registry, capsys) == 0
+    entry = yaml.safe_load(registry.read_text())["plugins"][0]["versions"][0]
+    assert entry == {
+        "name": "1.0.0",
+        "tar_url": ASSET,
+        "sha256": "a" * 64,
+        "plugin_api": 1,
+        "contents": ["modules"],
+    }
+
+
+def test_bof_pack_in_registry_empire_default_entry_fails(reg, capsys):
+    tmp_path, base_doc, base = reg
+    head = copy.deepcopy(base_doc)
+    meta = entry(tmp_path, "empire-default", deps=[("pack-a", "1.0.0")])
+    meta["dependencies"][0]["name"] = "bof-credentials"
+    head["plugins"].append(document(("empire-default", [meta]))["plugins"][0])
+    assert run(tmp_path, base, head, "--local-rehearsal") == 1
+    assert "pins BOF pack bof-credentials" in capsys.readouterr().err
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))
