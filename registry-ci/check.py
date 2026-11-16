@@ -1,0 +1,290 @@
+"""Registry repo CI (spec R5): ``check.py --base <registry.yaml> --head
+<registry.yaml> --empire <checkout> [--local-rehearsal]``.
+
+``--base`` is the registry as it is on ``8.x`` (a missing file is an empty
+registry); ``--head`` is the proposed one. Run it under the Empire checkout's
+poetry environment so core's own schema code is importable:
+
+    poetry -C <empire> run python registry-ci/check.py --base ... --head ... --empire <empire>
+
+Checks, all run so every problem is listed:
+
+1. Schema: core's ``_validate_registry_document`` accepts the document and
+   ``filter_v2_registry`` drops nothing (its error log is captured).
+2. Form: every entry is ``tar_url`` under ``https://api.github.com/repos/
+   BC-SECURITY/``, with no ``git_url`` and no ``subdirectory``. A pack carries
+   ``plugin_api: 1`` and ``contents: [modules]``; a metapackage (an entry with
+   ``dependencies``) lists no contents and only exact pins with no ``registry``.
+3. Immutability: no base plugin or version is removed or changed, and no plugin
+   or version name repeats.
+4. Export dry run: ``marketplace export --plugin <changed> --relative`` against
+   a throwaway ``location:`` config named ``BC-SECURITY-8`` must succeed with
+   nothing failed or pruned. Assets download with the token the environment
+   carries (``EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN``). It runs only when
+   checks 1-3 pass.
+
+``--local-rehearsal`` lets check 2 accept ``file://`` tar_urls (and check 1
+core's ``allow_local``), for a registry kept on one machine before real assets
+exist. It is never set by the workflow.
+"""
+
+import argparse
+import logging
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import yaml
+
+BC_ASSET = re.compile(
+    r"https://api\.github\.com/repos/BC-SECURITY/[A-Za-z0-9._-]+/releases/assets/\d+"
+)
+EXACT_PIN = re.compile(r"==\d+\.\d+\.\d+")
+REGISTRY_NAME = "BC-SECURITY-8"
+SCHEMA_LOGGER = "empire.server.core.plugin_registry_schema"
+
+
+class CheckError(Exception):
+    """A problem that stops the check from continuing."""
+
+
+def load_registry(path: Path, *, allow_missing: bool = False) -> dict:
+    path = Path(path)
+    if allow_missing and not path.exists():
+        return {"schema_version": 2, "plugins": []}
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+        raise CheckError(f"{path}: cannot read as YAML: {e}") from e
+    if not isinstance(data, dict) or not isinstance(data.get("plugins"), list):
+        raise CheckError(f"{path}: not a registry document (no plugins list)")
+    return data
+
+
+def _entries(registry: dict):
+    for plugin in registry.get("plugins") or []:
+        if not isinstance(plugin, dict):
+            continue
+        for version in plugin.get("versions") or []:
+            yield plugin.get("name"), version
+
+
+class _Capture(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.ERROR)
+        self.messages: list[str] = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+
+def import_core(empire: Path):
+    """Core's schema module from the checkout (no database or config import)."""
+    sys.path.insert(0, str(Path(empire).resolve()))
+    from empire.server.core import plugin_registry_schema  # noqa: PLC0415
+
+    return plugin_registry_schema
+
+
+def check_schema(head: dict, schema, *, local: bool) -> list[str]:
+    """(1) The document validates and ``filter_v2_registry`` drops nothing."""
+    from pydantic import ValidationError  # noqa: PLC0415
+
+    try:
+        schema._validate_registry_document(head)
+    except ValidationError as e:
+        return [f"schema: the document is malformed: {e}"]
+    if schema._schema_number(head.get("schema_version")) != schema.SCHEMA_V2:
+        return ["schema: schema_version must be 2"]
+    capture, logger = _Capture(), logging.getLogger(SCHEMA_LOGGER)
+    logger.addHandler(capture)
+    try:
+        kept = schema.filter_v2_registry("head", head, allow_local=local)
+    finally:
+        logger.removeHandler(capture)
+    problems = [f"schema: {m}" for m in capture.messages]
+    dropped = sum(1 for _ in _entries(head)) - sum(1 for _ in _entries(kept))
+    if dropped and not problems:
+        problems.append(f"schema: filter_v2_registry dropped {dropped} entries")
+    return problems
+
+
+def check_form(head: dict, *, local: bool) -> list[str]:
+    """(2) Every entry is an API asset ``tar_url`` of the right shape."""
+    problems = []
+    for plugin, v in _entries(head):
+        label = f"form: {plugin} {v.get('name') if isinstance(v, dict) else v!r}"
+        if not isinstance(v, dict):
+            problems.append(f"{label} is not a mapping")
+            continue
+        url = v.get("tar_url")
+        if v.get("git_url"):
+            problems.append(f"{label} uses git_url; BC-SECURITY entries use tar_url")
+        if not isinstance(url, str):
+            problems.append(f"{label} has no tar_url")
+        elif not (BC_ASSET.fullmatch(url) or (local and url.startswith("file://"))):
+            problems.append(
+                f"{label} tar_url must be https://api.github.com/repos/"
+                f"BC-SECURITY/<repo>/releases/assets/<id>, not {url!r}"
+            )
+        if v.get("subdirectory"):
+            problems.append(
+                f"{label} has a subdirectory; the archive root is the plugin"
+            )
+        if v.get("plugin_api") != 1:
+            problems.append(f"{label} needs plugin_api: 1")
+        deps = v.get("dependencies") or []
+        if deps:
+            if v.get("contents"):
+                problems.append(f"{label} is a metapackage: contents must be empty")
+            for dep in deps:
+                if not isinstance(dep, dict) or not EXACT_PIN.fullmatch(
+                    str(dep.get("version") or "")
+                ):
+                    problems.append(f"{label} dependency {dep!r} is not an exact pin")
+                elif dep.get("registry"):
+                    problems.append(f"{label} dependency {dep['name']} sets registry")
+        elif v.get("contents") != ["modules"]:
+            problems.append(f"{label} needs contents: [modules]")
+    return problems
+
+
+def _index(registry: dict) -> dict[str, dict[str, dict]]:
+    return {
+        p.get("name"): {
+            str(v.get("name")): v
+            for v in p.get("versions") or []
+            if isinstance(v, dict)
+        }
+        for p in registry.get("plugins") or []
+        if isinstance(p, dict)
+    }
+
+
+def check_immutable(base: dict, head: dict) -> list[str]:
+    """(3) Published versions never change or disappear; names never repeat."""
+    problems = []
+    seen = set()
+    for plugin in head.get("plugins") or []:
+        if not isinstance(plugin, dict):
+            continue
+        name = plugin.get("name")
+        if name in seen:
+            problems.append(f"immutability: plugin {name} appears twice")
+        seen.add(name)
+        names = [
+            str(v.get("name"))
+            for v in plugin.get("versions") or []
+            if isinstance(v, dict)
+        ]
+        for dup in sorted({n for n in names if names.count(n) > 1}):
+            problems.append(f"immutability: {name} {dup} appears twice")
+    base_index, head_index = _index(base), _index(head)
+    for name, versions in base_index.items():
+        if name not in head_index:
+            problems.append(f"immutability: plugin {name} was removed")
+            continue
+        for version, entry in versions.items():
+            now = head_index[name].get(version)
+            if now is None:
+                problems.append(f"immutability: {name} {version} was removed")
+            elif now != entry:
+                problems.append(f"immutability: {name} {version} was changed")
+    return problems
+
+
+def changed_plugins(base: dict, head: dict) -> list[str]:
+    base_index, head_index = _index(base), _index(head)
+    return [n for n in head_index if head_index[n] != base_index.get(n)]
+
+
+def export_dry_run(head_path: Path, plugins: list[str], empire: Path) -> list[str]:
+    """(4) ``marketplace export --plugin <changed> --relative`` into a tmp dir."""
+    if not plugins:
+        return []
+    empire = Path(empire).resolve()
+    with tempfile.TemporaryDirectory(prefix="registry-ci-") as tmp:
+        tmp = Path(tmp)
+        config = tmp / "config" / "empire"
+        config.mkdir(parents=True)
+        # Overlays the seeded config.yaml; the export reads its registries here.
+        (config / "config.user.yaml").write_text(
+            yaml.safe_dump(
+                {
+                    "plugin_marketplace": {
+                        "enabled": True,
+                        "registries": [
+                            {
+                                "name": REGISTRY_NAME,
+                                "location": str(Path(head_path).resolve()),
+                                "trusted": True,
+                            }
+                        ],
+                    }
+                }
+            )
+        )
+        env = {
+            **os.environ,
+            "XDG_CONFIG_HOME": str(tmp / "config"),
+            "XDG_DATA_HOME": str(tmp / "data"),
+            "XDG_CACHE_HOME": str(tmp / "cache"),
+        }
+        cmd = [sys.executable, "empire.py", "marketplace", "export", str(tmp / "out")]
+        for plugin in plugins:
+            cmd += ["--plugin", plugin]
+        cmd.append("--relative")
+        run = subprocess.run(
+            cmd, cwd=empire, env=env, capture_output=True, text=True, check=False
+        )
+        output = (run.stdout + run.stderr).strip()
+        if run.returncode != 0:
+            return [f"export: marketplace export failed:\n{output}"]
+        exported = _index(yaml.safe_load((tmp / "out/registry.yaml").read_text()))
+    head = _index(yaml.safe_load(Path(head_path).read_text()))
+    return [
+        f"export: {name} {version} was not exported"
+        for name in plugins
+        for version in head.get(name, {})
+        if version not in exported.get(name, {})
+    ]
+
+
+def run_checks(base_path, head_path, empire, *, local=False) -> list[str]:
+    base = load_registry(base_path, allow_missing=True)
+    head = load_registry(head_path)
+    schema = import_core(empire)
+    problems = check_schema(head, schema, local=local)
+    problems += check_form(head, local=local)
+    problems += check_immutable(base, head)
+    if problems:
+        # Downloading assets for a registry that is already refused only adds noise.
+        return problems
+    return export_dry_run(Path(head_path), changed_plugins(base, head), empire)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--base", required=True, type=Path)
+    parser.add_argument("--head", required=True, type=Path)
+    parser.add_argument("--empire", required=True, type=Path)
+    parser.add_argument("--local-rehearsal", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        problems = run_checks(
+            args.base, args.head, args.empire, local=args.local_rehearsal
+        )
+    except CheckError as e:
+        problems = [str(e)]
+    for problem in problems:
+        print(f"error: {problem}", file=sys.stderr)
+    if not problems:
+        print("registry checks passed")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,425 @@
+"""Self-test of the registry CI (``registry-ci/check.py``) and of
+``empire-default-sponsors/ci/pins.py``. Every deliberately bad registry or pack
+is rejected by the check that owns the rule.
+
+    EMPIRE_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_registry_ci.py -v
+
+The registries are built on tmp: pack tarballs are local ``file://`` copies, so
+check.py runs with ``--local-rehearsal`` (the only place ``file://`` is
+accepted) and the export dry run needs no network. ``EMPIRE_DEFAULT_REPO``
+points at ``empire-default-sponsors`` (default: the sibling directory).
+"""
+
+import copy
+import hashlib
+import importlib.util
+import os
+import shutil
+import sys
+import tarfile
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+EMPIRE = Path(
+    os.environ.get("EMPIRE_CHECKOUT", ROOT.parent.parent / "Empire-Sponsors/blenny")
+).resolve()
+DEFAULT_REPO = Path(
+    os.environ.get("EMPIRE_DEFAULT_REPO", ROOT.parent / "empire-default-sponsors")
+).resolve()
+
+
+def _load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+check = _load("registry_check", ROOT / "registry-ci/check.py")
+pins = _load("empire_default_pins", DEFAULT_REPO / "ci/pins.py")
+
+ASSET = (
+    "https://api.github.com/repos/BC-SECURITY/empire-pack-x-sponsors/releases/assets/7"
+)
+
+
+def make_pack(tmp_path: Path, name: str, version="1.0.0", deps=()):
+    """A pack tarball: plugin.yaml (+ an empty modules dir unless a metapackage)."""
+    src = tmp_path / "src" / f"{name}-{version}"
+    src.mkdir(parents=True)
+    config = {"name": name, "version": version, "plugin_api": 1}
+    if deps:
+        config["dependencies"] = [{"name": d, "version": f"=={v}"} for d, v in deps]
+    else:
+        config["modules_dir"] = "modules"
+        (src / "modules").mkdir()
+        (src / "modules/.keep").write_text("")
+    (src / "plugin.yaml").write_text(yaml.safe_dump(config))
+    archive = tmp_path / f"{name}-{version}.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        for child in sorted(src.iterdir()):
+            tar.add(child, arcname=child.name)
+    return archive, hashlib.sha256(archive.read_bytes()).hexdigest()
+
+
+def entry(tmp_path, name, version="1.0.0", deps=(), **override):
+    archive, sha = make_pack(tmp_path, name, version, deps)
+    version_entry = {
+        "name": version,
+        "tar_url": archive.as_uri(),
+        "sha256": sha,
+        "plugin_api": 1,
+        "contents": [] if deps else ["modules"],
+    }
+    if deps:
+        version_entry["dependencies"] = [
+            {"name": d, "version": f"=={v}"} for d, v in deps
+        ]
+    version_entry.update(override)
+    return version_entry
+
+
+def document(*plugins):
+    return {
+        "schema_version": 2,
+        "plugins": [
+            {"name": n, "description": f"{n} pack", "versions": versions}
+            for n, versions in plugins
+        ],
+    }
+
+
+def write(path: Path, doc) -> Path:
+    path.write_text(yaml.safe_dump(doc, sort_keys=False))
+    return path
+
+
+@pytest.fixture
+def reg(tmp_path):
+    base_doc = document(("pack-a", [entry(tmp_path, "pack-a")]))
+    return tmp_path, base_doc, write(tmp_path / "base.yaml", base_doc)
+
+
+def run(tmp_path, base_path, head_doc, *args):
+    head = write(tmp_path / "head.yaml", head_doc)
+    return check.main(
+        [
+            "--base",
+            str(base_path),
+            "--head",
+            str(head),
+            "--empire",
+            str(EMPIRE),
+            *args,
+        ]
+    )
+
+
+def test_good_addition_passes(reg, capsys):
+    tmp_path, base_doc, base = reg
+    head = copy.deepcopy(base_doc)
+    head["plugins"].append(
+        document(("pack-b", [entry(tmp_path, "pack-b")]))["plugins"][0]
+    )
+    # A new version of an existing pack is an addition too.
+    head["plugins"][0]["versions"].append(entry(tmp_path, "pack-a", "1.1.0"))
+    assert run(tmp_path, base, head, "--local-rehearsal") == 0
+    assert "passed" in capsys.readouterr().out
+
+
+def test_good_metapackage_passes(reg):
+    tmp_path, base_doc, base = reg
+    head = copy.deepcopy(base_doc)
+    head["plugins"].append(
+        document(
+            (
+                "empire-default",
+                [entry(tmp_path, "empire-default", deps=[("pack-a", "1.0.0")])],
+            )
+        )["plugins"][0]
+    )
+    assert run(tmp_path, base, head, "--local-rehearsal") == 0
+
+
+def test_no_change_passes(reg):
+    tmp_path, base_doc, base = reg
+    assert run(tmp_path, base, base_doc, "--local-rehearsal") == 0
+
+
+def test_real_asset_url_form_accepted_by_form_check():
+    doc = document(("pack-a", [{**_form_entry(), "tar_url": ASSET}]))
+    assert check.check_form(doc, local=False) == []
+
+
+def _form_entry():
+    return {
+        "name": "1.0.0",
+        "tar_url": ASSET,
+        "sha256": "a" * 64,
+        "plugin_api": 1,
+        "contents": ["modules"],
+    }
+
+
+def test_edited_entry_fails(reg, capsys):
+    tmp_path, base_doc, base = reg
+    head = copy.deepcopy(base_doc)
+    head["plugins"][0]["versions"][0]["sha256"] = "b" * 64
+    assert run(tmp_path, base, head, "--local-rehearsal") == 1
+    assert "pack-a 1.0.0 was changed" in capsys.readouterr().err
+
+
+def test_removed_version_and_plugin_fail(reg, capsys):
+    tmp_path, base_doc, base = reg
+    head = copy.deepcopy(base_doc)
+    head["plugins"][0]["versions"] = []
+    assert run(tmp_path, base, head, "--local-rehearsal") == 1
+    assert "pack-a 1.0.0 was removed" in capsys.readouterr().err
+    assert run(tmp_path, base, document(), "--local-rehearsal") == 1
+    assert "plugin pack-a was removed" in capsys.readouterr().err
+
+
+def test_repeated_version_fails(reg, capsys):
+    tmp_path, base_doc, base = reg
+    head = copy.deepcopy(base_doc)
+    head["plugins"][0]["versions"].append(
+        copy.deepcopy(head["plugins"][0]["versions"][0])
+    )
+    assert run(tmp_path, base, head, "--local-rehearsal") == 1
+    err = capsys.readouterr().err
+    assert "appears twice" in err
+    assert "duplicate version" in err  # core's own filter said so too
+
+
+def test_git_url_entry_fails(reg, capsys):
+    tmp_path, base_doc, base = reg
+    head = copy.deepcopy(base_doc)
+    head["plugins"].append(
+        {
+            "name": "pack-g",
+            "description": "g",
+            "versions": [
+                {
+                    "name": "1.0.0",
+                    "git_url": "https://github.com/BC-SECURITY/pack-g.git",
+                    "ref": "c" * 40,
+                    "plugin_api": 1,
+                    "contents": ["modules"],
+                }
+            ],
+        }
+    )
+    assert run(tmp_path, base, head, "--local-rehearsal") == 1
+    assert "uses git_url" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://github.com/BC-SECURITY/x/releases/download/v1/x.tar.gz",
+        "https://api.github.com/repos/evil/x/releases/assets/1",
+        "https://api.github.com.evil/repos/BC-SECURITY/x/releases/assets/1",
+        "https://api.github.com/repos/BC-SECURITY/x/releases/assets/abc",
+    ],
+)
+def test_wrong_url_form_fails(reg, capsys, url):
+    tmp_path, base_doc, base = reg
+    head = copy.deepcopy(base_doc)
+    head["plugins"].append(
+        document(("pack-b", [{**_form_entry(), "tar_url": url}]))["plugins"][0]
+    )
+    assert run(tmp_path, base, head) == 1
+    assert "tar_url must be https://api.github.com/repos/BC-SECURITY/" in (
+        capsys.readouterr().err
+    )
+
+
+def test_file_url_refused_without_local_rehearsal(reg, capsys):
+    tmp_path, base_doc, base = reg
+    assert run(tmp_path, base, base_doc) == 1
+    assert "tar_url must be" in capsys.readouterr().err
+
+
+def test_subdirectory_and_missing_contents_fail(reg, capsys):
+    tmp_path, base_doc, base = reg
+    head = copy.deepcopy(base_doc)
+    bad = {**entry(tmp_path, "pack-b"), "subdirectory": "pack", "contents": []}
+    head["plugins"].append(document(("pack-b", [bad]))["plugins"][0])
+    assert run(tmp_path, base, head, "--local-rehearsal") == 1
+    err = capsys.readouterr().err
+    assert "subdirectory" in err
+    assert "contents: [modules]" in err
+
+
+def test_metapackage_pin_with_registry_key_fails(reg, capsys):
+    tmp_path, base_doc, base = reg
+    head = copy.deepcopy(base_doc)
+    meta = entry(tmp_path, "empire-default", deps=[("pack-a", "1.0.0")])
+    meta["dependencies"][0]["registry"] = "BC-SECURITY-8"
+    head["plugins"].append(document(("empire-default", [meta]))["plugins"][0])
+    assert run(tmp_path, base, head, "--local-rehearsal") == 1
+    assert "sets registry" in capsys.readouterr().err
+
+
+def test_malformed_entry_fails_schema(reg, capsys):
+    tmp_path, base_doc, base = reg
+    head = copy.deepcopy(base_doc)
+    head["plugins"].append(
+        document(("pack-b", [entry(tmp_path, "pack-b", "1.0")]))["plugins"][0]
+    )
+    assert run(tmp_path, base, head, "--local-rehearsal") == 1
+    assert "schema:" in capsys.readouterr().err
+
+
+def test_wrong_sha256_fails(reg, capsys):
+    tmp_path, base_doc, base = reg
+    head = copy.deepcopy(base_doc)
+    head["plugins"].append(
+        document(("pack-b", [entry(tmp_path, "pack-b", sha256="d" * 64)]))["plugins"][0]
+    )
+    assert run(tmp_path, base, head, "--local-rehearsal") == 1
+    assert "export:" in capsys.readouterr().err
+
+
+# --- empire-default pins -----------------------------------------------------
+
+
+@pytest.fixture
+def default_repo(tmp_path):
+    repo = tmp_path / "default"
+    shutil.copytree(
+        DEFAULT_REPO, repo, ignore=shutil.ignore_patterns(".git", "__pycache__")
+    )
+    return repo
+
+
+def pins_registry(tmp_path, repo, **omit):
+    names = yaml.safe_load((repo / "default-set.yaml").read_text())["packs"]
+    plugins = [
+        {"name": n, "description": n, "versions": [_form_entry()]} for n in names
+    ]
+    return write(
+        tmp_path / "pins-registry.yaml", {"schema_version": 2, "plugins": plugins}
+    )
+
+
+def edit_plugin_yaml(repo, mutate):
+    path = repo / "pack/plugin.yaml"
+    config = yaml.safe_load(path.read_text())
+    mutate(config)
+    path.write_text(yaml.safe_dump(config, sort_keys=False))
+
+
+def run_pins(repo, registry, capsys):
+    code = pins.main(["--repo", str(repo), "--registry", str(registry)])
+    return code, capsys.readouterr().err
+
+
+def test_default_set_is_the_18_script_packs():
+    packs = yaml.safe_load((DEFAULT_REPO / "default-set.yaml").read_text())["packs"]
+    assert len(packs) == 18
+    assert all(p.startswith(("powershell-", "python-")) for p in packs)
+    config = yaml.safe_load((DEFAULT_REPO / "pack/plugin.yaml").read_text())
+    assert [d["name"] for d in config["dependencies"]] == packs
+    assert all(d["version"] == "==1.0.0" for d in config["dependencies"])
+
+
+def test_good_pins_pass(tmp_path, default_repo, capsys):
+    code, err = run_pins(default_repo, pins_registry(tmp_path, default_repo), capsys)
+    assert (code, err) == (0, "")
+
+
+def test_missing_pin_fails(tmp_path, default_repo, capsys):
+    edit_plugin_yaml(
+        default_repo, lambda c: c["dependencies"][0].update(version="==1.0.1")
+    )
+    code, err = run_pins(default_repo, pins_registry(tmp_path, default_repo), capsys)
+    assert code == 1
+    assert "powershell-code-execution 1.0.1: not in the registry" in err
+
+
+def test_pack_absent_from_registry_fails(tmp_path, default_repo, capsys):
+    registry = pins_registry(tmp_path, default_repo)
+    doc = yaml.safe_load(registry.read_text())
+    doc["plugins"] = doc["plugins"][1:]
+    write(registry, doc)
+    code, err = run_pins(default_repo, registry, capsys)
+    assert code == 1
+    assert "powershell-code-execution: not in the registry" in err
+
+
+def test_bof_pack_pinned_fails(tmp_path, default_repo, capsys):
+    def add_bof(config):
+        config["dependencies"].append({"name": "bof-credentials", "version": "==1.0.0"})
+
+    edit_plugin_yaml(default_repo, add_bof)
+    registry = pins_registry(tmp_path, default_repo)
+    doc = yaml.safe_load(registry.read_text())
+    doc["plugins"].append(
+        {"name": "bof-credentials", "description": "b", "versions": [_form_entry()]}
+    )
+    write(registry, doc)
+    code, err = run_pins(default_repo, registry, capsys)
+    assert code == 1
+    assert "bof-credentials: BOF packs are not part of empire-default" in err
+
+
+def test_registry_key_fails(tmp_path, default_repo, capsys):
+    edit_plugin_yaml(
+        default_repo, lambda c: c["dependencies"][0].update(registry="BC-SECURITY-8")
+    )
+    code, err = run_pins(default_repo, pins_registry(tmp_path, default_repo), capsys)
+    assert code == 1
+    assert "sets registry" in err
+
+
+@pytest.mark.parametrize("spec", [">=1.0.0", "", "~=1.0"])
+def test_inexact_pin_fails(tmp_path, default_repo, capsys, spec):
+    edit_plugin_yaml(default_repo, lambda c: c["dependencies"][0].update(version=spec))
+    code, err = run_pins(default_repo, pins_registry(tmp_path, default_repo), capsys)
+    assert code == 1
+    assert "is not {name, version: ==X.Y.Z}" in err
+
+
+@pytest.mark.parametrize(
+    "key,value", [("main", "plugin.py"), ("modules_dir", "modules")]
+)
+def test_main_or_modules_dir_fails(tmp_path, default_repo, capsys, key, value):
+    edit_plugin_yaml(default_repo, lambda c: c.update({key: value}))
+    code, err = run_pins(default_repo, pins_registry(tmp_path, default_repo), capsys)
+    assert code == 1
+    assert f"must not set {key}" in err
+
+
+def test_pins_must_equal_default_set(tmp_path, default_repo, capsys):
+    registry = pins_registry(tmp_path, default_repo)
+    edit_plugin_yaml(default_repo, lambda c: c["dependencies"].pop())
+    code, err = run_pins(default_repo, registry, capsys)
+    assert code == 1
+    assert "pins differ from default-set.yaml; not pinned: python-trollsploit" in err
+
+
+def test_registry_entry_disagreeing_with_plugin_yaml_fails(
+    tmp_path, default_repo, capsys
+):
+    registry = pins_registry(tmp_path, default_repo)
+    doc = yaml.safe_load(registry.read_text())
+    meta = {
+        **_form_entry(),
+        "contents": [],
+        "dependencies": [{"name": "powershell-credentials", "version": "==1.0.0"}],
+    }
+    doc["plugins"].append(
+        {"name": "empire-default", "description": "d", "versions": [meta]}
+    )
+    write(registry, doc)
+    code, err = run_pins(default_repo, registry, capsys)
+    assert code == 1
+    assert "lists different dependencies" in err
+
+
+if __name__ == "__main__":
+    sys.exit(pytest.main([__file__, "-v"]))

@@ -1,0 +1,63 @@
+name: Registry CI
+# Copied into Empire-Plugin-Registry-Sponsors (8.x) at S2 (spec R5). Pin
+# EMPIRE_PACK_CI_SHA to a full empire-pack-ci commit SHA when copying; the job
+# refuses anything else. Credentials as in R3: CI_SSH_KEY_BOT for the git clones,
+# CI_GITHUB_TOKEN_BOT (as EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN) for the
+# private release assets. GITHUB_TOKEN is never used cross-repo.
+on:
+  pull_request:
+    branches: ['8.x']
+  push:
+    branches: ['8.x']
+permissions:
+  contents: read
+env:
+  EMPIRE_PACK_CI_SHA: 'set-to-a-40-character-commit-sha'
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require a pinned empire-pack-ci SHA
+        run: |
+          echo "$EMPIRE_PACK_CI_SHA" | grep -Eq '^[0-9a-f]{40}$' \
+            || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
+      - name: Check out the proposed registry
+        uses: actions/checkout@v7
+        with:
+          path: head
+          persist-credentials: false
+      - name: Check out the registry as it is on 8.x
+        uses: actions/checkout@v7
+        with:
+          ref: 8.x
+          path: base
+          persist-credentials: false
+      - name: Check out empire-pack-ci at the pinned SHA
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/empire-pack-ci
+          ref: ${{ env.EMPIRE_PACK_CI_SHA }}
+          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+          persist-credentials: false
+          path: ci
+          fetch-depth: 0
+      - name: Python and poetry
+        uses: ./ci/.github/actions/poetry
+      - name: Credentials
+        uses: ./ci/.github/actions/credentials
+        with:
+          ssh-key: ${{ secrets.CI_SSH_KEY_BOT }}
+      - name: Empire
+        uses: ./ci/.github/actions/empire
+        with:
+          ref: v8
+      - name: Forget the SSH key
+        uses: ./ci/.github/actions/forget-ssh
+      - name: Registry checks
+        env:
+          EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN: ${{ secrets.CI_GITHUB_TOKEN_BOT
+            }}
+        run: >
+          poetry -C empire run python ci/registry-ci/check.py --base base/registry.yaml
+          --head head/registry.yaml --empire empire
+
