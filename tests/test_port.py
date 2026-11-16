@@ -262,3 +262,24 @@ def test_port_refuses_quoted_header_paths(world, capsys):
     assert port(world, f"{base}..{fix}") == 1
     assert "quoted path header" in capsys.readouterr().err
     assert not branches(cred_pack(packs))
+
+
+def test_packs_yaml_defaults_to_committed_snapshot(world):
+    """Without --packs-yaml, the repo's own packs.yaml snapshot is used."""
+    core, base, packs, ci, _ = world
+    snapshot = ROOT / "packs.yaml"
+    assert snapshot.is_file()
+    assert len(yaml.safe_load(snapshot.read_text())["packs"]) == 21
+    seen = {}
+    real = port_core.run
+
+    def spy(core_, rng, packs_dir, packs_yaml, *a):
+        seen["yaml"] = packs_yaml
+        return 0
+
+    port_core.run = spy
+    try:
+        port_core.main([str(core), "HEAD~1..HEAD", "--packs-dir", str(packs)])
+    finally:
+        port_core.run = real
+    assert seen["yaml"] == snapshot

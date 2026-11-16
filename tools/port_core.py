@@ -1,7 +1,7 @@
 """Port core (``private-main``) commits that touch moved script paths into the
 pack repos (spec R9). Entry point: ``tools/port-from-core``.
 
-    port-from-core <core repo> <commit-range> --packs-dir DIR --packs-yaml PATH
+    port-from-core <core repo> <commit-range> --packs-dir DIR [--packs-yaml PATH]
                    [--ci-repo DIR] [--flipped powershell,python] [--patch-dir DIR]
 
 For each non-merge commit in the range, every path under
@@ -299,7 +299,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("core", type=Path)
     parser.add_argument("commit_range")
     parser.add_argument("--packs-dir", required=True, type=Path)
-    parser.add_argument("--packs-yaml", required=True, type=Path)
+    parser.add_argument(
+        "--packs-yaml",
+        type=Path,
+        default=Path(__file__).resolve().parent.parent / "packs.yaml",
+        help="pack inventory (default: the snapshot of core's packs.yaml in this repo)",
+    )
     parser.add_argument(
         "--ci-repo", type=Path, default=Path(__file__).resolve().parent.parent
     )

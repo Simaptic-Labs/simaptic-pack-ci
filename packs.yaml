@@ -1,0 +1,138 @@
+# Snapshot of core tools/module_packs/packs.yaml (core deletes its copy at PR 5b); port-from-core defaults to this file.
+# Module pack inventory (spec R1). Roots are directories under empire/server/modules/.
+# extra_sources maps a module id to source files (relative to data/module_source/)
+# that discovery cannot find; unreferenced lists source files dropped from the split (R2).
+packs:
+  - name: powershell-code-execution
+    description: PowerShell code execution modules
+    roots:
+      - powershell/code_execution
+    extra_sources: {}
+  - name: powershell-credentials
+    description: PowerShell credential modules
+    roots:
+      - powershell/credentials
+    extra_sources: {}
+  - name: powershell-exfiltration
+    description: PowerShell exfiltration and collection modules
+    roots:
+      - powershell/exfiltration
+      - powershell/collection
+    extra_sources: {}
+  - name: powershell-exploitation
+    description: PowerShell exploitation modules
+    roots:
+      - powershell/exploitation
+    extra_sources: {}
+  - name: powershell-lateral-movement
+    description: PowerShell lateral movement modules
+    roots:
+      - powershell/lateral_movement
+    extra_sources: {}
+  - name: powershell-management
+    description: PowerShell management modules
+    roots:
+      - powershell/management
+    extra_sources: {}
+  - name: powershell-persistence
+    description: PowerShell persistence modules
+    roots:
+      - powershell/persistence
+    extra_sources: {}
+  - name: powershell-privesc
+    description: PowerShell privilege escalation modules
+    roots:
+      - powershell/privesc
+    extra_sources: {}
+  - name: powershell-situational-awareness
+    description: PowerShell situational awareness modules
+    roots:
+      - powershell/situational_awareness
+    extra_sources: {}
+  - name: powershell-trollsploit
+    description: PowerShell trollsploit modules
+    roots:
+      - powershell/trollsploit
+    extra_sources:
+      # rick_astley.yaml names its script file in an inline `script:` value
+      # instead of `script_path`, so discovery cannot see it; keep the file.
+      powershell_trollsploit_rick_astley:
+        - trollsploit/Get-RickAstley.ps1
+  - name: python-collection
+    description: Python collection modules
+    roots:
+      - python/collection
+    extra_sources: {}
+  - name: python-credentials
+    description: Python credential modules
+    roots:
+      - python/credentials
+    extra_sources: {}
+  - name: python-lateral-movement
+    description: Python lateral movement and exploit modules
+    roots:
+      - python/lateral_movement
+      - python/exploit
+    extra_sources: {}
+  - name: python-management
+    description: Python management and code execution modules
+    roots:
+      - python/management
+      - python/code_execution
+    extra_sources: {}
+  - name: python-persistence
+    description: Python persistence modules
+    roots:
+      - python/persistence
+    extra_sources: {}
+  - name: python-privesc
+    description: Python privilege escalation modules
+    roots:
+      - python/privesc
+    extra_sources: {}
+  - name: python-situational-awareness
+    description: Python situational awareness and discovery modules
+    roots:
+      - python/situational_awareness
+      - python/discovery
+    extra_sources: {}
+  - name: python-trollsploit
+    description: Python trollsploit modules
+    roots:
+      - python/trollsploit
+    extra_sources: {}
+  - name: bof-credentials
+    description: BOF credential modules
+    roots:
+      - bof/credentials
+    extra_sources: {}
+  - name: bof-management
+    description: BOF management and lateral movement modules
+    roots:
+      - bof/management
+      - bof/lateral_movement
+    extra_sources: {}
+  - name: bof-situational-awareness
+    description: BOF situational awareness modules
+    roots:
+      - bof/situational_awareness
+    extra_sources: {}
+unreferenced:
+  - code_execution/Invoke-Assembly.ps1
+  - code_execution/Invoke-Bof.ps1
+  - code_execution/Invoke-MetasploitPayload.ps1
+  - collection/Get-USBKeystrokes.ps1
+  - credentials/Invoke-DCSync.ps1
+  - credentials/Invoke-Rubeus.ps1
+  - exfil/Invoke-PostExfil.ps1
+  - fun/Invoke-Thunderstruck.ps1
+  - fun/Invoke-VoiceTroll.ps1
+  - fun/Set-Wallpaper.ps1
+  - persistence/Get-SecurityPackages.ps1
+  - persistence/Install-SSP.ps1
+  - persistence/Persistence.psm1
+  - persistence/PowerBreach.ps1
+  - situational_awareness/host/Get-SystemDNSServer.ps1
+  - situational_awareness/host/Invoke-Seatbelt.ps1
+  - situational_awareness/network/BloodHound3.ps1
+  - situational_awareness/network/SharpHound.ps1
