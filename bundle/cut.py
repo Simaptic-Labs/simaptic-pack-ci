@@ -4,18 +4,20 @@
 Steps (local only: nothing is uploaded; publishing is a separate, owner-run step):
 
 1. Select: the newest version of each pack in ``default-set.yaml``.
-2. Gate: ``test_pack_generation.py --runslow`` over all of them together.
-3. Pin: the newest ``empire-default`` entry must pin exactly that selection.
+2. Pin: the newest ``empire-default`` entry must pin exactly that selection.
    If not, print the ``empire-default`` release that is needed and stop (1 or
    more packs moved: release it, merge its registry PR, run again). If it does
    and ``--current-ref`` is that version, print "pins unchanged" and stop: the
-   bundle core pins is already current.
+   bundle core pins is already current. Both stop before anything is fetched.
+3. Gate: ``test_pack_generation.py --runslow`` over all of them together
+   (``--skip-gate``, tests only, needs ``--local-rehearsal``).
 4. Trim: ``bundle-src/registry.yaml`` holds only ``empire-default@<v>`` and its
    pins, copied verbatim (export takes every version).
 5. Export: ``marketplace export <dir> --registry BC-SECURITY-8 --relative`` under
    a throwaway config.
-6. Package: ``empire-module-bundle-<ref>.tar.gz`` (``registry.yaml`` at the root),
-   ``registry.yaml.sha256``, ``SHA256SUMS`` and ``handoff.yaml`` in ``--out``.
+6. Package: ``<out>/<ref>/`` holds ``empire-module-bundle-<ref>.tar.gz``
+   (``registry.yaml`` at the root), ``registry.yaml.sha256``, ``SHA256SUMS`` and
+   ``handoff.yaml`` (``rehearsal: true`` under ``--local-rehearsal``).
 7. Verify: (a) the bundle installs through core's ``sync_module_bundle`` plus the
    default install from a mock HTTPS release API, a relocated ``directory:`` and
    a ``file://`` mirror, and a tampered ``registry.yaml`` is refused; the
@@ -29,7 +31,7 @@ imported or launched from it. Asset downloads use
 ``EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN`` and only reach
 ``https://api.github.com/repos/BC-SECURITY/...``. Exit codes: 0 done or
 "pins unchanged"; 1 a check failed; 2 an ``empire-default`` release is needed;
-3 the bundle for this ref is already in ``--out`` (a ref is never rebuilt).
+3 ``<out>/<ref>/`` already holds a file of this ref (a ref is never rebuilt).
 """
 
 import argparse
@@ -66,6 +68,8 @@ BC_ASSET = re.compile(
     r"https://api\.github\.com/repos/BC-SECURITY/[A-Za-z0-9._-]+/releases/assets/\d+"
 )
 TOKEN_ENV = "EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN"  # noqa: S105 - the env var's name
+# Credentials the packs' own code must not inherit.
+GATE_STRIPPED = frozenset({TOKEN_ENV, "GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK"})
 GENERATION_TEST = "empire/test/test_pack_generation.py"
 
 EXIT_FAILED, EXIT_RELEASE_NEEDED, EXIT_EXISTS = 1, 2, 3
@@ -254,7 +258,7 @@ def gate(empire: Path, roots: dict[str, Path]) -> None:
     for root in roots.values():
         command += ["--pack", str(root)]
     # The packs' own code runs here: it never sees the marketplace token.
-    env = {k: v for k, v in os.environ.items() if k != TOKEN_ENV}
+    env = {k: v for k, v in os.environ.items() if k not in GATE_STRIPPED}
     env["DATABASE_USE"] = "sqlite"
     if subprocess.run(command, cwd=empire, env=env, check=False).returncode:
         raise Stop("gate: pack generation failed over the selected set")
@@ -333,18 +337,26 @@ def write_bundle(exported: Path, dest: Path, ref: str) -> tuple[Path, str]:
     ).hexdigest()
 
 
-def write_sums(dest: Path, tarball: Path, sha256: str, ref: str) -> None:
+def bundle_files(ref: str) -> list[str]:
+    return [
+        ASSET.format(ref=ref), "registry.yaml.sha256", "SHA256SUMS", "handoff.yaml",
+    ]  # fmt: skip
+
+
+def write_sums(
+    dest: Path, tarball: Path, sha256: str, ref: str, *, rehearsal: bool = False
+) -> None:
+    """The hand-off files, beside the tarball in ``dest`` (the ref's own
+    directory)."""
     (dest / "registry.yaml.sha256").write_text(f"{sha256}  registry.yaml\n")
     tar_digest = hashlib.sha256(tarball.read_bytes()).hexdigest()
     (dest / "SHA256SUMS").write_text(
         f"{tar_digest}  {tarball.name}\n{sha256}  registry.yaml\n"
     )
-    (dest / "handoff.yaml").write_text(
-        yaml.safe_dump(
-            {"ref": ref, "release_repo": RELEASE_REPO, "sha256": sha256},
-            sort_keys=False,
-        )
-    )
+    handoff = {"ref": ref, "release_repo": RELEASE_REPO, "sha256": sha256}
+    if rehearsal:
+        handoff["rehearsal"] = True
+    (dest / "handoff.yaml").write_text(yaml.safe_dump(handoff, sort_keys=False))
 
 
 # --- verify -------------------------------------------------------------------
@@ -436,16 +448,39 @@ def extract(tarball: Path, dest: Path) -> Path:
     return dest
 
 
+WORK_MARKER = ".bundle-cut-work"
+
+
+def check_work_dir(work: Path, out: Path) -> None:
+    """``--work`` is emptied before use, so refuse anything but a new or empty
+    directory, or one this tool made before (it holds its marker file), and
+    never ``--out``, a parent of it, or the home directory."""
+    home = Path.home().resolve()
+    if work == out or work in out.parents or work == home or work in home.parents:
+        raise Stop(f"--work {work} is --out, contains it or is the home directory")
+    if out in work.parents:
+        raise Stop(f"--work {work} is inside --out")
+    if work.exists() and (
+        not work.is_dir()
+        or (any(work.iterdir()) and not (work / WORK_MARKER).is_file())
+    ):
+        raise Stop(
+            f"--work {work} exists and was not made by this tool; not emptying it"
+        )
+
+
 @contextlib.contextmanager
-def scratch_dir(keep: Path | None):
-    """A scratch tree: ``keep`` (emptied first, left in place for inspection)
-    or a temp directory removed on exit."""
+def scratch_dir(keep: Path | None, out: Path):
+    """A scratch tree: ``keep`` (checked, emptied, marked and left in place for
+    inspection) or a temp directory removed on exit."""
     if keep is None:
         with tempfile.TemporaryDirectory(prefix="bundle-cut-") as scratch:
             yield Path(scratch)
         return
+    check_work_dir(keep, out)
     shutil.rmtree(keep, ignore_errors=True)
     keep.mkdir(parents=True)
+    (keep / WORK_MARKER).write_text("")
     yield keep
 
 
@@ -453,46 +488,53 @@ def cut(args) -> int:
     registry = load_yaml(args.registry)
     selection = select_newest(registry, load_yaml(args.default_set))
     print(f"select: {len(selection)} packs")
-    with scratch_dir(args.work) as tmp:
+    action, ref = decide(registry, selection, args.current_ref)
+    if action == "release":
+        pins = ", ".join(f"{n}=={v}" for n, v in selection.items())
+        raise Stop(
+            f"the newest {DEFAULT_PACK} does not pin the selection: release "
+            f"{DEFAULT_PACK} {ref} with {pins}, merge its registry PR, then "
+            "run the cut again",
+            EXIT_RELEASE_NEEDED,
+        )
+    if action == "unchanged":
+        print(f"pins unchanged: {DEFAULT_PACK} {ref} is the pinned bundle")
+        return 0
+    # Every file of a ref lives in <out>/<ref>/, so another ref's pin is never
+    # touched; a ref with any file already there is never rebuilt.
+    dest = args.out / ref
+    present = [n for n in bundle_files(ref) if (dest / n).exists()]
+    if present or (dest.exists() and not dest.is_dir()):
+        raise Stop(
+            f"{dest} already holds {', '.join(present) or 'a file'}; "
+            "a ref is never rebuilt",
+            EXIT_EXISTS,
+        )
+    trimmed = trim(registry, ref, selection)
+    check_urls(trimmed, local=args.local_rehearsal)
+    with scratch_dir(args.work, args.out) as tmp:
         if args.skip_gate:
             print("gate: skipped (--skip-gate)")
         else:
             roots = fetch_packs(registry, selection, tmp / "packs")
             print("gate: test_pack_generation.py over the selection")
             gate(args.empire, roots)
-        action, ref = decide(registry, selection, args.current_ref)
-        if action == "release":
-            pins = ", ".join(f"{n}=={v}" for n, v in selection.items())
-            raise Stop(
-                f"the newest {DEFAULT_PACK} does not pin the selection: release "
-                f"{DEFAULT_PACK} {ref} with {pins}, merge its registry PR, then "
-                "run the cut again",
-                EXIT_RELEASE_NEEDED,
-            )
-        if action == "unchanged":
-            print(f"pins unchanged: {DEFAULT_PACK} {ref} is the pinned bundle")
-            return 0
-        if (args.out / ASSET.format(ref=ref)).exists():
-            raise Stop(
-                f"{args.out / ASSET.format(ref=ref)} exists; a ref is never rebuilt",
-                EXIT_EXISTS,
-            )
-        trimmed = trim(registry, ref, selection)
-        check_urls(trimmed, local=args.local_rehearsal)
         src = tmp / "bundle-src"
         src.mkdir()
         registry_file = src / "registry.yaml"
         registry_file.write_text(yaml.safe_dump(trimmed, sort_keys=False))
         exported = tmp / "out"
         export(args.empire, registry_file, exported, tmp)
-        args.out.mkdir(parents=True, exist_ok=True)
         tarball, sha256 = write_bundle(exported, tmp, ref)
         tree = extract(tarball, tmp / "bundle-tree")
         verify(tree, tarball, ref, sha256, selection, args.packs_dir, tmp, args.empire)
-        shutil.copy2(tarball, args.out / tarball.name)
-        write_sums(args.out, args.out / tarball.name, sha256, ref)
+        dest.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(tarball, dest / tarball.name)
+        write_sums(
+            dest, dest / tarball.name, sha256, ref, rehearsal=args.local_rehearsal
+        )
     print(f"ref: {ref}\nsha256: {sha256}\nrelease_repo: {RELEASE_REPO}")
-    print(f"written to {args.out} (not uploaded)")
+    print(f"written to {dest} (not uploaded)")
     return 0
 
 
@@ -514,6 +556,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-gate", action="store_true", help="tests only")
     args = parser.parse_args(argv)
     args.empire, args.out = args.empire.resolve(), args.out.resolve()
+    if args.work:
+        args.work = args.work.resolve()
+    if args.skip_gate and not args.local_rehearsal:
+        parser.error("--skip-gate is only allowed with --local-rehearsal")
     try:
         return cut(args)
     except (Stop, CIError) as e:

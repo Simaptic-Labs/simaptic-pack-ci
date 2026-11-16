@@ -108,7 +108,9 @@ class MockReleaseAPI:
     both only for ``Authorization: Bearer <TOKEN>`` (else 404, like a private
     repo). ``requests`` lists ``(path, authorization)`` for every request."""
 
-    def __init__(self, tarball: Path, ref: str, directory: Path):
+    def __init__(
+        self, tarball: Path, ref: str, directory: Path, name: str | None = None
+    ):
         self.requests: list[tuple[str, str | None]] = []
         self.ca, leaf, key = make_certs(directory)
         asset_path = self.asset_path = f"/repos/{RELEASE_REPO}/releases/assets/1"
@@ -127,7 +129,7 @@ class MockReleaseAPI:
                                 "tag_name": f"bundle-{ref}",
                                 "assets": [
                                     {
-                                        "name": tarball.name,
+                                        "name": name or tarball.name,
                                         "url": f"https://{MOCK_HOST}{asset_path}",
                                     }
                                 ],
@@ -307,17 +309,58 @@ def verify_sources(
     problems += _check_install("file:// mirror", result, expected_ids)
 
     bad = tamper(tarball, tmp)
+    # A one-byte edit to registry.yaml must be refused from every source, by
+    # core's own result: sync_module_bundle False, nothing installed, and the
+    # reason core records.
     result = run_driver(
-        empire, tmp, "tampered", {**pin, "url": bad.as_uri()}, sync_only=True
+        empire, tmp, "tampered-mirror", {**pin, "url": bad.as_uri()}, sync_only=True
     )
+    problems += _check_refused("tampered mirror", result, "digest mismatch")
+
+    edited = tmp / "tampered-directory" / "module-bundle"
+    edited.mkdir(parents=True)
+    with tarfile.open(tarball) as tar:
+        tar.extractall(edited, filter="data")
+    with (edited / "registry.yaml").open("ab") as f:
+        f.write(b"#")
+    result = run_driver(
+        empire, tmp, "tampered-directory", {**pin, "directory": str(edited)},
+        sync_only=True,
+    )  # fmt: skip
+    problems += _check_refused(
+        "tampered directory", result, "does not match module_bundle.sha256",
+        installed_dir=True,
+    )  # fmt: skip
+
+    with MockReleaseAPI(
+        bad, ref, tmp / "mock-certs-tampered", name=tarball.name
+    ) as mock:
+        result = run_driver(
+            empire, tmp, "tampered-release-asset",
+            {**pin, "release_repo": RELEASE_REPO}, token=True, mock=mock,
+            sync_only=True,
+        )  # fmt: skip
+        problems += _check_refused("tampered release asset", result, "digest mismatch")
+        if mock.asset_path not in {p for p, _a in mock.requests}:
+            problems.append("tampered release asset: the asset was never downloaded")
+    return problems
+
+
+def _check_refused(
+    label: str, result: dict, reason: str, *, installed_dir: bool = False
+) -> list[str]:
+    """``result`` shows core refused the bundle: sync False, no default install,
+    no module rows, ``reason`` among the recorded attempts, and (unless the
+    operator's own ``directory`` is the source) nothing in ``bundle_dir()``."""
     if "error" in result:
-        problems.append(
-            f"tampered mirror: {result['error']}\n{result['output'][-2000:]}"
-        )
-    elif result["sync"] or result["bundle_dir_exists"]:
-        problems.append("tampered mirror: a registry.yaml off the pin was installed")
-    elif not any("digest mismatch" in a[2] for a in result["attempts"]):
-        problems.append(
-            f"tampered mirror: no digest mismatch reported: {result['attempts']}"
-        )
+        return [f"{label}: {result['error']}\n{result['output'][-2000:]}"]
+    problems = []
+    if result["sync"]:
+        problems.append(f"{label}: a registry.yaml off the pin was accepted")
+    if result["default"] or result["module_ids"]:
+        problems.append(f"{label}: modules were installed from a refused bundle")
+    if result["bundle_dir_exists"] and not installed_dir:
+        problems.append(f"{label}: a refused bundle landed in bundle_dir()")
+    if not any(reason in attempt[2] for attempt in result["attempts"]):
+        problems.append(f"{label}: expected {reason!r}, core said {result['attempts']}")
     return problems

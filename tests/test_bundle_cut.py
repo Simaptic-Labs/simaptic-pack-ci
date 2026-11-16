@@ -128,7 +128,7 @@ def run_cut(tmp_path, registry, *extra):
     return cut.main(
         ["--empire", str(tmp_path / "no-empire"), "--registry", str(reg),
          "--default-set", str(default_set), "--out", str(tmp_path / "out"),
-         "--skip-gate", *extra]
+         "--skip-gate", "--local-rehearsal", *extra]
     )  # fmt: skip
 
 
@@ -151,11 +151,12 @@ def test_changed_selection_names_the_release_needed(tmp_path, capsys):
 
 def test_a_ref_is_never_rebuilt(tmp_path, capsys):
     out = tmp_path / "out"
-    out.mkdir()
-    (out / "empire-module-bundle-1.1.0.tar.gz").write_bytes(b"published")
-    assert run_cut(tmp_path, registry_doc()) == cut.EXIT_EXISTS
+    (out / "1.1.0").mkdir(parents=True)
+    # Any one hand-off file of the ref is enough to refuse.
+    (out / "1.1.0/handoff.yaml").write_bytes(b"published")
+    assert run_cut(tmp_path, registry_doc(), "--local-rehearsal") == cut.EXIT_EXISTS
     assert "never rebuilt" in capsys.readouterr().err
-    assert (out / "empire-module-bundle-1.1.0.tar.gz").read_bytes() == b"published"
+    assert (out / "1.1.0/handoff.yaml").read_bytes() == b"published"
 
 
 def test_urls_must_be_api_assets_unless_rehearsing():
@@ -173,7 +174,8 @@ def test_urls_must_be_api_assets_unless_rehearsing():
 def test_gate_runs_pack_code_without_the_token(tmp_path, monkeypatch):
     (tmp_path / "empire/test").mkdir(parents=True)
     (tmp_path / cut.GENERATION_TEST).write_text("")
-    monkeypatch.setenv(cut.TOKEN_ENV, "secret")
+    for name in (cut.TOKEN_ENV, "GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK"):
+        monkeypatch.setenv(name, "secret")
     seen = {}
 
     def fake_run(command, **kwargs):
@@ -182,10 +184,119 @@ def test_gate_runs_pack_code_without_the_token(tmp_path, monkeypatch):
 
     monkeypatch.setattr(cut.subprocess, "run", fake_run)
     cut.gate(tmp_path, {"pack-a": tmp_path / "a", "pack-b": tmp_path / "b"})
+    for name in ("GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK"):
+        assert name not in seen["env"]
     assert cut.TOKEN_ENV not in seen["env"]
     assert seen["env"]["DATABASE_USE"] == "sqlite"
     assert seen["command"].count("--pack") == 2
     assert "--runslow" in seen["command"]
+
+
+def single_pack_registry(default_version, pack_version):
+    return {
+        "schema_version": 2,
+        "plugins": [
+            {"name": "pack-a", "versions": [entry("a", pack_version)]},
+            {
+                "name": "empire-default",
+                "versions": [
+                    entry("d", default_version, deps=[("pack-a", pack_version)])
+                ],
+            },
+        ],
+    }
+
+
+def test_second_ref_leaves_the_first_refs_files_untouched(tmp_path, monkeypatch):
+    """Both refs are cut into one --out; the first ref's pin files are
+    byte-identical afterwards, and re-cutting a ref is refused."""
+    monkeypatch.setattr(
+        cut, "export", lambda empire, registry, out, tmp: _fake_export(registry, out)
+    )
+    monkeypatch.setattr(cut, "verify", lambda *a, **k: None)
+    out = tmp_path / "out"
+
+    def cut_ref(default_version, pack_version):
+        reg = tmp_path / f"registry-{default_version}.yaml"
+        reg.write_text(
+            yaml.safe_dump(single_pack_registry(default_version, pack_version))
+        )
+        default_set = tmp_path / "default-set.yaml"
+        default_set.write_text(yaml.safe_dump({"packs": ["pack-a"]}))
+        return cut.main(
+            ["--empire", str(tmp_path), "--registry", str(reg),
+             "--default-set", str(default_set), "--out", str(out),
+             "--skip-gate", "--local-rehearsal"]
+        )  # fmt: skip
+
+    assert cut_ref("1.0.0", "1.0.0") == 0
+    first = {p.name: p.read_bytes() for p in (out / "1.0.0").iterdir()}
+    assert set(first) == set(cut.bundle_files("1.0.0"))
+    assert cut_ref("1.1.0", "1.1.0") == 0
+    assert {p.name for p in (out / "1.1.0").iterdir()} == set(cut.bundle_files("1.1.0"))
+    assert {p.name: p.read_bytes() for p in (out / "1.0.0").iterdir()} == first
+    assert not [p for p in out.iterdir() if p.is_file()]
+    assert cut_ref("1.0.0", "1.0.0") == cut.EXIT_EXISTS
+    assert {p.name: p.read_bytes() for p in (out / "1.0.0").iterdir()} == first
+
+
+def _fake_export(registry_file, out):
+    shutil.copytree(make_export(registry_file.parent), out)
+    (out / "registry.yaml").write_text(registry_file.read_text())
+
+
+def test_skip_gate_needs_local_rehearsal(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        cut.main(
+            ["--empire", str(tmp_path), "--registry", "r", "--default-set", "d",
+             "--out", str(tmp_path / "out"), "--skip-gate"]
+        )  # fmt: skip
+    assert (
+        "--skip-gate is only allowed with --local-rehearsal" in capsys.readouterr().err
+    )
+
+
+def test_work_dir_guard(tmp_path):
+    out = tmp_path / "out"
+    for bad in (out, tmp_path, Path.home(), out / "w"):
+        with pytest.raises(cut.Stop):
+            cut.check_work_dir(bad.resolve(), out.resolve())
+    stray = tmp_path / "stray"
+    stray.mkdir()
+    (stray / "precious.txt").write_text("x")
+    with pytest.raises(cut.Stop, match="not made by this tool"):
+        cut.check_work_dir(stray, out)
+    cut.check_work_dir(tmp_path / "new", out)  # absent
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    cut.check_work_dir(empty, out)
+    with cut.scratch_dir(tmp_path / "mine", out) as work:
+        (work / "x").write_text("y")
+    with cut.scratch_dir(tmp_path / "mine", out) as work:  # its own marker: reusable
+        assert not (work / "x").exists()
+
+
+def test_release_needed_and_unchanged_stop_before_fetching(tmp_path, monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("fetched or gated before the pin decision")
+
+    monkeypatch.setattr(cut, "fetch_packs", boom)
+    monkeypatch.setattr(cut, "gate", boom)
+    reg = tmp_path / "registry.yaml"
+    default_set = tmp_path / "default-set.yaml"
+    default_set.write_text(yaml.safe_dump({"packs": ["pack-a", "pack-b"]}))
+
+    def run(registry, *extra):
+        reg.write_text(yaml.safe_dump(registry))
+        return cut.main(
+            ["--empire", str(tmp_path), "--registry", str(reg),
+             "--default-set", str(default_set), "--out", str(tmp_path / "out"), *extra]
+        )  # fmt: skip
+
+    assert run(registry_doc(), "--current-ref", "1.1.0") == 0
+    moved = registry_doc()
+    moved["plugins"][1]["versions"].append(entry("b", "1.0.1"))
+    assert run(moved) == cut.EXIT_RELEASE_NEEDED
 
 
 def make_export(tmp_path: Path) -> Path:
@@ -219,10 +330,16 @@ def test_bundle_layout_and_pin(tmp_path):
     sums = (out / "SHA256SUMS").read_text().splitlines()
     digest = hashlib.sha256(tarball.read_bytes()).hexdigest()
     assert f"{digest}  {tarball.name}" in sums
-    assert yaml.safe_load((out / "handoff.yaml").read_text()) == {
+    expected = {
         "ref": "1.1.0",
         "release_repo": "BC-SECURITY/empire-module-bundle-sponsors",
         "sha256": sha256,
+    }
+    assert yaml.safe_load((out / "handoff.yaml").read_text()) == expected
+    cut.write_sums(out, tarball, sha256, "1.1.0", rehearsal=True)
+    assert yaml.safe_load((out / "handoff.yaml").read_text()) == {
+        **expected,
+        "rehearsal": True,
     }
 
 
@@ -334,8 +451,9 @@ def test_end_to_end_local_rehearsal(tmp_path, pack_repo):
          "--local-rehearsal", "--skip-gate", "--packs-dir", str(repos)]
     )  # fmt: skip
     assert status == 0
-    handoff = yaml.safe_load((out / "handoff.yaml").read_text())
+    handoff = yaml.safe_load((out / "1.0.0/handoff.yaml").read_text())
     assert handoff["ref"] == "1.0.0"
-    with tarfile.open(out / "empire-module-bundle-1.0.0.tar.gz") as tar:
+    assert handoff["rehearsal"] is True
+    with tarfile.open(out / "1.0.0/empire-module-bundle-1.0.0.tar.gz") as tar:
         digest = hashlib.sha256(tar.extractfile("registry.yaml").read()).hexdigest()
     assert handoff["sha256"] == digest
