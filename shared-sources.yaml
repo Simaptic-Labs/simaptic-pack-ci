@@ -1,0 +1,58 @@
+bof/ClipboardWindow/ClipboardWindow-Inject.x64.o:
+  packs:
+  - bof-management
+  - bof-situational-awareness
+  sha256: 412828c0c036e5fafc29ba80b02f1c1a1d8ad56d3d4d0b4dafc6a2e48dfdffd3
+code_execution/Invoke-Shellcode.ps1:
+  packs:
+  - powershell-code-execution
+  - powershell-management
+  sha256: 9ba4e555866a66540bd5f6fec44721ce16895b13a7a2b17c165372fbe28a5bbd
+code_execution/ntsd_x64.exe:
+  packs:
+  - powershell-code-execution
+  - powershell-management
+  sha256: 24ec91ff63b2e6c190ef3dbef0d5b6d817c17989b8de4a3f7db7fdf9cefde09d
+code_execution/ntsd_x86.exe:
+  packs:
+  - powershell-code-execution
+  - powershell-management
+  sha256: af8f9e179a11606ec7ab6926d873f9beb553770f1db528e45cec992ac1959976
+code_execution/ntsdexts_x64.dll:
+  packs:
+  - powershell-code-execution
+  - powershell-management
+  sha256: 78641a254be8c7996f07dfefe4d0aa18d49871b2782ebf3ea8b3ba54b6ca394e
+code_execution/ntsdexts_x86.dll:
+  packs:
+  - powershell-code-execution
+  - powershell-management
+  sha256: d886ef59a9de613554445e02014fce98015596ba2f718b7fee9c888fb581ae13
+credentials/Invoke-Mimikatz.ps1:
+  packs:
+  - powershell-credentials
+  - powershell-management
+  - powershell-persistence
+  sha256: cd29dfe9a817784276b109609de24f5d4c4c7cea201a1193518b12d3eef7cc91
+exploitation/Exploit-Jenkins.ps1:
+  packs:
+  - powershell-exploitation
+  - powershell-lateral-movement
+  sha256: 0082e77d1f53845c8c129a50a2c7e19dc1d28ae6cb144ed30d0e555dcfa929ad
+management/Invoke-ReflectivePEInjection.ps1:
+  packs:
+  - powershell-code-execution
+  - powershell-management
+  sha256: 12a4928536931b74aaa09492e941a15ffeceaa0f514111bf37f9ee2ff10cd2f6
+privesc/PowerUp.ps1:
+  packs:
+  - powershell-privesc
+  - powershell-situational-awareness
+  sha256: 19a5148af3197ce6b565ed0004a35cd761f5849e46f9c5b8d3232704c3f85fe1
+situational_awareness/network/powerview.ps1:
+  packs:
+  - powershell-lateral-movement
+  - powershell-management
+  - powershell-persistence
+  - powershell-situational-awareness
+  sha256: efcc98de419810690bf88c39873d4871554eff40df9db7206a8d4108e5ec4420
