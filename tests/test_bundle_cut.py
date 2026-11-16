@@ -188,7 +188,10 @@ def test_gate_runs_pack_code_without_the_token(tmp_path, monkeypatch):
         assert name not in seen["env"]
     assert cut.TOKEN_ENV not in seen["env"]
     assert seen["env"]["DATABASE_USE"] == "sqlite"
-    assert seen["command"].count("--pack") == 2
+    assert [c for c in seen["command"] if c.startswith("--pack")] == [
+        f"--pack={tmp_path / 'a'}",
+        f"--pack={tmp_path / 'b'}",
+    ]
     assert "--runslow" in seen["command"]
 
 

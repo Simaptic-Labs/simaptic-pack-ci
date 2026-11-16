@@ -60,8 +60,11 @@ def main(argv: list[str] | None = None) -> int:
             "pytest",
             TEST,
             "--runslow",
-            "--pack",
-            str(root),
+            # "--pack=PATH", not "--pack PATH": pytest parses the option before
+            # conftest registers it, so the separate value would count as a path
+            # argument, move the rootdir off the checkout and skip pytest.ini
+            # (TEST_MODE, testpaths) and its test database.
+            f"--pack={root}",
             "-p",
             "no:cacheprovider",
         ],

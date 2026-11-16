@@ -256,7 +256,8 @@ def gate(empire: Path, roots: dict[str, Path]) -> None:
         "--runslow", "-p", "no:cacheprovider",
     ]  # fmt: skip
     for root in roots.values():
-        command += ["--pack", str(root)]
+        # "--pack=PATH": see ci/generate.py (a separate value is read as a path).
+        command.append(f"--pack={root}")
     # The packs' own code runs here: it never sees the marketplace token.
     env = {k: v for k, v in os.environ.items() if k not in GATE_STRIPPED}
     env["DATABASE_USE"] = "sqlite"
