@@ -5,7 +5,8 @@
 2. Every module YAML lies under one of the lock's ``roots``.
 3. Every ``script_path``, ``bof.x86``/``bof.x64`` and source-like string literal
    (a ``/`` and a known extension) in a module ``.py`` resolves to a file under
-   ``pack/module_source/``.
+   ``pack/module_source/``. A literal naming one of Empire's own non-module-source
+   files (``data/misc/...``) is a core-data reference and is allowed.
 4. No ``.py`` under ``pack/`` other than in ``module_source/`` or paired with a
    same-named module YAML (it would count as server Python,
    ``plugin_content.py``).
@@ -103,7 +104,22 @@ def _is_source_like(value: str) -> bool:
     )
 
 
-def check_sources(repo: Path, modules: Path, source_dir: Path) -> list[str]:
+def _core_data(empire: Path, value: str) -> bool:
+    """A literal that names a file of Empire's own ``empire/server`` tree other
+    than a module source (``data/misc/python_modules/mss.zip``): the module
+    reads it from the install, not from the pack."""
+    server = empire / "empire/server"
+    path = server / value
+    return (
+        path.is_file()
+        and ".." not in Path(value).parts
+        and not path.is_relative_to(server / "data/module_source")
+    )
+
+
+def check_sources(
+    repo: Path, modules: Path, source_dir: Path, empire: Path
+) -> list[str]:
     problems = []
     for path in _module_yamls(modules):
         label = path.relative_to(repo).as_posix()
@@ -142,7 +158,7 @@ def check_sources(repo: Path, modules: Path, source_dir: Path) -> list[str]:
                 f"{generator.relative_to(repo).as_posix()}: source path {value!r} "
                 "is not a file under pack/module_source/"
                 for value in sorted(literals)
-                if not _resolves(source_dir, value)
+                if not _resolves(source_dir, value) and not _core_data(empire, value)
             ]
     return problems
 
@@ -190,7 +206,7 @@ def main(argv: list[str] | None = None) -> int:
     modules, source_dir = root / "modules", root / "module_source"
     if modules.is_dir():
         problems += check_roots(repo, modules, roots)
-        problems += check_sources(repo, modules, source_dir)
+        problems += check_sources(repo, modules, source_dir, empire)
         problems += check_python(repo, root, modules, source_dir)
     else:
         problems.append("pack/modules is not a directory")

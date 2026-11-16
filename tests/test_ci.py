@@ -309,3 +309,13 @@ def test_run_all_reports_every_failing_job(pack, ci_repo, registry, capsys):
                          "--skip", "generate"])
     assert code == 1
     assert "FAILED validate, drift" in capsys.readouterr().out
+
+
+@needs_empire
+def test_core_data_literal_is_allowed_but_core_module_source_is_not(pack, capsys):
+    generator = pack / MODULES / "gen.py"
+    generator.write_text(generator.read_text() + '\nDATA = "data/misc/python_modules/mss.zip"\n')
+    assert run_validate(pack) == 0, capsys.readouterr().err
+    generator.write_text(generator.read_text() + f'\nLEAK = "situational_awareness/network/powerview.ps1"\n')
+    assert run_validate(pack) == 1
+    assert "situational_awareness/network/powerview.ps1" in capsys.readouterr().err
