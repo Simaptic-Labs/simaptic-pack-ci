@@ -25,8 +25,8 @@ code_execution/ntsdexts_x86.dll:
   sha256: d886ef59a9de613554445e02014fce98015596ba2f718b7fee9c888fb581ae13
 credentials/Invoke-Mimikatz.ps1:
   packs:
-  - powershell-credentials
   - powershell-management
+  - powershell-mimikatz
   - powershell-persistence
   sha256: cd29dfe9a817784276b109609de24f5d4c4c7cea201a1193518b12d3eef7cc91
 exploitation/Exploit-Jenkins.ps1:
@@ -39,15 +39,11 @@ management/Invoke-ReflectivePEInjection.ps1:
   - powershell-code-execution
   - powershell-management
   sha256: 12a4928536931b74aaa09492e941a15ffeceaa0f514111bf37f9ee2ff10cd2f6
-privesc/PowerUp.ps1:
-  packs:
-  - powershell-privesc
-  - powershell-situational-awareness
-  sha256: 19a5148af3197ce6b565ed0004a35cd761f5849e46f9c5b8d3232704c3f85fe1
 situational_awareness/network/powerview.ps1:
   packs:
   - powershell-lateral-movement
   - powershell-management
   - powershell-persistence
+  - powershell-powerview
   - powershell-situational-awareness
   sha256: efcc98de419810690bf88c39873d4871554eff40df9db7206a8d4108e5ec4420
