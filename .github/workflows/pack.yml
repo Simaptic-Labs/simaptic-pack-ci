@@ -75,30 +75,37 @@ jobs:
       - name: Record the MinGW toolchain and runner image
         id: toolchain
         run: |
+          mkdir -p bof-build-meta
           {
             echo "mingw-x64: $(x86_64-w64-mingw32-gcc --version | head -n1)"
             echo "mingw-x86: $(i686-w64-mingw32-gcc --version | head -n1)"
             echo "runner:    ${ImageOS:-unknown} ${ImageVersion:-unknown}"
-          } > pack/module_source/bofs.toolchain
+          } > bof-build-meta/bofs.toolchain
       - name: make
         run: make
       - name: Collect built .o files and write the bofs manifest
         run: |
-          find pack/module_source/bof -name '*.o' -print | sort > pack/module_source/bofs.manifest
-          [ -s pack/module_source/bofs.manifest ] \
+          # The manifest lists pack/-prefixed paths because package.py's
+          # --built-manifest expects pack-relative paths; it reads them
+          # unchanged.
+          find pack/module_source/bof -name '*.o' -print | sort > bof-build-meta/bofs.manifest
+          [ -s bof-build-meta/bofs.manifest ] \
             || { echo "::error::make produced no .o files under pack/module_source/bof/"; exit 1; }
-          echo "::notice::Built $(wc -l < pack/module_source/bofs.manifest) .o files"
-      - name: Upload built .o plus the manifest and toolchain record
+          echo "::notice::Built $(wc -l < bof-build-meta/bofs.manifest) .o files"
+      - name: Upload built .o objects
         uses: actions/upload-artifact@v4
         with:
           name: bof-build
-          # Three kinds of file: the .o objects themselves, the manifest the
-          # package job reads, and the toolchain record appended to the
-          # release notes.
-          path: |
-            pack/module_source/bof/**/*.o
-            pack/module_source/bofs.manifest
-            pack/module_source/bofs.toolchain
+          path: pack/module_source/bof/**/*.o
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload the bof manifest and toolchain record
+        uses: actions/upload-artifact@v4
+        with:
+          name: bof-build-meta
+          # Sidecar metadata for the package job, kept OUTSIDE pack/ so it
+          # doesn't trip package.py's clean-tree check.
+          path: bof-build-meta/
           if-no-files-found: error
           retention-days: 7
   validate:
@@ -352,15 +359,18 @@ jobs:
           python-version: '3.14'
       - name: Install PyYAML
         run: python -m pip install pyyaml
-      - name: Download built .o, manifest and toolchain from bof-build
+      - name: Download built .o into the pack tree
         if: ${{ inputs.build-bofs }}
         uses: actions/download-artifact@v4
         with:
           name: bof-build
-          # The uploaded tree mirrors pack-repo/pack/module_source/, so this
-          # drops the .o files under pack-repo/pack/module_source/bof/ and the
-          # two sidecar files right beside them.
-          path: pack-repo/pack/module_source
+          path: pack-repo/pack/module_source/bof
+      - name: Download the bof manifest and toolchain record
+        if: ${{ inputs.build-bofs }}
+        uses: actions/download-artifact@v4
+        with:
+          name: bof-build-meta
+          path: bof-build-meta
       - name: Build the source + BOF archive
         id: build
         env:
@@ -368,7 +378,7 @@ jobs:
         run: |
           args=(pack-repo --tag "$GITHUB_REF_NAME" --out dist)
           if [ "$BUILD_BOFS" = true ]; then
-            args+=(--built-manifest pack-repo/pack/module_source/bofs.manifest)
+            args+=(--built-manifest bof-build-meta/bofs.manifest)
           fi
           python ci/ci/package.py "${args[@]}"
           archive=$(ls dist/*.tar.gz)
@@ -385,13 +395,13 @@ jobs:
         run: |
           assets=("../dist/$ARCHIVE" "../dist/$ARCHIVE.sha256")
           notes="Release $GITHUB_REF_NAME"
-          if [ "$BUILD_BOFS" = true ] && [ -f pack/module_source/bofs.toolchain ]; then
+          if [ "$BUILD_BOFS" = true ] && [ -f ../bof-build-meta/bofs.toolchain ]; then
             # Record the MinGW toolchain and runner image that built this
             # release's .o objects in the release notes. The registry entry
             # pins the exact byte-identical archive by sha256; byte-for-byte
             # reproducibility across runner images is not required.
             notes="$(printf '%s\n\nBOF toolchain:\n\n```\n%s\n```\n' \
-              "$notes" "$(cat pack/module_source/bofs.toolchain)")"
+              "$notes" "$(cat ../bof-build-meta/bofs.toolchain)")"
           fi
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "$notes"
