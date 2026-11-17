@@ -72,18 +72,33 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gcc-mingw-w64-x86-64 gcc-mingw-w64-i686
+      - name: Record the MinGW toolchain and runner image
+        id: toolchain
+        run: |
+          {
+            echo "mingw-x64: $(x86_64-w64-mingw32-gcc --version | head -n1)"
+            echo "mingw-x86: $(i686-w64-mingw32-gcc --version | head -n1)"
+            echo "runner:    ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          } > pack/module_source/bofs.toolchain
       - name: make
         run: make
-      - name: Collect built .o files
+      - name: Collect built .o files and write the bofs manifest
         run: |
-          find pack/module_source/bof -name '*.o' -print > /tmp/bofs.list
-          [ -s /tmp/bofs.list ] || { echo "::error::make produced no .o files under pack/module_source/bof/"; exit 1; }
-          echo "::notice::Built $(wc -l < /tmp/bofs.list) .o files"
-      - name: Upload built .o as workflow artifact
+          find pack/module_source/bof -name '*.o' -print | sort > pack/module_source/bofs.manifest
+          [ -s pack/module_source/bofs.manifest ] \
+            || { echo "::error::make produced no .o files under pack/module_source/bof/"; exit 1; }
+          echo "::notice::Built $(wc -l < pack/module_source/bofs.manifest) .o files"
+      - name: Upload built .o plus the manifest and toolchain record
         uses: actions/upload-artifact@v4
         with:
           name: bof-build
-          path: pack/module_source/bof/**/*.o
+          # Three kinds of file: the .o objects themselves, the manifest the
+          # package job reads, and the toolchain record appended to the
+          # release notes.
+          path: |
+            pack/module_source/bof/**/*.o
+            pack/module_source/bofs.manifest
+            pack/module_source/bofs.toolchain
           if-no-files-found: error
           retention-days: 7
   validate:
@@ -288,10 +303,10 @@ jobs:
     # !cancelled() guard is required: without a status function, a skipped
     # bof-build would propagate the skip to this job despite the explicit checks.
     if: >-
-      ${{ !cancelled() && inputs.release
-      && needs.validate.result == 'success' && needs.drift.result == 'success'
-      && needs.generate.result == 'success' && needs.metadata.result == 'success'
-      && (needs.bof-build.result == 'success' || needs.bof-build.result == 'skipped') }}
+      ${{ !cancelled() && inputs.release && needs.validate.result == 'success' &&
+      needs.drift.result == 'success' && needs.generate.result == 'success' && needs.metadata.result
+      == 'success' && (needs.bof-build.result == 'success' || needs.bof-build.result
+      == 'skipped') }}
     runs-on: ubuntu-latest
     needs: [pin, validate, drift, generate, metadata, bof-build]
     outputs:
@@ -337,51 +352,79 @@ jobs:
           python-version: '3.14'
       - name: Install PyYAML
         run: python -m pip install pyyaml
-      - name: Build the source archive and check it against git archive
-        id: build
-        run: |
-          python ci/ci/package.py pack-repo --tag "$GITHUB_REF_NAME" --out dist
-          archive=$(ls dist/*.tar.gz | grep -v -- '-bofs\.tar\.gz$')
-          echo "sha256=$(cut -d' ' -f1 "$archive.sha256")" >> "$GITHUB_OUTPUT"
-          echo "archive=$(basename "$archive")" >> "$GITHUB_OUTPUT"
-          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-      - name: Download built .o from bof-build
+      - name: Download built .o, manifest and toolchain from bof-build
         if: ${{ inputs.build-bofs }}
         uses: actions/download-artifact@v4
         with:
           name: bof-build
-          path: pack-repo/pack/module_source/bof
-      - name: Build the BOF archive
-        if: ${{ inputs.build-bofs }}
-        id: build-bofs
+          # The uploaded tree mirrors pack-repo/pack/module_source/, so this
+          # drops the .o files under pack-repo/pack/module_source/bof/ and the
+          # two sidecar files right beside them.
+          path: pack-repo/pack/module_source
+      - name: Build the source + BOF archive
+        id: build
+        env:
+          BUILD_BOFS: ${{ inputs.build-bofs }}
         run: |
-          python ci/ci/package_bofs.py pack-repo --tag "$GITHUB_REF_NAME" --out dist
-          bof_archive=$(ls dist/*-bofs.tar.gz)
-          echo "archive=$(basename "$bof_archive")" >> "$GITHUB_OUTPUT"
+          args=(pack-repo --tag "$GITHUB_REF_NAME" --out dist)
+          if [ "$BUILD_BOFS" = true ]; then
+            args+=(--built-manifest pack-repo/pack/module_source/bofs.manifest)
+          fi
+          python ci/ci/package.py "${args[@]}"
+          archive=$(ls dist/*.tar.gz)
+          echo "sha256=$(cut -d' ' -f1 "$archive.sha256")" >> "$GITHUB_OUTPUT"
+          echo "archive=$(basename "$archive")" >> "$GITHUB_OUTPUT"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
       - name: Upload to the private release
         id: upload
         working-directory: pack-repo
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           ARCHIVE: ${{ steps.build.outputs.archive }}
-          BOF_ARCHIVE: ${{ steps.build-bofs.outputs.archive }}
+          BUILD_BOFS: ${{ inputs.build-bofs }}
         run: |
           assets=("../dist/$ARCHIVE" "../dist/$ARCHIVE.sha256")
-          if [ -n "$BOF_ARCHIVE" ]; then
-            assets+=("../dist/$BOF_ARCHIVE" "../dist/$BOF_ARCHIVE.sha256")
+          notes="Release $GITHUB_REF_NAME"
+          if [ "$BUILD_BOFS" = true ] && [ -f pack/module_source/bofs.toolchain ]; then
+            # Record the MinGW toolchain and runner image that built this
+            # release's .o objects in the release notes. The registry entry
+            # pins the exact byte-identical archive by sha256; byte-for-byte
+            # reproducibility across runner images is not required.
+            notes="$(printf '%s\n\nBOF toolchain:\n\n```\n%s\n```\n' \
+              "$notes" "$(cat pack/module_source/bofs.toolchain)")"
           fi
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
-            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "Release $GITHUB_REF_NAME"
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "$notes"
           url=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" \
             --jq ".assets[] | select(.name == \"$ARCHIVE\") | .url")
           [ -n "$url" ] || { echo "::error::asset $ARCHIVE not found on the release"; exit 1; }
           echo "asset-url=$url" >> "$GITHUB_OUTPUT"
+      - name: Prove the release tarball installs and generates every module
+        # Even for PR runs (release=false this job does not run), this step
+        # runs as part of every release to catch "pack installs but has no
+        # .o" against the actual artifact a user would install. It extracts
+        # the just-built tarball into artifact/, checks out Empire, and runs
+        # generate against the extracted plugin root with --prune so the
+        # pack's files are the ones generated even before PR 5b lands.
+        env:
+          EMPIRE_REF: ${{ inputs.empire-ref }}
+        run: |
+          mkdir -p artifact
+          tar -xzf "dist/${{ steps.build.outputs.archive }}" -C artifact
+          # The empire action's clone is at empire/ beside pack-repo/ and ci/
+          # from earlier steps; it's not available here, so re-clone it with
+          # the same ref.  A minimal clone is enough: generate just needs the
+          # tests and the installable dependencies pulled by poetry.
+          [ -d empire ] || git clone --depth=1 --branch "$EMPIRE_REF" \
+            https://x-access-token:${{ steps.app-token.outputs.token }}@github.com/BC-SECURITY/Empire-Sponsors.git empire
+          poetry -P empire install --quiet
+          poetry -P empire run python ci/ci/generate.py artifact --empire empire --prune --artifact
   publish:
     # !cancelled() is required: package sits downstream of a possibly-skipped
     # bof-build, and without a status function that skip propagates here.
     if: >-
-      ${{ !cancelled() && inputs.release && !inputs.skip-publish
-      && needs.package.result == 'success' }}
+      ${{ !cancelled() && inputs.release && !inputs.skip-publish && needs.package.result
+      == 'success' }}
     runs-on: ubuntu-latest
     needs: [pin, package]
     steps:

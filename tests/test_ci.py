@@ -312,6 +312,31 @@ def test_generate_passes_pack_as_one_argument(pack, tmp_path, monkeypatch):
     assert str(root) not in seen["command"]
 
 
+def test_generate_accepts_extracted_artifact(tmp_path, monkeypatch):
+    """``--artifact``: the positional argument is an extracted release tarball
+    (the plugin root with plugin.yaml, modules/, module_source/ at its top),
+    not a pack repository. ``--pack`` is still the resolved directory."""
+    empire = tmp_path / "empire"
+    (empire / "empire/test").mkdir(parents=True)
+    (empire / generate.TEST).write_text("")
+    extracted = tmp_path / "artifact"
+    (extracted / "modules").mkdir(parents=True)
+    (extracted / "plugin.yaml").write_text(
+        yaml.safe_dump({"name": "Pack Fixture", "version": "1.2.3"})
+    )
+    seen = {}
+
+    def fake_run(command, **kwargs):
+        seen["command"] = command
+        return subprocess.CompletedProcess(command, 0, stdout="ok\n")
+
+    monkeypatch.setattr(generate.subprocess, "run", fake_run)
+    assert generate.main(
+        [str(extracted), "--empire", str(empire), "--artifact"]
+    ) == 0
+    assert f"--pack={extracted.resolve()}" in seen["command"]
+
+
 def test_generate_failure_names_the_cause(pack, tmp_path, monkeypatch, capsys):
     empire = tmp_path / "empire"
     (empire / "empire/test").mkdir(parents=True)

@@ -1,4 +1,5 @@
-"""generate job: ``generate.py <pack dir> --empire <checkout> [--prune]`` (spec R3).
+"""generate job: ``generate.py <pack dir> --empire <checkout> [--prune]
+[--artifact]`` (spec R3).
 
 Runs ``DATABASE_USE=sqlite pytest empire/test/test_pack_generation.py
 --runslow --pack <pack dir>/pack`` from the Empire checkout. That test installs
@@ -10,6 +11,13 @@ installed pack's own. It changes nothing under the checkout.
 ``--prune`` additionally deletes, in the checkout itself, the pack's moved
 module trees and the whole ``empire/server/data/module_source/``. Use it only in
 CI, on a throwaway checkout.
+
+``--artifact`` says the positional argument is an *extracted release tarball*
+(a plugin root: ``plugin.yaml`` at its top, with ``modules/`` and
+``module_source/`` siblings), not a pack repository. The pytest --pack value
+is then that extracted directory itself, not a ``pack/`` subdirectory. Use
+this with the release job's packaged tarball so the generate step exercises
+the exact artifact a user installs.
 """
 
 import argparse
@@ -41,16 +49,30 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("pack_dir", type=Path)
     parser.add_argument("--empire", required=True, type=Path)
     parser.add_argument("--prune", action="store_true")
+    parser.add_argument(
+        "--artifact",
+        action="store_true",
+        help="treat pack_dir as an extracted release tarball (plugin root), "
+        "not a pack repo; pytest's --pack is then pack_dir itself",
+    )
     args = parser.parse_args(argv)
     repo, empire = args.pack_dir.resolve(), args.empire.resolve()
-    try:
-        root = pack_root(repo)
-    except CIError as e:
-        return report([str(e)])
+    if args.artifact:
+        # Extracted release tarball: plugin.yaml sits at the top of pack_dir.
+        if not (repo / "plugin.yaml").is_file():
+            return report([
+                f"--artifact expects {repo}/plugin.yaml (extracted release tarball)"
+            ])
+        root = repo
+    else:
+        try:
+            root = pack_root(repo)
+        except CIError as e:
+            return report([str(e)])
     if not (empire / TEST).is_file():
         return report([f"{empire / TEST} not found: is --empire a v8 checkout?"])
     if args.prune:
-        prune(repo, empire)
+        prune(repo if not args.artifact else root, empire)
     env = {**os.environ, "DATABASE_USE": "sqlite"}
     result = subprocess.run(
         [
