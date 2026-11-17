@@ -216,6 +216,25 @@ def test_shared_object_counted_once(tmp_path, capsys):
     assert sum(1 for n in members if n == "module_source/bof/alpha/mod.x86.o") == 1
 
 
+def test_traversal_in_manifest_rejected(tmp_path, capsys):
+    # A path that uses .. to escape pack/module_source/bof/ must be rejected
+    # even though it startswith("pack/module_source/bof/") and endswith(".o").
+    repo = _bof_pack(tmp_path)
+    manifest = _manifest(tmp_path, [
+        "pack/module_source/bof/alpha/mod.x64.o",
+        "pack/module_source/bof/alpha/mod.x86.o",
+        "pack/module_source/bof/beta/mod.x64.o",
+        "pack/module_source/bof/../../leak.o",
+    ])
+    rc = package.main([
+        str(repo), "--tag", "v1.2.3", "--out", str(tmp_path / "dist"),
+        "--built-manifest", str(manifest),
+    ])
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert ".." in err
+
+
 def test_tag_version_mismatch(tmp_path, capsys):
     # Moved from the deleted tests/test_ci_bof.py: a tag that does not match
     # the plugin.yaml version is rejected. Same check as before; verify it

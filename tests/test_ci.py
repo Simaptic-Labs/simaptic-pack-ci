@@ -312,6 +312,36 @@ def test_generate_passes_pack_as_one_argument(pack, tmp_path, monkeypatch):
     assert str(root) not in seen["command"]
 
 
+def test_generate_prune_on_artifact_layout(tmp_path, monkeypatch):
+    """``--artifact --prune``: prune() must operate on the extracted-tarball
+    layout (plugin.yaml at <artifact>/plugin.yaml, modules at
+    <artifact>/modules/) — not call pack_root() which expects <repo>/pack/
+    and would fail on an artifact.
+    """
+    empire = tmp_path / "empire"
+    (empire / "empire/test").mkdir(parents=True)
+    (empire / generate.TEST).write_text("")
+    (empire / "empire/server/modules/bof/credentials").mkdir(parents=True)
+    (empire / "empire/server/modules/bof/credentials/nanodump.yaml").write_text("name: nanodump")
+    (empire / "empire/server/data/module_source/bof").mkdir(parents=True)
+    extracted = tmp_path / "artifact"
+    (extracted / "modules/bof/credentials").mkdir(parents=True)
+    (extracted / "plugin.yaml").write_text(
+        yaml.safe_dump({"name": "Pack Fixture", "version": "1.2.3"})
+    )
+    (extracted / "modules/bof/credentials/nanodump.yaml").write_text("name: nanodump")
+    monkeypatch.setattr(
+        generate.subprocess, "run",
+        lambda c, **k: subprocess.CompletedProcess(c, 0, stdout="ok\n"),
+    )
+    assert generate.main(
+        [str(extracted), "--empire", str(empire), "--artifact", "--prune"]
+    ) == 0
+    # Prune removed the matching core module YAML and the whole module_source tree.
+    assert not (empire / "empire/server/modules/bof/credentials/nanodump.yaml").exists()
+    assert not (empire / "empire/server/data/module_source").exists()
+
+
 def test_generate_accepts_extracted_artifact(tmp_path, monkeypatch):
     """``--artifact``: the positional argument is an extracted release tarball
     (the plugin root with plugin.yaml, modules/, module_source/ at its top),

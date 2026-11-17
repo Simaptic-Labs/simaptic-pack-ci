@@ -63,11 +63,16 @@ def _src_dirs(repo: Path) -> list[str]:
 
 def _check_entry(name: str, entry: dict, src_dir: Path) -> list[str]:
     problems: list[str] = []
-    # Required keys.
+    # Required and allowed keys.  Flagging unknown keys catches typos like
+    # `respository:` for `repository:`; any new schema addition must be added
+    # to allowed.
     required = ("repo", "commit", "path", "license", "author", "differs")
+    allowed = set(required) | {"rename_map"}
     for key in required:
         if key not in entry:
             problems.append(f"src/{name}: UPSTREAM.yaml missing key {key!r}")
+    for key in sorted(set(entry) - allowed):
+        problems.append(f"src/{name}: UPSTREAM.yaml has unknown key {key!r}")
     repo_url = entry.get("repo", "")
     if not isinstance(repo_url, str) or not repo_url.startswith("https://"):
         problems.append(f"src/{name}: repo must be an https:// URL")

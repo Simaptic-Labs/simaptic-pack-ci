@@ -128,6 +128,23 @@ def test_missing_license_or_notice_fails(tmp_path):
     assert any("src/beta" in p and "NOTICE" in p for p in problems), problems
 
 
+def test_unknown_key_fails(tmp_path):
+    # Typos in schema keys (e.g. "respo" for "repo") would otherwise go silent.
+    up = _upstream_clean()
+    up["sources"]["alpha"]["respo"] = "https://github.com/typo/repo"
+    up["sources"]["alpha"]["bogus"] = 42
+    repo = _write_repo(tmp_path, up)
+    (repo / "src/alpha/LICENSE").write_text("alpha-upstream-license\n")
+    (repo / "src/beta/NOTICE").write_text("no license upstream\n")
+    body = provenance.sources_table(repo)
+    (repo / "README.md").write_text(
+        "# pack\n\n" + README_MARKERS.format(body=body)
+    )
+    problems = provenance.check(repo)
+    assert any("src/alpha" in p and "respo" in p for p in problems), problems
+    assert any("src/alpha" in p and "bogus" in p for p in problems), problems
+
+
 def test_readme_table_out_of_date_fails(tmp_path):
     up = _upstream_clean()
     repo = _write_repo(tmp_path, up)

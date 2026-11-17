@@ -353,12 +353,13 @@ jobs:
         run: |
           echo "::add-mask::$TOKEN"
           echo "EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - name: Python and poetry
+        uses: ./ci/.github/actions/poetry
+      - name: Empire (for the prove step)
+        uses: ./ci/.github/actions/empire
         with:
-          python-version: '3.14'
-      - name: Install PyYAML
-        run: python -m pip install pyyaml
+          ref: ${{ inputs.empire-ref }}
+          token: ${{ steps.app-token.outputs.token }}
       - name: Download built .o into the pack tree
         if: ${{ inputs.build-bofs }}
         uses: actions/download-artifact@v4
@@ -380,11 +381,21 @@ jobs:
           if [ "$BUILD_BOFS" = true ]; then
             args+=(--built-manifest bof-build-meta/bofs.manifest)
           fi
-          python ci/ci/package.py "${args[@]}"
+          poetry -P empire run python ci/ci/package.py "${args[@]}"
           archive=$(ls dist/*.tar.gz)
           echo "sha256=$(cut -d' ' -f1 "$archive.sha256")" >> "$GITHUB_OUTPUT"
           echo "archive=$(basename "$archive")" >> "$GITHUB_OUTPUT"
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - name: Prove the release tarball installs and generates every module
+        # Must run BEFORE "Upload to the private release": extract the
+        # just-built tarball into artifact/ and run generate against the
+        # extracted plugin root with --prune so the pack's files are the
+        # ones generated even before PR 5b lands. If this step fails, no
+        # GitHub release is created, so a broken artifact never ships.
+        run: |
+          mkdir -p artifact
+          tar -xzf "dist/${{ steps.build.outputs.archive }}" -C artifact
+          poetry -P empire run python ci/ci/generate.py artifact --empire empire --prune --artifact
       - name: Upload to the private release
         id: upload
         working-directory: pack-repo
@@ -409,26 +420,6 @@ jobs:
             --jq ".assets[] | select(.name == \"$ARCHIVE\") | .url")
           [ -n "$url" ] || { echo "::error::asset $ARCHIVE not found on the release"; exit 1; }
           echo "asset-url=$url" >> "$GITHUB_OUTPUT"
-      - name: Prove the release tarball installs and generates every module
-        # Even for PR runs (release=false this job does not run), this step
-        # runs as part of every release to catch "pack installs but has no
-        # .o" against the actual artifact a user would install. It extracts
-        # the just-built tarball into artifact/, checks out Empire, and runs
-        # generate against the extracted plugin root with --prune so the
-        # pack's files are the ones generated even before PR 5b lands.
-        env:
-          EMPIRE_REF: ${{ inputs.empire-ref }}
-        run: |
-          mkdir -p artifact
-          tar -xzf "dist/${{ steps.build.outputs.archive }}" -C artifact
-          # The empire action's clone is at empire/ beside pack-repo/ and ci/
-          # from earlier steps; it's not available here, so re-clone it with
-          # the same ref.  A minimal clone is enough: generate just needs the
-          # tests and the installable dependencies pulled by poetry.
-          [ -d empire ] || git clone --depth=1 --branch "$EMPIRE_REF" \
-            https://x-access-token:${{ steps.app-token.outputs.token }}@github.com/BC-SECURITY/Empire-Sponsors.git empire
-          poetry -P empire install --quiet
-          poetry -P empire run python ci/ci/generate.py artifact --empire empire --prune --artifact
   publish:
     # !cancelled() is required: package sits downstream of a possibly-skipped
     # bof-build, and without a status function that skip propagates here.

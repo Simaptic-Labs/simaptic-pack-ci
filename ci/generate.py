@@ -35,8 +35,15 @@ from ci_common import CIError, pack_root, report  # noqa: E402
 TEST = "empire/test/test_pack_generation.py"
 
 
-def prune(repo: Path, empire: Path) -> None:
-    modules = pack_root(repo) / "modules"
+def prune(plugin_root: Path, empire: Path) -> None:
+    """Remove the pack's modules from core and the whole core module_source tree.
+
+    ``plugin_root`` is the directory holding plugin.yaml (a pack repo's pack/ or
+    an extracted release tarball's top), not the pack repo root. In both
+    layouts its ``modules/`` subdirectory holds the module YAMLs we remove
+    from core.
+    """
+    modules = plugin_root / "modules"
     core_modules = empire / "empire/server/modules"
     for path in modules.rglob("*"):
         if path.suffix in {".yaml", ".yml", ".py"} and path.is_file():
@@ -72,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
     if not (empire / TEST).is_file():
         return report([f"{empire / TEST} not found: is --empire a v8 checkout?"])
     if args.prune:
-        prune(repo if not args.artifact else root, empire)
+        prune(root, empire)
     env = {**os.environ, "DATABASE_USE": "sqlite"}
     result = subprocess.run(
         [

@@ -197,6 +197,15 @@ def check_built(repo: Path, built: list[Path]) -> list[str]:
         )
     for path in built:
         posix = path.as_posix()
+        # Defense-in-depth: reject traversal in manifest paths even though
+        # the manifest is CI-generated from find(1) output. A path like
+        # pack/module_source/bof/../../.ssh/id_rsa.o would satisfy the
+        # "startswith" check and escape pack/ at open time.
+        if ".." in path.parts:
+            problems.append(
+                f"{posix}: built-manifest path contains '..' (parent-dir traversal)"
+            )
+            continue
         if not posix.startswith(BOF_PREFIX):
             problems.append(
                 f"{posix}: built-manifest path must be under {BOF_PREFIX!r}"
