@@ -377,7 +377,11 @@ jobs:
           [ -n "$url" ] || { echo "::error::asset $ARCHIVE not found on the release"; exit 1; }
           echo "asset-url=$url" >> "$GITHUB_OUTPUT"
   publish:
-    if: ${{ inputs.release && !inputs.skip-publish }}
+    # !cancelled() is required: package sits downstream of a possibly-skipped
+    # bof-build, and without a status function that skip propagates here.
+    if: >-
+      ${{ !cancelled() && inputs.release && !inputs.skip-publish
+      && needs.package.result == 'success' }}
     runs-on: ubuntu-latest
     needs: [pin, package]
     steps:
