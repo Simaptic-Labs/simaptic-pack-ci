@@ -327,7 +327,7 @@ jobs:
           path: pack-repo
           persist-credentials: false
           fetch-depth: 0
-      - name: Mint a token (release on this repo, read empire-pack-ci)
+      - name: Mint a token (release on this repo, read empire-pack-ci and Empire)
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
@@ -337,6 +337,7 @@ jobs:
           repositories: |
             ${{ github.event.repository.name }}
             empire-pack-ci
+            Empire-Sponsors
           permission-contents: write
       - name: Check out empire-pack-ci at the pinned SHA
         uses: actions/checkout@v7
