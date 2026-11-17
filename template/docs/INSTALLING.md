@@ -9,7 +9,7 @@ release asset (a tarball) that the plugin registry lists.
 - **Default set.** If the pack is part of the `empire-default` metapackage, it is
   installed with the default modules at setup or first boot. `empire-default`
   pins exact pack versions (`==X.Y.Z`); `default-set.yaml` in
-  `empire-default-sponsors` lists the packs it pins.
+  `empire-default` lists the packs it pins.
 - **Offline.** The default packs are also available from the offline module
   bundle (a snapshot of the default packs and the registry), which Empire installs
   without reaching each pack's release.

@@ -13,7 +13,7 @@ step output, use it command-scoped for the Empire clone, and scrub it before the
 pack code runs. A PR that changes the pin to a commit it controls could still
 mint and misuse a token with whatever scope that commit asks for. That is
 inherent to pinning by SHA, so before S2 turns these repos on, install the App on
-the registry repo (`Empire-Plugin-Registry-Sponsors`), `empire-default-sponsors`
+the registry repo (`Empire-Plugin-Registry-Sponsors`), `empire-default`
 and every pack repo, and for each of them:
 
 - [ ] Branch protection on the default branch (`8.x` for the registry): required

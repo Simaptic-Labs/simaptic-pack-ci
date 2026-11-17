@@ -335,7 +335,7 @@ def test_bundle_layout_and_pin(tmp_path):
     assert f"{digest}  {tarball.name}" in sums
     expected = {
         "ref": "1.1.0",
-        "release_repo": "BC-SECURITY/empire-module-bundle-sponsors",
+        "release_repo": "BC-SECURITY/empire-module-bundle",
         "sha256": sha256,
     }
     assert yaml.safe_load((out / "handoff.yaml").read_text()) == expected
@@ -348,7 +348,7 @@ def test_bundle_layout_and_pin(tmp_path):
 
 @pytest.fixture
 def pack_repo(tmp_path):
-    repo = tmp_path / "repos/empire-pack-ci-fixture-sponsors"
+    repo = tmp_path / "repos/empire-pack-ci-fixture"
     shutil.copytree(FIXTURE, repo)
     git(repo, "init", "-q")
     git(repo, "add", "-A")
@@ -422,7 +422,7 @@ def test_end_to_end_local_rehearsal(tmp_path, pack_repo):
     bundle from the mock HTTPS API, a relocated directory and a mirror, and
     refuses a tampered registry.yaml."""
     repos = pack_repo.parent
-    default = repos / "empire-default-sponsors"
+    default = repos / "empire-default"
     (default / "pack").mkdir(parents=True)
     (default / "pack/plugin.yaml").write_text(
         yaml.safe_dump(

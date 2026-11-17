@@ -44,8 +44,8 @@ jobs:
           PY
           while read -r pack; do
             git -c http.extraheader="$hdr" clone -q \
-              "https://github.com/BC-SECURITY/empire-pack-${pack}-sponsors.git" \
-              "packs/empire-pack-${pack}-sponsors"
+              "https://github.com/BC-SECURITY/empire-pack-${pack}.git" \
+              "packs/empire-pack-${pack}"
           done < packs.txt
       - name: Lag report
         run: python3 ci/tools/lag_report.py --packs-dir packs --ci-repo ci | tee

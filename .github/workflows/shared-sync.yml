@@ -51,17 +51,17 @@ jobs:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
           owner: BC-SECURITY
-          repositories: empire-pack-${{ matrix.pack }}-sponsors
+          repositories: empire-pack-${{ matrix.pack }}
           permission-contents: write
           permission-pull-requests: write
       - name: Check out the pack
         uses: actions/checkout@v7
         with:
-          repository: BC-SECURITY/empire-pack-${{ matrix.pack }}-sponsors
+          repository: BC-SECURITY/empire-pack-${{ matrix.pack }}
           token: ${{ steps.app-token.outputs.token }}
           fetch-depth: 0
           persist-credentials: false
-          path: packs/empire-pack-${{ matrix.pack }}-sponsors
+          path: packs/empire-pack-${{ matrix.pack }}
       - name: Install PyYAML
         run: python3 -m pip install pyyaml
       - name: Make the sync branch
@@ -72,7 +72,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TOKEN: ${{ steps.app-token.outputs.token }}
-        working-directory: packs/empire-pack-${{ matrix.pack }}-sponsors
+        working-directory: packs/empire-pack-${{ matrix.pack }}
         run: |
           if git rev-parse --verify -q "sync/$GITHUB_SHA" >/dev/null; then
             b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)

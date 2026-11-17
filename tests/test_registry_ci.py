@@ -1,5 +1,5 @@
 """Self-test of the registry CI (``registry-ci/check.py``) and of
-``empire-default-sponsors/ci/pins.py``. Every deliberately bad registry or pack
+``empire-default/ci/pins.py``. Every deliberately bad registry or pack
 is rejected by the check that owns the rule.
 
     EMPIRE_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_registry_ci.py -v
@@ -7,7 +7,7 @@ is rejected by the check that owns the rule.
 The registries are built on tmp: pack tarballs are local ``file://`` copies, so
 check.py runs with ``--local-rehearsal`` (the only place ``file://`` is
 accepted) and the export dry run needs no network. ``EMPIRE_DEFAULT_REPO``
-points at ``empire-default-sponsors`` (default: the sibling directory).
+points at ``empire-default`` (default: the sibling directory).
 """
 
 import copy
@@ -27,7 +27,7 @@ EMPIRE = Path(
     os.environ.get("EMPIRE_CHECKOUT", ROOT.parent.parent / "Empire-Sponsors/blenny")
 ).resolve()
 DEFAULT_REPO = Path(
-    os.environ.get("EMPIRE_DEFAULT_REPO", ROOT.parent / "empire-default-sponsors")
+    os.environ.get("EMPIRE_DEFAULT_REPO", ROOT.parent / "empire-default")
 ).resolve()
 
 
@@ -42,7 +42,7 @@ check = _load("registry_check", ROOT / "registry-ci/check.py")
 pins = _load("empire_default_pins", DEFAULT_REPO / "ci/pins.py")
 
 ASSET = (
-    "https://api.github.com/repos/BC-SECURITY/empire-pack-x-sponsors/releases/assets/7"
+    "https://api.github.com/repos/BC-SECURITY/empire-pack-x/releases/assets/7"
 )
 
 
