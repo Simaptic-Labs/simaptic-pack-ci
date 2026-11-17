@@ -61,7 +61,7 @@ from ci_common import SHA256, VERSION, CIError, plugin_id, version_key  # noqa: 
 
 REGISTRY_NAME = "BC-SECURITY-8"
 DEFAULT_PACK = "empire-default"
-RELEASE_REPO = "BC-SECURITY/empire-module-bundle-sponsors"
+RELEASE_REPO = "BC-SECURITY/empire-module-bundle"
 ASSET = "empire-module-bundle-{ref}.tar.gz"
 EXACT_PIN = re.compile(r"==(\d+\.\d+\.\d+)")
 BC_ASSET = re.compile(
@@ -405,7 +405,7 @@ def verify_trees(
     problems = []
     tarballs = pack_tarballs(bundle_tree)
     for name, version in selection.items():
-        repo = packs_dir / f"empire-pack-{name}-sponsors"
+        repo = packs_dir / f"empire-pack-{name}"
         if name not in tarballs or tarballs[name][0] != version:
             problems.append(f"{name} {version} is not in the bundle")
             continue
@@ -551,7 +551,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--packs-dir", type=Path, default=HERE.parent.parent / "packs",
-        help="holds empire-pack-<name>-sponsors repositories with v<version> tags",
+        help="holds empire-pack-<name> repositories with v<version> tags",
     )  # fmt: skip
     parser.add_argument("--work", type=Path, help="keep the scratch tree here")
     parser.add_argument("--skip-gate", action="store_true", help="tests only")

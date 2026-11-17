@@ -1,7 +1,7 @@
 name: Bundle cut
 # Run by hand (spec R6). Cuts the module bundle for an Empire release candidate and
 # verifies it; it never publishes. The release `bundle-<ref>` on
-# BC-SECURITY/empire-module-bundle-sponsors is created by the owner (S3) from the
+# BC-SECURITY/empire-module-bundle is created by the owner (S3) from the
 # uploaded workflow artifact, and a published ref is never rebuilt.
 # Credentials (R3): a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner BC-SECURITY).
 # One minted, read-only installation token clones Empire, the registry, the default
@@ -64,7 +64,7 @@ jobs:
           hdr="AUTHORIZATION: basic $b64"
           git -c http.extraheader="$hdr" clone https://github.com/BC-SECURITY/Empire-Plugin-Registry-Sponsors.git registry
           git -C registry checkout --detach "$REGISTRY_REF"
-          git -c http.extraheader="$hdr" clone --depth 1 https://github.com/BC-SECURITY/empire-default-sponsors.git default
+          git -c http.extraheader="$hdr" clone --depth 1 https://github.com/BC-SECURITY/empire-default.git default
       - name: Clone each selected pack at its tag
         env:
           TOKEN: ${{ steps.app-token.outputs.token }}
@@ -86,8 +86,8 @@ jobs:
           PY
           while read -r name version; do
             git -c http.extraheader="$hdr" clone -q --branch "v${version}" \
-              "https://github.com/BC-SECURITY/empire-pack-${name}-sponsors.git" \
-              "packs/empire-pack-${name}-sponsors"
+              "https://github.com/BC-SECURITY/empire-pack-${name}.git" \
+              "packs/empire-pack-${name}"
           done < selection.txt
       - name: Scrub the clone credentials
         uses: ./ci/.github/actions/scrub-credentials

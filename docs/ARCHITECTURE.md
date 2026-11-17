@@ -17,7 +17,7 @@
 5. **Registry.** `BC-SECURITY/Empire-Plugin-Registry-Sponsors` (branch `8.x`) lists
    every released pack version with its asset URL and sha256.
 6. **Bundle.** `bundle/cut.py` snapshots the default packs and a trimmed registry
-   into an offline bundle, published to `empire-module-bundle-sponsors`.
+   into an offline bundle, published to `empire-module-bundle`.
 7. **Install.** Empire installs packs through its module marketplace from the
    registry, and the `empire-default` metapackage (from the bundle, at setup or
    first boot) installs the default set offline.

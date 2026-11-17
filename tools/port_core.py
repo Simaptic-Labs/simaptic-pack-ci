@@ -54,7 +54,7 @@ MANIFEST = "shared-sources.yaml"
 
 
 def repo_name(pack: str) -> str:
-    return f"empire-pack-{pack}-sponsors"
+    return f"empire-pack-{pack}"
 
 
 def load_packs(path: Path) -> dict[str, list[str]]:

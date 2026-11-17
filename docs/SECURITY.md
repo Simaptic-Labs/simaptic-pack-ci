@@ -18,7 +18,7 @@ CI authenticates as a GitHub App, `empire-pack-ci`, owned by `BC-SECURITY`.
 - `GITHUB_TOKEN` is not used across repositories.
 - The App is installed on every repository CI touches — Empire core
   (`Empire-Sponsors`), `empire-pack-ci`, the pack repositories,
-  `empire-default-sponsors`, `empire-module-bundle-sponsors` and the registry —
+  `empire-default`, `empire-module-bundle` and the registry —
   and each job mints a token scoped to only the repositories and permissions it
   needs.
 

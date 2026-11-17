@@ -36,7 +36,7 @@ EMPIRE = Path(
 CORE_SOURCE = "empire/server/data/module_source/situational_awareness/network/powerview.ps1"
 MODULES = "pack/modules/powershell/cifix"
 SHA = "a" * 64
-ASSET = "https://api.github.com/repos/BC-SECURITY/empire-pack-ci-fixture-sponsors/releases/assets/1"
+ASSET = "https://api.github.com/repos/BC-SECURITY/empire-pack-ci-fixture/releases/assets/1"
 
 needs_empire = pytest.mark.skipif(
     not (EMPIRE / "ps-empire").is_file(), reason="set EMPIRE_CHECKOUT to a v8 checkout"

@@ -30,7 +30,7 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 MOCK_HOST = "mock.empire.test"
-RELEASE_REPO = "BC-SECURITY/empire-module-bundle-sponsors"
+RELEASE_REPO = "BC-SECURITY/empire-module-bundle"
 TOKEN = "test-token-not-a-secret"  # noqa: S105 - the mock's own token
 
 

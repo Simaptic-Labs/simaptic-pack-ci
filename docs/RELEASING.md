@@ -19,7 +19,7 @@
 ## empire-default
 
 `empire-default` pins exact pack versions. After pack releases land in the
-registry, release `empire-default-sponsors` with the new pins (see its
+registry, release `empire-default` with the new pins (see its
 CONTRIBUTING.md and docs/BUNDLING.md).
 
 ## Re-cutting the bundle
@@ -40,5 +40,5 @@ registry commit, and optionally the `empire-default` version core pins now.
    `SHA256SUMS` and `handoff.yaml`, and prints `ref`, `sha256` and `release_repo`.
 
 The workflow never publishes. The owner creates release `bundle-<ref>` on
-`BC-SECURITY/empire-module-bundle-sponsors` from the uploaded workflow artifact.
+`BC-SECURITY/empire-module-bundle` from the uploaded workflow artifact.
 A published ref is never rebuilt (exit 3 if the output directory already has one).
