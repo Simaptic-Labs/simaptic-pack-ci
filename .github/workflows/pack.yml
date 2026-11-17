@@ -284,9 +284,14 @@ jobs:
           [ -z "$TAG" ] || args+=(--tag "$TAG")
           python ci/ci/metadata.py pack-repo --registry registry/registry.yaml "${args[@]}"
   package:
-    # bof-build may be skipped (PS/Python packs) or must have succeeded.
-    if: ${{ inputs.release && (needs.bof-build.result == 'success' || needs.bof-build.result
-      == 'skipped') }}
+    # bof-build may be skipped (PS/Python packs) or must have succeeded. The
+    # !cancelled() guard is required: without a status function, a skipped
+    # bof-build would propagate the skip to this job despite the explicit checks.
+    if: >-
+      ${{ !cancelled() && inputs.release
+      && needs.validate.result == 'success' && needs.drift.result == 'success'
+      && needs.generate.result == 'success' && needs.metadata.result == 'success'
+      && (needs.bof-build.result == 'success' || needs.bof-build.result == 'skipped') }}
     runs-on: ubuntu-latest
     needs: [pin, validate, drift, generate, metadata, bof-build]
     outputs:
