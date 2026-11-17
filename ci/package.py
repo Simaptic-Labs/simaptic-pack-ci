@@ -1,11 +1,30 @@
-"""package job: ``package.py <pack dir> --tag vX.Y.Z --out <dir>`` (spec R3).
+"""package job: ``package.py <pack dir> --tag vX.Y.Z --out <dir>
+[--built-manifest <file>]`` (spec R3).
 
-Writes ``<id>-<version>.tar.gz`` and ``<id>-<version>.tar.gz.sha256`` into
-``--out``. The archive root is the plugin root (the contents of ``pack/``, so
-the registry entry needs no ``subdirectory``): sorted regular-file members, no
-``.git``, fixed owner and mtime, so the same tree gives the same bytes. The
-members and their contents and modes are then checked against
-``git archive <tag> pack/``.
+Writes ``<id>-<version>.tar.gz`` and its ``.sha256`` sidecar into ``--out``.
+The archive root is the plugin root (contents of ``pack/``, so the registry
+entry needs no ``subdirectory``): sorted regular-file members, no ``.git``,
+fixed owner (uid/gid=0) and mtime (0), so the same tree produces the same
+bytes.
+
+For a BOF pack, the ``bof-build`` CI job uploads a ``bofs.manifest`` naming
+the ``.o`` files it built under ``pack/module_source/bof/``. Passing that
+file via ``--built-manifest`` adds those built files to the same tarball,
+so the one archive carries the git source AND the CI-built objects. The
+checks:
+
+- Every tracked file under ``pack/`` appears in the archive with the same
+  content and mode.
+- Every ``--built-manifest`` entry is a ``.o`` under ``pack/module_source/bof/``,
+  is not tracked in git, and resolves to a real file on disk.
+- No ``.o`` is tracked anywhere under ``pack/`` (committing a ``.o`` would
+  bypass the "built from source in CI" guarantee).
+- Every module YAML's non-empty ``bof.x86`` / ``bof.x64`` path resolves to a
+  tarball member under ``module_source/<path>``.
+
+Without ``--built-manifest`` the behaviour matches the pre-BOF-packs script:
+the tarball holds only the git-tracked pack files and the no-``.o``-tracked
+rule still applies (empty manifest = no built files allowed).
 """
 
 import argparse
@@ -17,11 +36,14 @@ import sys
 import tarfile
 from pathlib import Path
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ci_common import TAG, CIError, plugin_config, plugin_id, report  # noqa: E402
 
 PREFIX = "pack/"
+BOF_PREFIX = "pack/module_source/bof/"
 
 
 def _git(repo: Path, *args: str, text: bool = True) -> subprocess.CompletedProcess:
@@ -34,21 +56,66 @@ def _git(repo: Path, *args: str, text: bool = True) -> subprocess.CompletedProce
 
 
 def tracked_files(repo: Path) -> list[str]:
+    """Every ``pack/``-prefixed path git has at HEAD, sorted."""
     listing = _git(repo, "ls-files", "-z", "--", "pack").stdout
     return sorted(p for p in listing.split("\0") if p)
 
 
-def build(repo: Path, out: Path) -> bytes:
+def read_manifest(manifest: Path) -> list[Path]:
+    """Parse the ``bof-build`` manifest into pack-relative Path objects.
+
+    One ``pack/``-prefixed path per line; blank lines and ``#`` comments ignored.
+    """
+    paths: list[Path] = []
+    for line in manifest.read_text().splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        paths.append(Path(s))
+    return paths
+
+
+def build(repo: Path, out: Path, built: list[Path] | tuple[Path, ...] = ()) -> bytes:
+    """Write the deterministic tarball to ``out`` and return its bytes.
+
+    The archive root is ``pack/``; every git-tracked file under ``pack/`` is
+    added with its own mode, then every ``built`` path (pack-relative on
+    disk) is added with mode 0o644. The archive is sorted on the served
+    path (git files first through ``tracked_files`` order, then ``built``
+    sorted by served path), de-duplicated against the git set.
+    """
     raw = io.BytesIO()
+    served_from_tracked: set[str] = set()
     with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
         for rel in tracked_files(repo):
             path = repo / rel
             if path.is_symlink() or not path.is_file():
                 raise CIError(f"{rel} is not a regular file")
-            info = tarfile.TarInfo(rel[len(PREFIX) :])
+            served = rel[len(PREFIX):]
+            served_from_tracked.add(served)
+            info = tarfile.TarInfo(served)
             data = path.read_bytes()
             info.size = len(data)
             info.mode = 0o755 if path.stat().st_mode & 0o111 else 0o644
+            info.mtime = 0
+            info.uid = info.gid = 0
+            info.uname = info.gname = ""
+            tar.addfile(info, io.BytesIO(data))
+        # Sort by served path so determinism does not depend on manifest ordering.
+        for path in sorted(set(built), key=lambda p: p.as_posix()):
+            served = path.as_posix()[len(PREFIX):] if path.as_posix().startswith(PREFIX) else path.as_posix()
+            if served in served_from_tracked:
+                # A built file and a tracked file at the same path: the tracked
+                # one wins (check_built already flags this as an error, but
+                # avoid writing two members with the same name).
+                continue
+            abs_path = repo / path
+            if abs_path.is_symlink() or not abs_path.is_file():
+                raise CIError(f"{path.as_posix()} named by manifest is not a regular file")
+            info = tarfile.TarInfo(served)
+            data = abs_path.read_bytes()
+            info.size = len(data)
+            info.mode = 0o644
             info.mtime = 0
             info.uid = info.gid = 0
             info.uname = info.gname = ""
@@ -65,7 +132,10 @@ def _members(tar: tarfile.TarFile, strip: str) -> dict[str, tuple[str, int]]:
     for member in tar.getmembers():
         if not member.isfile():
             continue
-        data = tar.extractfile(member).read()
+        extracted = tar.extractfile(member)
+        if extracted is None:
+            continue
+        data = extracted.read()
         found[member.name.removeprefix(strip)] = (
             hashlib.sha256(data).hexdigest(),
             member.mode & 0o111,
@@ -73,22 +143,123 @@ def _members(tar: tarfile.TarFile, strip: str) -> dict[str, tuple[str, int]]:
     return found
 
 
-def check_against_git(repo: Path, tag: str, archive: bytes) -> list[str]:
+def check_against_git(
+    repo: Path,
+    tag: str,
+    archive: bytes,
+    built_names: set[str] = frozenset(),
+) -> list[str]:
+    """Verify every git-archive member is in the tarball, byte-for-byte.
+
+    Extras are allowed only when their served path is in ``built_names``
+    (the ``--built-manifest`` paths with ``pack/`` stripped).
+    """
     exported = _git(repo, "archive", "--format=tar", tag, "pack/", text=False)
     if exported.returncode:
-        return [f"git archive {tag} pack/ failed: {exported.stderr.decode().strip()}"]
+        err = exported.stderr
+        if isinstance(err, bytes):
+            err = err.decode().strip()
+        return [f"git archive {tag} pack/ failed: {err}"]
     with tarfile.open(fileobj=io.BytesIO(exported.stdout)) as tar:
         expected = _members(tar, PREFIX)
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
         actual = _members(tar, "")
-    problems = [f"{n}: in git archive {tag}, not in the tarball" for n in expected.keys() - actual.keys()]
-    problems += [f"{n}: in the tarball, not in git archive {tag}" for n in actual.keys() - expected.keys()]
+    problems = [
+        f"{n}: in git archive {tag}, not in the tarball"
+        for n in sorted(expected.keys() - actual.keys())
+    ]
+    problems += [
+        f"{n}: in the tarball, not in git archive {tag} and not in the built manifest"
+        for n in sorted(actual.keys() - expected.keys() - built_names)
+    ]
     problems += [
         f"{n}: differs from git archive {tag}"
         for n in sorted(expected.keys() & actual.keys())
         if expected[n] != actual[n]
     ]
-    return sorted(problems)
+    return problems
+
+
+def check_built(repo: Path, built: list[Path]) -> list[str]:
+    """Every ``built`` path is an untracked ``.o`` under ``pack/module_source/bof/``.
+
+    Also: no ``.o`` anywhere under ``pack/`` is tracked (closing the
+    committed-``.o`` hole the pre-BOF-pack ``package.py`` could not catch
+    because ``git archive`` compared members by name only).
+    """
+    problems: list[str] = []
+    tracked_pack = set(tracked_files(repo))
+    tracked_o = sorted(p for p in tracked_pack if p.endswith(".o"))
+    for p in tracked_o:
+        problems.append(
+            f"{p}: committed .o under pack/ (every .o must be built in CI, "
+            "not tracked in git)"
+        )
+    for path in built:
+        posix = path.as_posix()
+        if not posix.startswith(BOF_PREFIX):
+            problems.append(
+                f"{posix}: built-manifest path must be under {BOF_PREFIX!r}"
+            )
+            continue
+        if not posix.endswith(".o"):
+            problems.append(
+                f"{posix}: built-manifest path must be a .o file"
+            )
+            continue
+        if posix in tracked_pack:
+            problems.append(
+                f"{posix}: built-manifest names a git-tracked file; .o must be built, not committed"
+            )
+            continue
+        if not (repo / path).is_file():
+            problems.append(f"{posix}: built-manifest names a path that does not exist")
+    return problems
+
+
+def check_bof_objects(archive: bytes) -> list[str]:
+    """Every module YAML's non-empty ``bof.x86`` / ``bof.x64`` resolves inside
+    the archive to ``<module_source_dir>/<path>``.
+    """
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+        members = {m.name for m in tar.getmembers() if m.isfile()}
+        plugin_cfg = {}
+        for m in tar.getmembers():
+            if m.name == "plugin.yaml":
+                extracted = tar.extractfile(m)
+                if extracted is not None:
+                    plugin_cfg = yaml.safe_load(extracted.read()) or {}
+                break
+        modules_dir = plugin_cfg.get("modules_dir") or "modules"
+        source_dir = plugin_cfg.get("module_source_dir") or "module_source"
+        yaml_members = [
+            m for m in tar.getmembers()
+            if m.isfile() and m.name.startswith(modules_dir + "/")
+            and m.name.endswith((".yaml", ".yml"))
+        ]
+        problems: list[str] = []
+        for m in yaml_members:
+            extracted = tar.extractfile(m)
+            if extracted is None:
+                continue
+            try:
+                doc = yaml.safe_load(extracted.read()) or {}
+            except yaml.YAMLError as exc:
+                problems.append(f"{m.name}: YAML error: {exc}")
+                continue
+            bof = doc.get("bof") or {}
+            if not isinstance(bof, dict):
+                continue
+            for arch in ("x86", "x64"):
+                rel = bof.get(arch)
+                if not rel:
+                    continue
+                served = f"{source_dir}/{rel}"
+                if served not in members:
+                    problems.append(
+                        f"{m.name}: bof.{arch} {rel!r} has no file at {served} in the tarball"
+                    )
+    return sorted(set(problems))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -96,6 +267,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("pack_dir", type=Path)
     parser.add_argument("--tag", required=True)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument(
+        "--built-manifest",
+        type=Path,
+        default=None,
+        help="path to the bof-build manifest (one pack/-prefixed .o path per line)",
+    )
     args = parser.parse_args(argv)
     repo = args.pack_dir.resolve()
     try:
@@ -106,12 +283,42 @@ def main(argv: list[str] | None = None) -> int:
             return report([f"tag {args.tag!r} does not equal v{version}"])
         if _git(repo, "rev-parse", "--verify", "-q", f"refs/tags/{args.tag}").returncode:
             return report([f"tag {args.tag} does not exist in {repo}"])
-        if _git(repo, "status", "--porcelain", "--", "pack").stdout.strip():
-            return report(["pack/ has uncommitted changes; package a clean tag"])
+        built: list[Path] = []
+        if args.built_manifest is not None:
+            if not args.built_manifest.is_file():
+                return report([f"--built-manifest {args.built_manifest} does not exist"])
+            built = read_manifest(args.built_manifest)
+        # pack/ must be clean except for files named by the built manifest
+        # (which are by design untracked: CI just dropped them there). Use
+        # -uall so every untracked file is listed individually; default
+        # mode collapses untracked directories to one "?? pack/<dir>/" row.
+        status = _git(
+            repo, "status", "--porcelain", "-uall", "--", "pack"
+        ).stdout.strip()
+        allowed_untracked = {str(p) for p in built}
+        dirty = []
+        for line in status.splitlines():
+            # status --porcelain: "XY path" where XY is the status code; untracked = "?? path"
+            if len(line) < 4:
+                continue
+            code, path = line[:2], line[3:]
+            if code == "??" and path in allowed_untracked:
+                continue
+            dirty.append(f"{code} {path}")
+        if dirty:
+            return report(["pack/ has uncommitted changes; package a clean tag:"] + dirty)
+        problems = check_built(repo, built)
+        if problems:
+            return report(problems)
         args.out.mkdir(parents=True, exist_ok=True)
         name = f"{plugin_id(config['name'])}-{version}.tar.gz"
-        archive = build(repo, args.out / name)
-        problems = check_against_git(repo, args.tag, archive)
+        archive = build(repo, args.out / name, built)
+        built_names = {
+            p.as_posix()[len(PREFIX):] if p.as_posix().startswith(PREFIX) else p.as_posix()
+            for p in built
+        }
+        problems = check_against_git(repo, args.tag, archive, built_names)
+        problems += check_bof_objects(archive)
     except CIError as e:
         return report([str(e)])
     if problems:
