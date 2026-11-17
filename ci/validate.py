@@ -22,6 +22,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import provenance  # noqa: E402
+
 from ci_common import CIError, load_yaml, pack_root, read_lock, report  # noqa: E402
 
 SKIPPED = "an install skips this module"
@@ -217,6 +219,9 @@ def main(argv: list[str] | None = None) -> int:
         problems += check_python(repo, root, modules, source_dir)
     else:
         problems.append("pack/modules is not a directory")
+    # BOF packs vendor upstream C under src/; verify provenance + licenses.
+    if (repo / "src").is_dir():
+        problems += provenance.check(repo)
     return report(problems)
 
 
