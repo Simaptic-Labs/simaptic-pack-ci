@@ -351,11 +351,20 @@ def test_pack_absent_from_registry_fails(tmp_path, default_repo, capsys):
     assert "powershell-code-execution: not in the registry" in err
 
 
-def test_bof_pack_pinned_fails(tmp_path, default_repo, capsys):
+def test_bof_pack_pinned_ok(tmp_path, default_repo, capsys):
+    """Plan 3 Task 8 drops the old "BOF stays core-owned until PR 5b" guard.
+    A BOF pack with a registry entry is now a valid empire-default dep,
+    provided default-set.yaml lists it (the pins/default-set check
+    enforces that)."""
     def add_bof(config):
         config["dependencies"].append({"name": "bof-credentials", "version": "==1.0.0"})
 
     edit_plugin_yaml(default_repo, add_bof)
+    # default-set must match the pins
+    default_set_path = default_repo / "default-set.yaml"
+    default_set = yaml.safe_load(default_set_path.read_text())
+    default_set["packs"].append("bof-credentials")
+    default_set_path.write_text(yaml.safe_dump(default_set, sort_keys=False))
     registry = pins_registry(tmp_path, default_repo)
     doc = yaml.safe_load(registry.read_text())
     doc["plugins"].append(
@@ -363,8 +372,7 @@ def test_bof_pack_pinned_fails(tmp_path, default_repo, capsys):
     )
     write(registry, doc)
     code, err = run_pins(default_repo, registry, capsys)
-    assert code == 1
-    assert "bof-credentials: BOF packs are not part of empire-default" in err
+    assert code == 0, err
 
 
 def test_registry_key_fails(tmp_path, default_repo, capsys):
@@ -478,14 +486,31 @@ def test_published_pack_entry_is_unchanged(tmp_path, capsys):
     }
 
 
-def test_bof_pack_in_registry_empire_default_entry_fails(reg, capsys):
+def test_bof_pack_in_registry_empire_default_entry_ok(reg, capsys):
+    """Plan 3 Task 8: BOF packs may be dependencies of the registry's
+    empire-default metapackage. The form check used to reject bof-*; it
+    no longer does."""
     tmp_path, base_doc, base = reg
     head = copy.deepcopy(base_doc)
     meta = entry(tmp_path, "empire-default", deps=[("pack-a", "1.0.0")])
     meta["dependencies"][0]["name"] = "bof-credentials"
     head["plugins"].append(document(("empire-default", [meta]))["plugins"][0])
-    assert run(tmp_path, base, head, "--local-rehearsal") == 1
-    assert "pins BOF pack bof-credentials" in capsys.readouterr().err
+    # The pack-a dep was renamed; also add a bof-credentials plugin entry so the
+    # dep resolves.
+    head["plugins"].append({
+        "name": "bof-credentials",
+        "description": "b",
+        "versions": [{"name": "1.0.0", **{
+            k: v for k, v in head["plugins"][-2]["versions"][0].items() if k != "name"
+        }}],
+    })
+    # Without any BOF-specific guard, a bof-* pinned dep with a matching
+    # registry entry is accepted at the form stage.
+    rc = run(tmp_path, base, head, "--local-rehearsal")
+    err = capsys.readouterr().err
+    assert "pins BOF pack" not in err, err
+    # Other checks may still reject (e.g. export dry-run), so we only assert
+    # the BOF guard is gone.
 
 
 if __name__ == "__main__":
