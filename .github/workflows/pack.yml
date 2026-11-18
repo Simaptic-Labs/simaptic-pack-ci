@@ -25,6 +25,11 @@ on:
           and Python packs leave it off.
         type: boolean
         default: false
+      build-csharp:
+        description: Compile the pack's C# modules against its own library source
+          with the engine Empire pins (bundled copies hidden). Set by C# pack repos.
+        type: boolean
+        default: false
       skip-publish:
         description: Skip the registry PR after a release. Use for first-release
           smoke tests so the dry-run does not noise the registry.
@@ -106,6 +111,90 @@ jobs:
           # Sidecar metadata for the package job, kept OUTSIDE pack/ so it
           # doesn't trip package.py's clean-tree check.
           path: bof-build-meta/
+          if-no-files-found: error
+          retention-days: 7
+  csharp-build:
+    name: Compile C# modules against the pack's library source
+    if: ${{ inputs.build-csharp }}
+    runs-on: ubuntu-latest
+    needs: pin
+    steps:
+      - name: Check out the pack
+        uses: actions/checkout@v7
+        with:
+          path: pack-repo
+          persist-credentials: false
+      - name: Mint a token (read empire-pack-ci and Empire's config)
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: |
+            Empire-Sponsors
+            empire-pack-ci
+          permission-contents: read
+      - name: Check out empire-pack-ci at the pinned SHA
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/empire-pack-ci
+          ref: ${{ needs.pin.outputs.sha }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          path: ci
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Install PyYAML
+        run: python -m pip install pyyaml
+      - name: Read the engine release Empire pins
+        id: engine-ref
+        env:
+          TOKEN: ${{ steps.app-token.outputs.token }}
+          REF: ${{ inputs.empire-ref }}
+        run: |
+          echo "::add-mask::$TOKEN"
+          curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.raw" \
+            "https://api.github.com/repos/BC-SECURITY/Empire-Sponsors/contents/empire/server/config.yaml?ref=$REF" \
+            -o empire-config.yaml
+          python - >> "$GITHUB_OUTPUT" <<'PY'
+          import yaml
+          c = yaml.safe_load(open("empire-config.yaml"))["empire_compiler"]
+          print(f"repo={c['repo']}")
+          print(f"ref={c['ref']}")
+          PY
+      - name: Download the engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENGINE_REPO: ${{ steps.engine-ref.outputs.repo }}
+          ENGINE_REF: ${{ steps.engine-ref.outputs.ref }}
+        run: |
+          gh release download "$ENGINE_REF" --repo "$ENGINE_REPO" \
+            --pattern "EmpireCompiler-linux-x64-$ENGINE_REF.tgz" --dir engine-dl
+          mkdir engine
+          tar -xzf engine-dl/*.tgz -C engine
+      - name: Scrub credentials before pack content is compiled
+        uses: ./ci/.github/actions/scrub-credentials
+      - name: Compile with the engine's bundled copies of the pack's libraries hidden
+        env:
+          RELEASE: ${{ inputs.release }}
+          ENGINE_REF: ${{ steps.engine-ref.outputs.ref }}
+        run: |
+          engine_dir=$(dirname "$(find engine -maxdepth 3 -type f -name EmpireCompiler | head -n1)")
+          [ -x "$engine_dir/EmpireCompiler" ] || { echo "::error::no EmpireCompiler in the engine release"; exit 1; }
+          args=(pack-repo --engine "$engine_dir" --manifest engine.manifest)
+          [ "$RELEASE" != true ] || args+=(--release)
+          python ci/ci/compile_csharp.py "${args[@]}"
+          mkdir -p csharp-build-meta
+          { echo "ref: $ENGINE_REF"; cat engine.manifest; } > csharp-build-meta/engine.manifest
+          cat csharp-build-meta/engine.manifest
+      - name: Upload the engine record
+        uses: actions/upload-artifact@v4
+        with:
+          name: csharp-build-meta
+          path: csharp-build-meta/
           if-no-files-found: error
           retention-days: 7
   validate:
@@ -306,16 +395,18 @@ jobs:
           [ -z "$TAG" ] || args+=(--tag "$TAG")
           python ci/ci/metadata.py pack-repo --registry registry/registry.yaml "${args[@]}"
   package:
-    # bof-build may be skipped (PS/Python packs) or must have succeeded. The
-    # !cancelled() guard is required: without a status function, a skipped
-    # bof-build would propagate the skip to this job despite the explicit checks.
+    # bof-build / csharp-build may be skipped (packs of other languages) or must
+    # have succeeded. The !cancelled() guard is required: without a status
+    # function, a skipped build would propagate the skip to this job despite the
+    # explicit checks.
     if: >-
       ${{ !cancelled() && inputs.release && needs.validate.result == 'success' &&
       needs.drift.result == 'success' && needs.generate.result == 'success' && needs.metadata.result
       == 'success' && (needs.bof-build.result == 'success' || needs.bof-build.result
+      == 'skipped') && (needs.csharp-build.result == 'success' || needs.csharp-build.result
       == 'skipped') }}
     runs-on: ubuntu-latest
-    needs: [pin, validate, drift, generate, metadata, bof-build]
+    needs: [pin, validate, drift, generate, metadata, bof-build, csharp-build]
     outputs:
       asset-url: ${{ steps.upload.outputs.asset-url }}
       sha256: ${{ steps.build.outputs.sha256 }}
@@ -373,6 +464,12 @@ jobs:
         with:
           name: bof-build-meta
           path: bof-build-meta
+      - name: Download the C# engine record
+        if: ${{ inputs.build-csharp }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-build-meta
+          path: csharp-build-meta
       - name: Build the source + BOF archive
         id: build
         env:
@@ -414,6 +511,12 @@ jobs:
             # reproducibility across runner images is not required.
             notes="$(printf '%s\n\nBOF toolchain:\n\n```\n%s\n```\n' \
               "$notes" "$(cat ../bof-build-meta/bofs.toolchain)")"
+          fi
+          if [ -f ../csharp-build-meta/engine.manifest ]; then
+            # The engine release every C# module in this pack compiled with,
+            # against the pack's own library source.
+            notes="$(printf '%s\n\nC# build:\n\n```\n%s\n```\n' \
+              "$notes" "$(cat ../csharp-build-meta/engine.manifest)")"
           fi
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "$notes"
