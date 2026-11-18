@@ -29,6 +29,371 @@ credentials/Invoke-Mimikatz.ps1:
   - powershell-mimikatz
   - powershell-persistence
   sha256: cd29dfe9a817784276b109609de24f5d4c4c7cea201a1193518b12d3eef7cc91
+csharp/SharpSploit/.gitattributes:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 45a7cbb7d9942ba7ffce0b20bc8dbe2d1196533bc6e4bd245871d77fb1eedfdc
+csharp/SharpSploit/.gitignore:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 43534508005d7424f3d647b3b748b63c588185e8398d9db6ebcacdd518dea22d
+csharp/SharpSploit/CHANGELOG.md:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 104de90c8826d72e375d3297fb1c4d0e6927527a961353b59df45e6f6046308b
+csharp/SharpSploit/LICENSE:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 4811ef07c1f1e8465d52fc82bd19aedf77fff7a0d98d6b7f444d8358c92d74eb
+csharp/SharpSploit/README.md:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: cb400178dba193a25524a91bf4f1847eb61e1c6fe47e506f806c7444ab6f59e6
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests.sln:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: c98a849771f41a6dad4c165b8e3183b2f945b1ebc0f536204b4cc9a419494d88
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/Credentials/TokensTests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 25b33d2ab7a880e628a5867cf214167715fe9f94726490fa69f5c4be18b0c3b9
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/Enumeration/DomainTests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 652e31ccb200906153306b4b13c1ad0a7c4dbe6e87ebc5c5456ed4c19f5680a3
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/Enumeration/HostTests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: d3edf5574b6a5229a3482ba38cc56c75b35b1000453a9813792023021723379f
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/Enumeration/KeyloggerTests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: b1cebc4c8a725e081097a0eaf0b7fe5b7a8575cc589de524d79d0025f7cfb33f
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/Enumeration/NetworkTests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: e33e0b383f31c412dd7d782ffed92ddad002bac4b6b1c7efed127dd84e7e5a7b
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/Enumeration/RegistryTests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 8bcd9a27e6000f6cfc4536b33c71ad194ca0f29a898547fd59dddfc743bcc2bc
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/Execution/Injection/InjectionTests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: d8c9998717da16cc4bb0865b02f5b777194543958b62f27c386c8f5f9bcbb147
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/Execution/ShellCodeTests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 4947f7b51d1aec9163c69da137b8e313f5d5db08874be5ccdd2c884feb3590d9
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/Execution/ShellTests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: ab2be57a54a547d864cc93be2cf15d94f8882c9e04dbb5ccc235085becd3e2be
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/LateralMovement/DCOMTests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: e5ac347b1270433c68f304527a330505f7ccec08702f3654c1ee94b4be91ca3f
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/LateralMovement/PowerShellRemotingTests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 2e5053a3d4c0a0f7e715935566ec0399e36aafa003a24441e23cb73232f1fd4e
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/LateralMovement/SCMTests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: b80d7f1e806597d9013688669f707d223a64fd794e497dbc4cbd993b4d674628
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/LateralMovement/WMITests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: e5114630d032bd1be2df78655efc11689d0dee45269a80c8974bf659ade45b70
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/Persistence/AutorunTests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 8b460e0908d1577d7f8b49c8ea376341bc0f2b53f2e9ccf9f9555250c5062b48
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/Persistence/StartupTests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: b799fc8cd8f82765c5d4237f75b0a7aa91f671317b51d5e091d000776e6ee2bd
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/Persistence/WMITests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 371828df8d71d92cf3d2e72b8c95502a6300626b36de4b0c01dc4788cc5018c3
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/Pivoting/ReversePortForwardingTests.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 111ae39feb4596d131e9b6b099d643a60bb9ba620a69ed268690863abe97d561
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/Properties/AssemblyInfo.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: efdea7af1782e2dc1d47352a432c1b2619f5dc0f4aa40064c6cbe7cec9887b83
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/SharpSploit.Tests.csproj:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 3bf5fe8675d4511a25beb4dedec1e782992f72db632e15b79e00952490a1abc9
+csharp/SharpSploit/SharpSploit.Tests/SharpSploit.Tests/packages.config:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: c05b6aad8c8b562b1f63c9f39fb4a194bba2bb9705e6e207a0678b3123e00903
+csharp/SharpSploit/SharpSploit.sln:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 9d142f18a7d0ec7cd615adebcd341ad56ab633c3a7304b243652128bef184f97
+csharp/SharpSploit/SharpSploit/Credentials/Mimikatz.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 5ecd7e16b4e721be0d815b0ead966abbd4a63216d60ed3d6c3d357f57a23405d
+csharp/SharpSploit/SharpSploit/Credentials/Tokens.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 53f8879e02918b55498e7937c99818f4daa3167f5c219d8d8c2514a596ab497b
+csharp/SharpSploit/SharpSploit/Enumeration/Domain.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 94f6f98154bab7d7738f3c952644836efa1d9597db8e7a3d39d3ee6f53d052c8
+csharp/SharpSploit/SharpSploit/Enumeration/GPO.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 8a113a2cbed60e074697d3619618b973848e0b951bb831f5801e9e56893e8a4c
+csharp/SharpSploit/SharpSploit/Enumeration/Host.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: dc5318754fb164c98a6a992ea2d41354fcd895d30cceffb82075519b621548e4
+csharp/SharpSploit/SharpSploit/Enumeration/Keylogger.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 8bd0fc8db22ee85622172245be9ded2874e378d3828ba10d15583d11d96c1db1
+csharp/SharpSploit/SharpSploit/Enumeration/Network.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 6737968b52c963e7082e57aaa028813bb591628fbd8edee942082b9ec43e8efd
+csharp/SharpSploit/SharpSploit/Enumeration/Registry.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: fec1b469397c86ab008ed850d5941b3c22d90e5b4bcc1e78d85075426395598d
+csharp/SharpSploit/SharpSploit/Evasion/Amsi.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 586817f95e15f9d36952039093ec215cef3776d18a778dcbd6b5076738c54583
+csharp/SharpSploit/SharpSploit/Execution/Assembly.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: ecdc246684e0c0d1f913bbf0b08ca5f92b512b74eb6e28af9e36eba4389e53b2
+csharp/SharpSploit/SharpSploit/Execution/DynamicInvoke/Generic.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 76c7fd4a7ae69453c69edf6b3a90283d7cba0971d8cd67b14939d09f0e73cc46
+csharp/SharpSploit/SharpSploit/Execution/DynamicInvoke/Native.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 72a423cdd315991495387c7b2667437225d9e7598df1b4dd2f1277d6e49c4cd3
+csharp/SharpSploit/SharpSploit/Execution/DynamicInvoke/Win32.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 1e6a75b1ff8798375fe191cb3431ca837a4a6205301686203302992c8e83a8d6
+csharp/SharpSploit/SharpSploit/Execution/Injection/Allocation.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 03633bda8f058de94bb26f475d1ed0f65ff640883d1e40a64eddd4a0e546debb
+csharp/SharpSploit/SharpSploit/Execution/Injection/Execution.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 5cdeeea1261f2765b6f0c7deacc8ce6a9cfe69e0854ee963342aa599e9a0a9bc
+csharp/SharpSploit/SharpSploit/Execution/Injection/Injector.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 22d5197a1318b52e9b244740fdea23dbef7aebf0e9821a76670c06ef19acf9e1
+csharp/SharpSploit/SharpSploit/Execution/Injection/Payload.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: f63955315be2389122259dfecab730d6204c21ac99ae05699936ae90ad98327a
+csharp/SharpSploit/SharpSploit/Execution/ManualMap/Map.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: e7d4d06a318c242da3d2bdb65dec2e16bbb13c3cf56b7eca1f91554ed7a0e615
+csharp/SharpSploit/SharpSploit/Execution/ManualMap/Overload.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: a31a5af19a697df49835820fbb0dff752bd97d00ae6efc04e7b5f2c54834ef41
+csharp/SharpSploit/SharpSploit/Execution/Native.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 9573eb9b254272e658871e3a5e01542d5af43a44f663414cfac21981158bd80d
+csharp/SharpSploit/SharpSploit/Execution/PE.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 5050b8ed0a0bf722cb135a1e01f58609f15bc4787f6b3344a6003ffd593b60bd
+csharp/SharpSploit/SharpSploit/Execution/PlatformInvoke/Native.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 05a7e1b53d4219f626dbcd9d7e39980d15f09268a78b00b56f6032217df258ff
+csharp/SharpSploit/SharpSploit/Execution/PlatformInvoke/Win32.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 98ace6e9cef23e2423a2d850b33e16dd28e33097adb97908cc65d2cf2699fb04
+csharp/SharpSploit/SharpSploit/Execution/Shell.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: afc71d05097e95fd8c92d14cad92de8de12e3402d0daa8a56cd723425e779975
+csharp/SharpSploit/SharpSploit/Execution/ShellCode.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 4845230134a7688b871638fb8affb836f5e9c6393fc170718cd29b5c74f5e7ca
+csharp/SharpSploit/SharpSploit/Execution/Win32.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 5d7f9ae7f1c372788b253d1dc1a3f17fc283b06b97bc5b9265d3f5c960c39bb0
+csharp/SharpSploit/SharpSploit/Generic/Generic.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: a129fc897fbac45bd0235da25360ad8b7b49d60d237d6f2e8492ebd9e8e2d914
+csharp/SharpSploit/SharpSploit/LateralMovement/DCOM.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 2109f6bf45b463f38fc147106aabc5824213e3c61ffe311679973d44c898611e
+csharp/SharpSploit/SharpSploit/LateralMovement/PowerShellRemoting.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: fa803d00a921e410590d8560394f7012b6d6c7fa7691b10f4a9c7f31e01264fa
+csharp/SharpSploit/SharpSploit/LateralMovement/SCM.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 1dcdfc64494c3c82e3a4e5fee78add034c1e20bc4b70e291bff94467b982819d
+csharp/SharpSploit/SharpSploit/LateralMovement/WMI.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: a6d69d5413880eccbae8458cea10f5eaa9f4386c1f91e95698ddd8bad387c381
+csharp/SharpSploit/SharpSploit/Misc/CountdownEvent.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 8506b3a85f4d3b23e8e5c9d23e772f55b324a59230c249176c152815db4c8213
+csharp/SharpSploit/SharpSploit/Misc/Utilities.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: ba31ee386190c306586b737faf077d85d7ea9d6e5ef21d833dd7aeb321570047
+csharp/SharpSploit/SharpSploit/Persistence/Autorun.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 32301e59042e4e20af831dbab9612796ab2111e97165b6b4a781dd62fadc31c5
+csharp/SharpSploit/SharpSploit/Persistence/COM.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 83cd1aa557312740eebfe8666488048a1506bbbf6ff8cba69147bc709316a638
+csharp/SharpSploit/SharpSploit/Persistence/Startup.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 8a5fff6ea4bb75f78462c6ba8dfe15688a8c0b9ba5702acfd7ec0fb6cfcf9136
+csharp/SharpSploit/SharpSploit/Persistence/WMI.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 395f6ce0be7297e253397cce490292840ec03acb02f1aa14b22cd981214e6401
+csharp/SharpSploit/SharpSploit/Pivoting/ReversePortForwarding.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: c91091abf0d7133ff19b03453e7a8985e47086526e1f28f4488a034d46207904
+csharp/SharpSploit/SharpSploit/PrivilegeEscalation/Exchange.cs:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 42c005c722717656fdf69254eccd360cb52412af261417315635e9913cce4cd2
+csharp/SharpSploit/SharpSploit/Properties/PublishProfiles/FolderProfile.pubxml:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 2e036106d7af6b5b8f8ee646d8cc3312248760ebf68f402b9d0ec886c2f7fde6
+csharp/SharpSploit/SharpSploit/Resources/powerkatz_x64.dll.comp:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 8c0ddeaf5f9d043d1675e7fbf6edc8506e0d171c827914df7ede97b14745821c
+csharp/SharpSploit/SharpSploit/Resources/powerkatz_x86.dll.comp:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 69beae8609b513bd032dfc16cb9f82770d0b6d718c44de7011153f61308f652d
+csharp/SharpSploit/SharpSploit/SharpSploit - Quick Command Reference.md:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: f9385a35ae31c8d374d3bf7e7609e916ed78b634f5f3ea571e3dc3ab3e4e6662
+csharp/SharpSploit/SharpSploit/SharpSploit.csproj:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: aaa1756f041b3ba18a3c181bf223a3e43172e0b9aaea7b43083271f9da7102a3
+csharp/SharpSploit/SharpSploit/SharpSploit.nuspec:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 34304b25548ded51d3b46ac06abd4f681042bf30283f212af977f329e5a72f00
+csharp/SharpSploit/SharpSploit/SharpSploit.xml:
+  packs:
+  - csharp-core
+  - csharp-sharpsploit
+  sha256: 1c9fcd5fdcc3e1b8f9286990476896631899aef0c05be6b98adc27262c357d67
 exploitation/Exploit-Jenkins.ps1:
   packs:
   - powershell-exploitation
