@@ -219,8 +219,9 @@ def main(argv: list[str] | None = None) -> int:
         problems += check_python(repo, root, modules, source_dir)
     else:
         problems.append("pack/modules is not a directory")
-    # BOF packs vendor upstream C under src/; verify provenance + licenses.
-    if (repo / "src").is_dir():
+    # BOF packs vendor upstream C under src/, C# packs library source under
+    # pack/module_source/csharp/; verify provenance + licenses.
+    if provenance.has_sources(repo):
         problems += provenance.check(repo)
     return report(problems)
 

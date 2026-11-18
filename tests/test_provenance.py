@@ -156,3 +156,67 @@ def test_readme_table_out_of_date_fails(tmp_path):
     )
     problems = provenance.check(repo)
     assert any("README" in p and "sources table" in p.lower() for p in problems), problems
+
+
+# --- C# packs: libraries under pack/module_source/csharp/<lib>/ ---------------
+
+
+def _write_csharp_repo(tmp_path, upstream, libs=("Alpha", "Beta")):
+    repo = tmp_path / "cspack"
+    base = repo / "pack/module_source/csharp"
+    for lib in libs:
+        (base / lib).mkdir(parents=True)
+        (base / lib / "Entry.cs").write_text(f"// {lib}\n")
+    (repo / "UPSTREAM.yaml").write_text(yaml.safe_dump(upstream))
+    return repo
+
+
+def _csharp_upstream():
+    up = _upstream_clean()
+    up["sources"] = {"Alpha": up["sources"]["alpha"], "Beta": up["sources"]["beta"]}
+    up["sources"]["Alpha"]["excluded"] = ["Alpha/References/x.dll"]
+    return up
+
+
+def _finish_csharp(repo):
+    base = repo / "pack/module_source/csharp"
+    (base / "Alpha/LICENSE.txt").write_text("alpha license\n")
+    (base / "Beta/NOTICE").write_text("no license upstream\n")
+    (repo / "README.md").write_text(
+        "# pack\n\n" + README_MARKERS.format(body=provenance.sources_table(repo))
+    )
+
+
+def test_csharp_lib_dirs_checked(tmp_path):
+    repo = _write_csharp_repo(tmp_path, _csharp_upstream())
+    _finish_csharp(repo)
+    assert provenance.check(repo) == []
+    assert "`pack/module_source/csharp/Alpha`" in provenance.sources_table(repo)
+
+
+def test_csharp_lib_without_upstream_entry_fails(tmp_path):
+    repo = _write_csharp_repo(tmp_path, _csharp_upstream(), libs=("Alpha", "Beta", "Gamma"))
+    _finish_csharp(repo)
+    problems = provenance.check(repo)
+    assert any("pack/module_source/csharp/Gamma" in p and "no entry" in p for p in problems)
+
+
+def test_csharp_lib_missing_license_fails(tmp_path):
+    repo = _write_csharp_repo(tmp_path, _csharp_upstream())
+    _finish_csharp(repo)
+    (repo / "pack/module_source/csharp/Alpha/LICENSE.txt").unlink()
+    problems = provenance.check(repo)
+    assert any("Alpha" in p and "LICENSE" in p for p in problems)
+
+
+def test_excluded_must_be_a_list(tmp_path):
+    up = _csharp_upstream()
+    up["sources"]["Alpha"]["excluded"] = "x.dll"
+    repo = _write_csharp_repo(tmp_path, up)
+    _finish_csharp(repo)
+    assert any("excluded must be a list" in p for p in provenance.check(repo))
+
+
+def test_has_sources(tmp_path):
+    assert provenance.has_sources(_write_csharp_repo(tmp_path, _csharp_upstream()))
+    assert not provenance.has_sources(tmp_path / "empty")

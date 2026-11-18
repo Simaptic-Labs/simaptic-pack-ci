@@ -1,4 +1,5 @@
-"""Check BOF-pack source provenance and license files, and render the
+"""Check vendored-source provenance and license files (BOF ``src/`` and C#
+``pack/module_source/csharp/``), and render the
 "Sources and licenses" README table.
 
 A pack that vendors upstream C sources under ``src/<dir>/`` carries an
@@ -54,51 +55,69 @@ def _load_upstream(repo: Path) -> tuple[dict, list[str]]:
     return sources, problems
 
 
-def _src_dirs(repo: Path) -> list[str]:
-    src = repo / "src"
-    if not src.is_dir():
-        return []
-    return sorted(p.name for p in src.iterdir() if p.is_dir())
+# Where a pack keeps vendored upstream source: BOF packs under ``src/<dir>/``,
+# C# packs under ``pack/module_source/csharp/<lib>/`` (the engine's
+# ``--source-root``). The first that exists is the pack's source base.
+SOURCE_BASES = ("src", "pack/module_source/csharp")
+LICENSE_NAMES = ("LICENSE", "LICENSE.txt", "LICENSE.md", "COPYING")
 
 
-def _check_entry(name: str, entry: dict, src_dir: Path) -> list[str]:
+def _source_base(repo: Path) -> str | None:
+    for base in SOURCE_BASES:
+        if (repo / base).is_dir():
+            return base
+    return None
+
+
+def has_sources(repo: Path) -> bool:
+    """Whether the pack vendors upstream source that provenance applies to."""
+    return _source_base(Path(repo)) is not None
+
+
+def _src_dirs(repo: Path, base: str) -> list[str]:
+    return sorted(p.name for p in (repo / base).iterdir() if p.is_dir())
+
+
+def _check_entry(label: str, entry: dict, src_dir: Path) -> list[str]:
     problems: list[str] = []
     # Required and allowed keys.  Flagging unknown keys catches typos like
     # `respository:` for `repository:`; any new schema addition must be added
     # to allowed.
     required = ("repo", "commit", "path", "license", "author", "differs")
-    allowed = set(required) | {"rename_map"}
+    allowed = set(required) | {"rename_map", "excluded"}
     for key in required:
         if key not in entry:
-            problems.append(f"src/{name}: UPSTREAM.yaml missing key {key!r}")
+            problems.append(f"{label}: UPSTREAM.yaml missing key {key!r}")
     for key in sorted(set(entry) - allowed):
-        problems.append(f"src/{name}: UPSTREAM.yaml has unknown key {key!r}")
+        problems.append(f"{label}: UPSTREAM.yaml has unknown key {key!r}")
     repo_url = entry.get("repo", "")
     if not isinstance(repo_url, str) or not repo_url.startswith("https://"):
-        problems.append(f"src/{name}: repo must be an https:// URL")
+        problems.append(f"{label}: repo must be an https:// URL")
     commit = entry.get("commit", "")
     if not isinstance(commit, str) or not COMMIT_RE.fullmatch(commit):
-        problems.append(f"src/{name}: commit must be a 40-char hex sha (got {commit!r})")
+        problems.append(f"{label}: commit must be a 40-char hex sha (got {commit!r})")
     lic = entry.get("license", "")
     if not isinstance(lic, str) or not lic:
-        problems.append(f"src/{name}: license must be a non-empty SPDX id or 'none'")
-    differs = entry.get("differs", None)
-    if differs is not None and not isinstance(differs, list):
-        problems.append(f"src/{name}: differs must be a list")
+        problems.append(f"{label}: license must be a non-empty SPDX id or 'none'")
+    for key in ("differs", "excluded"):
+        value = entry.get(key, None)
+        if value is not None and not isinstance(value, list):
+            problems.append(f"{label}: {key} must be a list")
     # LICENSE vs NOTICE requirement depends on license value.
     if isinstance(lic, str) and lic:
         if lic == "none":
             if not (src_dir / "NOTICE").is_file():
                 problems.append(
-                    f"src/{name}: license is 'none' so src/{name}/NOTICE must "
+                    f"{label}: license is 'none' so {label}/NOTICE must "
                     "exist (naming author, upstream URL and commit, and that "
                     "the source is redistributed with attribution)"
                 )
         else:
-            if not (src_dir / "LICENSE").is_file():
+            if not any((src_dir / n).is_file() for n in LICENSE_NAMES):
                 problems.append(
-                    f"src/{name}: license {lic} requires src/{name}/LICENSE "
-                    "(verbatim copy of upstream's LICENSE)"
+                    f"{label}: license {lic} requires {label}/LICENSE "
+                    "(verbatim copy of upstream's license file, under its "
+                    f"upstream name: one of {', '.join(LICENSE_NAMES)})"
                 )
     return problems
 
@@ -114,6 +133,7 @@ def sources_table(repo: Path) -> str:
     sources, _ = _load_upstream(repo)
     if not sources:
         return ""
+    base = _source_base(Path(repo)) or "src"
     rows = []
     for name in sorted(sources):
         e = sources[name]
@@ -124,7 +144,7 @@ def sources_table(repo: Path) -> str:
         lic = str(e.get("license", ""))
         upstream_cell = f"[{slug}]({repo_url})" if slug else repo_url
         commit_cell = f"[`{short}`]({repo_url}/tree/{commit})" if commit else ""
-        rows.append(f"| `src/{name}` | {upstream_cell} | {commit_cell} | {lic} |")
+        rows.append(f"| `{base}/{name}` | {upstream_cell} | {commit_cell} | {lic} |")
     return TABLE_HEADER + "\n".join(rows) + "\n"
 
 
@@ -151,7 +171,7 @@ def _readme_table_body(repo: Path) -> tuple[str | None, str | None]:
 def check(repo: Path) -> list[str]:
     """Return ``[]`` when the pack's provenance is clean; otherwise a list of
     one-line problem descriptions. Only called for packs that actually carry
-    vendored sources (``repo/src`` exists).
+    vendored sources (``has_sources(repo)``).
     """
     repo = Path(repo).resolve()
     problems: list[str] = []
@@ -159,18 +179,22 @@ def check(repo: Path) -> list[str]:
     problems.extend(load_problems)
     if not sources:
         return problems
-    src_dirs = _src_dirs(repo)
+    base = _source_base(repo)
+    src_dirs = _src_dirs(repo, base) if base else []
+    base = base or "src"
     entry_names = set(sources)
-    # src dirs missing from UPSTREAM.yaml.
+    # Source dirs missing from UPSTREAM.yaml.
     for name in src_dirs:
         if name not in entry_names:
-            problems.append(f"src/{name}: no entry in UPSTREAM.yaml")
-    # Entries without src dirs.
+            problems.append(f"{base}/{name}: no entry in UPSTREAM.yaml")
+    # Entries without source dirs.
     for name in sorted(entry_names - set(src_dirs)):
-        problems.append(f"UPSTREAM.yaml: entry {name!r} has no src/{name}/ directory")
+        problems.append(f"UPSTREAM.yaml: entry {name!r} has no {base}/{name}/ directory")
     # Per-entry schema + LICENSE/NOTICE.
     for name in sorted(entry_names & set(src_dirs)):
-        problems.extend(_check_entry(name, sources[name], repo / "src" / name))
+        problems.extend(
+            _check_entry(f"{base}/{name}", sources[name], repo / base / name)
+        )
     # README table.
     expected = sources_table(repo)
     body, err = _readme_table_body(repo)
