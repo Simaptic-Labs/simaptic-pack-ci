@@ -35,12 +35,33 @@ pushes to `main`) and `release.yml` (`v*` tags, with `release: true`). Input
 | `drift` | Runs `ci/drift.py`: each shared file must match the lock's sha256, and the lock must equal `shared-sources.yaml` at the commit the lock records. |
 | `generate` | Runs `ci/generate.py --prune` against Empire with core's `module_source` removed, for `empire-ref` and for `latest-tag`. |
 | `metadata` | Runs `ci/metadata.py`: version and changelog checks against the registry; on a release the version must also be newer than the registry and match the tag. |
+| `csharp-build` | When `build-csharp: true`. Downloads the Empire-Compiler release that `empire-ref`'s `config.yaml` pins, deletes the engine's bundled copy of each library the pack ships (`hide_bundled`), then compiles every library-backed C# module against `pack/module_source/csharp` with `ci/compile_csharp.py` (`--release` on tags). |
 | `package` | Release only. Builds the deterministic tarball with `ci/package.py`, checks it against `git archive`, and uploads it to a private release. |
 | `publish` | Release only. Adds the registry entry with `ci/publish_entry.py`, pushes a `pack/<name>-<version>` branch and opens a PR on `8.x`. Nothing is merged automatically. |
 
 Helper scripts and actions are checked out at the pinned SHA, so a pack's CI is
 exactly the pinned commit. Dependabot and the sync PRs bump the pin in each pack.
-`package` runs after `validate`, `drift`, `generate` and `metadata` pass.
+`package` runs after `validate`, `drift`, `generate` and `metadata` pass, and after
+`csharp-build` passes or is skipped.
+
+### C# library source and the engine's bundled copy
+
+The Empire-Compiler release core pins still ships its own
+`Data/ReferenceSourceLibraries/`. The engine resolves each
+`ReferenceSourceLibraries` `Location` against `--source-root` first, then falls
+back to that bundled copy without saying so. A C# pack that forgot a library
+would therefore still compile on a server. Two checks stop that fallback
+from hiding a gap:
+
+- `ci/package.py` fails when a `Location` has no `.cs` file under
+  `<module_source_dir>/csharp/` in the tarball, and rejects tracked `.dll`,
+  `.exe` and `.compiled` files.
+- `csharp-build` deletes the engine's copy of every library the pack ships
+  before compiling, so the build can only read the pack's source.
+
+Stripping the bundled tree from the engine release is tracked in
+Empire-Sponsors #1797. Once a pinned engine ships without it, `hide_bundled`
+has nothing to delete.
 
 ## Other workflows
 
