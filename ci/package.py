@@ -314,6 +314,68 @@ def check_bof_objects(archive: bytes) -> list[str]:
     return sorted(set(problems))
 
 
+BINARY_SUFFIXES = (".dll", ".exe", ".compiled")
+
+
+def check_no_binaries(repo: Path) -> list[str]:
+    """No ``.dll``, ``.exe`` or ``.compiled`` is tracked under ``pack/``.
+
+    C# packs ship library source; the engine compiles it and takes reference
+    assemblies and embedded resources from its own ``Data/`` directories, so
+    a tracked binary is never needed and would ship unbuilt bytes.
+    """
+    return [
+        f"{p}: committed binary under pack/ (C# packs ship source; the engine "
+        "supplies reference assemblies)"
+        for p in tracked_files(repo)
+        if p.lower().endswith(BINARY_SUFFIXES)
+    ]
+
+
+def check_csharp_libraries(archive: bytes) -> list[str]:
+    """Every ``csharp.ReferenceSourceLibraries[].Location`` a module YAML names
+    is a directory under ``<module_source_dir>/csharp/`` holding at least one
+    ``.cs`` file in the archive.
+
+    The engine falls back to its own bundled copy of a library a
+    ``--source-root`` lacks, so without this check a pack missing a library
+    would still compile, from source it does not ship.
+    """
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+        members = [m for m in tar.getmembers() if m.isfile()]
+        plugin_cfg: dict = {}
+        for m in members:
+            if m.name == "plugin.yaml":
+                plugin_cfg = yaml.safe_load(tar.extractfile(m).read()) or {}
+                break
+        modules_dir = plugin_cfg.get("modules_dir") or "modules"
+        source_dir = plugin_cfg.get("module_source_dir") or "module_source"
+        sources = [m.name for m in members if m.name.lower().endswith(".cs")]
+        problems: list[str] = []
+        for m in members:
+            if not (
+                m.name.startswith(modules_dir + "/")
+                and m.name.endswith((".yaml", ".yml"))
+            ):
+                continue
+            try:
+                doc = yaml.safe_load(tar.extractfile(m).read()) or {}
+            except yaml.YAMLError:
+                continue  # check_bof_objects reports YAML errors
+            csharp = doc.get("csharp") if isinstance(doc, dict) else None
+            libraries = (csharp or {}).get("ReferenceSourceLibraries") or []
+            for library in libraries:
+                location = str((library or {}).get("Location") or "")
+                rel = location.replace("\\", "/").strip("/")
+                served = f"{source_dir}/csharp/{rel}"
+                if not any(name.startswith(served + "/") for name in sources):
+                    problems.append(
+                        f"{m.name}: ReferenceSourceLibraries Location {location!r} "
+                        f"has no source at {served} in the tarball"
+                    )
+    return sorted(set(problems))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("pack_dir", type=Path)
@@ -359,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
             dirty.append(f"{code} {path}")
         if dirty:
             return report(["pack/ has uncommitted changes; package a clean tag:"] + dirty)
-        problems = check_built(repo, built)
+        problems = check_built(repo, built) + check_no_binaries(repo)
         if problems:
             return report(problems)
         args.out.mkdir(parents=True, exist_ok=True)
@@ -371,6 +433,7 @@ def main(argv: list[str] | None = None) -> int:
         }
         problems = check_against_git(repo, args.tag, archive, built_names)
         problems += check_bof_objects(archive)
+        problems += check_csharp_libraries(archive)
     except CIError as e:
         return report([str(e)])
     if problems:
