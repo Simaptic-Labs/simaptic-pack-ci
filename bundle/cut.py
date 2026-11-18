@@ -413,9 +413,18 @@ def verify_trees(
             problems.append(f"{name}: no repository at {repo}")
             continue
         archive = tarballs[name][1].read_bytes()
+        # BOF packs carry CI-built .o files that are NOT in git archive by
+        # design; derive the allowed extras from the module YAMLs' bof.x86 /
+        # bof.x64 paths (declared_bof_paths returns ∅ for non-BOF packs).
+        # The registry entry's sha256 pins the whole tarball; this check
+        # catches a tarball that smuggled extras beyond what the YAMLs
+        # declare, or a tarball whose git-tracked part drifted from the tag.
+        built_names = package_job.declared_bof_paths(archive)
         problems += [
             f"{name}: {p}"
-            for p in package_job.check_against_git(repo, f"v{version}", archive)
+            for p in package_job.check_against_git(
+                repo, f"v{version}", archive, built_names=built_names
+            )
         ]
     return problems
 

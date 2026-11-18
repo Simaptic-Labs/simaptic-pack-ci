@@ -235,6 +235,55 @@ def test_traversal_in_manifest_rejected(tmp_path, capsys):
     assert ".." in err
 
 
+def test_declared_bof_paths(tmp_path):
+    """declared_bof_paths derives allowed-extras from the archive's module YAMLs.
+    Bundle verify uses this in place of the build manifest (which exists only
+    at the pack's build step)."""
+    repo = _bof_pack(tmp_path, with_shared=True)
+    manifest = _manifest(tmp_path, [
+        "pack/module_source/bof/alpha/mod.x64.o",
+        "pack/module_source/bof/alpha/mod.x86.o",
+        "pack/module_source/bof/beta/mod.x64.o",
+    ])
+    out = tmp_path / "dist"
+    rc = package.main([
+        str(repo), "--tag", "v1.2.3", "--out", str(out),
+        "--built-manifest", str(manifest),
+    ])
+    assert rc == 0
+    archive = (out / "pack_fixture-1.2.3.tar.gz").read_bytes()
+    paths = package.declared_bof_paths(archive)
+    # alpha yaml declares x64+x86, beta declares x64 only; gamma shares alpha's
+    # paths. 3 distinct paths total (shared counted once).
+    assert paths == {
+        "module_source/bof/alpha/mod.x64.o",
+        "module_source/bof/alpha/mod.x86.o",
+        "module_source/bof/beta/mod.x64.o",
+    }
+
+
+def test_declared_bof_paths_empty_for_non_bof_pack(tmp_path):
+    """A pack with no module YAMLs that declare bof: returns an empty set."""
+    root = tmp_path / "pack-repo"
+    pack = root / "pack"
+    (pack / "modules/stuff").mkdir(parents=True)
+    (pack / "plugin.yaml").write_text(
+        yaml.safe_dump({"name": "Script Pack", "version": "1.0.0"})
+    )
+    (pack / "modules/stuff/thing.yaml").write_text(yaml.safe_dump({"name": "thing"}))
+    _git(root, "init", "-q", "-b", "main")
+    _git(root, "config", "user.email", "ci@example.com")
+    _git(root, "config", "user.name", "CI")
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "init")
+    _git(root, "tag", "v1.0.0")
+    out = tmp_path / "dist"
+    rc = package.main([str(root), "--tag", "v1.0.0", "--out", str(out)])
+    assert rc == 0
+    archive = (out / "script_pack-1.0.0.tar.gz").read_bytes()
+    assert package.declared_bof_paths(archive) == set()
+
+
 def test_tag_version_mismatch(tmp_path, capsys):
     # Moved from the deleted tests/test_ci_bof.py: a tag that does not match
     # the plugin.yaml version is rejected. Same check as before; verify it

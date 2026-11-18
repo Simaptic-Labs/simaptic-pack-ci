@@ -226,13 +226,56 @@ def check_built(repo: Path, built: list[Path]) -> list[str]:
     return problems
 
 
+def declared_bof_paths(archive: bytes) -> set[str]:
+    """Return every ``<module_source_dir>/<path>`` a module YAML in the archive
+    declares via ``bof.x86`` / ``bof.x64``. These are the only extras a BOF
+    pack tarball is allowed to carry beyond the git-tracked files; use the
+    returned set as ``built_names`` for :func:`check_against_git` when you
+    don't have the build manifest (e.g. at bundle-cut verify time).
+    Non-BOF packs return an empty set.
+    """
+    paths: set[str] = set()
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+        plugin_cfg: dict = {}
+        for m in tar.getmembers():
+            if m.name == "plugin.yaml":
+                extracted = tar.extractfile(m)
+                if extracted is not None:
+                    plugin_cfg = yaml.safe_load(extracted.read()) or {}
+                break
+        modules_dir = plugin_cfg.get("modules_dir") or "modules"
+        source_dir = plugin_cfg.get("module_source_dir") or "module_source"
+        for m in tar.getmembers():
+            if not (
+                m.isfile()
+                and m.name.startswith(modules_dir + "/")
+                and m.name.endswith((".yaml", ".yml"))
+            ):
+                continue
+            extracted = tar.extractfile(m)
+            if extracted is None:
+                continue
+            try:
+                doc = yaml.safe_load(extracted.read()) or {}
+            except yaml.YAMLError:
+                continue
+            bof = doc.get("bof") or {}
+            if not isinstance(bof, dict):
+                continue
+            for arch in ("x86", "x64"):
+                rel = bof.get(arch)
+                if rel:
+                    paths.add(f"{source_dir}/{rel}")
+    return paths
+
+
 def check_bof_objects(archive: bytes) -> list[str]:
     """Every module YAML's non-empty ``bof.x86`` / ``bof.x64`` resolves inside
     the archive to ``<module_source_dir>/<path>``.
     """
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
         members = {m.name for m in tar.getmembers() if m.isfile()}
-        plugin_cfg = {}
+        plugin_cfg: dict = {}
         for m in tar.getmembers():
             if m.name == "plugin.yaml":
                 extracted = tar.extractfile(m)
