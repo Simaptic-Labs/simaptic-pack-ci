@@ -8,8 +8,10 @@ real bundle from a one-pack set and installs it through core, so it needs
 ``RUN_BUNDLE_E2E=1`` (about a minute).
 """
 
+import gzip
 import hashlib
 import importlib.util
+import io
 import os
 import shutil
 import subprocess
@@ -389,9 +391,6 @@ def test_verify_detects_tree_mismatch(tmp_path, pack_repo):
     def tamper(archive: Path):
         with tarfile.open(archive) as src:
             members = [(m, src.extractfile(m).read()) for m in src.getmembers()]
-        import gzip  # noqa: PLC0415
-        import io  # noqa: PLC0415
-
         buffer = io.BytesIO()
         with tarfile.open(fileobj=buffer, mode="w") as dst:
             for member, data in members:
@@ -414,9 +413,6 @@ def test_verify_detects_tree_mismatch(tmp_path, pack_repo):
 
 
 def _add_to_tarball(archive: Path, name: str, data: bytes) -> None:
-    import gzip  # noqa: PLC0415
-    import io  # noqa: PLC0415
-
     with tarfile.open(archive) as src:
         members = [
             (m, src.extractfile(m).read() if m.isfile() else b"")
