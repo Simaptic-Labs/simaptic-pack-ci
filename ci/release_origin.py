@@ -28,6 +28,7 @@ TOKEN_ENV = "GITHUB_TOKEN_ORIGIN"  # noqa: S105 - the env var's name
 BC_ASSET = re.compile(
     r"https://api\.github\.com/repos/(BC-SECURITY/[A-Za-z0-9._-]+)/releases/assets/\d+"
 )
+NOT_PR_MERGE = "is not the merge of a PR into main"
 SHA40 = re.compile(r"[0-9a-f]{40}")
 
 
@@ -121,7 +122,7 @@ def check_origin(
         pulls = api.get_all(endpoint)
         if not _is_merge_into_main(pulls, commit):
             return [
-                f"{who}: {commit} is not the merge of a PR into main in {repo} "
+                f"{who}: {commit} {NOT_PR_MERGE} in {repo} "
                 "(released from a direct push, an unmerged PR or another branch)"
             ]
         endpoint = f"/repos/{repo}/actions/runs"
