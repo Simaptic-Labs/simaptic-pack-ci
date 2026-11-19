@@ -143,7 +143,8 @@ def compile_one(
             args, cwd=engine, capture_output=True, text=True, check=False
         )
         if result.returncode or not target.is_file():
-            target.unlink(missing_ok=True)
+            if target.is_file():
+                target.unlink()
             return (
                 result.stderr or result.stdout or f"exit {result.returncode}"
             ).strip()
@@ -280,7 +281,7 @@ def _embed_rebuilt_beacon(temp_root: Path, log: list[str]) -> list[str]:
             "same machine and external symbols",
             file=sys.stderr,
         )
-    program.write_text(embed_beacon(source, rebuilt), encoding=encoding)
+    program.write_bytes(embed_beacon(source, rebuilt).encode(encoding))
     log.append(f"beacon_compatibility.o sha256={_sha256(rebuilt)}")
     return []
 
@@ -299,6 +300,7 @@ def build_prebuilt(
     source_root = base / "csharp"
     problems: list[str] = []
     built: list[str] = []
+    declared: set[str] = set()
     for path in sorted((repo / "pack/modules/csharp").rglob("*.yaml")):
         raw = yaml.safe_load(path.read_text()) or {}
         prebuilt = (raw.get("csharp") or {}).get("Prebuilt")
@@ -310,12 +312,27 @@ def build_prebuilt(
         if (
             not isinstance(prebuilt, str)
             or not prebuilt.startswith("csharp/prebuilt/")
+            or not prebuilt.endswith(".exe")
             or ".." in Path(prebuilt).parts
         ):
             problems.append(
-                f"{label}: Prebuilt {prebuilt!r} must be under csharp/prebuilt/"
+                f"{label}: Prebuilt {prebuilt!r} must be a .exe under csharp/prebuilt/"
             )
             continue
+        if prebuilt in declared:
+            problems.append(
+                f"{label}: Prebuilt {prebuilt!r} is already declared by another module"
+            )
+            continue
+        declared.add(prebuilt)
+        out = base / prebuilt
+        if out.resolve() != repo.resolve() / "pack/module_source" / prebuilt:
+            problems.append(
+                f"{label}: Prebuilt {prebuilt!r} must not pass through a symlink"
+            )
+            continue
+        if out.is_file():
+            out.unlink()  # a stale build must not survive a failed one
         with tempfile.TemporaryDirectory() as tmp:
             temp_root = Path(tmp) / "csharp"
             shutil.copytree(source_root, temp_root)
@@ -327,7 +344,6 @@ def build_prebuilt(
                 if found:
                     problems.extend(f"{label}: {p}" for p in found)
                     continue
-            out = base / prebuilt
             error = compile_one(engine, raw, temp_root, out)
         if error is not None:
             problems.append(f"{label}: prebuilt compile failed: {_summary(error)}")

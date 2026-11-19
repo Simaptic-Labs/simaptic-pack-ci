@@ -464,7 +464,7 @@ def test_build_prebuilt_rejects_non_string_prebuilt(tmp_path):
     path.write_text(yaml.safe_dump(doc))
     problems = compile_csharp.build_prebuilt(repo, engine, tmp_path / "m")
     assert problems == [
-        "code_execution/RunCoff: Prebuilt True must be under csharp/prebuilt/"
+        "code_execution/RunCoff: Prebuilt True must be a .exe under csharp/prebuilt/"
     ]
 
 
@@ -491,3 +491,93 @@ def test_build_prebuilt_keeps_program_cs_bom(tmp_path, monkeypatch):
     seen = _fake_run(monkeypatch)
     assert compile_csharp.build_prebuilt(repo, engine, tmp_path / "m") == []
     assert seen["embedded"][0].startswith("\ufeff")
+
+
+@pytest.mark.parametrize(
+    "prebuilt", ["csharp/prebuilt/RunCoff.dll", "csharp/prebuilt/", "csharp/prebuilt"]
+)
+def test_build_prebuilt_rejects_non_exe_prebuilt(tmp_path, prebuilt):
+    engine = _engine(tmp_path)
+    repo, _ = _prebuilt_pack(tmp_path)
+    (repo / "pack/module_source/csharp/prebuilt").mkdir()
+    path = repo / "pack/modules/csharp/code_execution/RunCoff.yaml"
+    doc = yaml.safe_load(path.read_text())
+    doc["csharp"]["Prebuilt"] = prebuilt
+    path.write_text(yaml.safe_dump(doc))
+    problems = compile_csharp.build_prebuilt(repo, engine, tmp_path / "m")
+    assert problems == [
+        f"code_execution/RunCoff: Prebuilt {prebuilt!r} must be a .exe under csharp/prebuilt/"
+    ]
+
+
+def test_build_prebuilt_rejects_duplicate_prebuilt(tmp_path, monkeypatch):
+    engine = _engine(tmp_path)
+    repo, _ = _prebuilt_pack(tmp_path)
+    modules = repo / "pack/modules/csharp/code_execution"
+    doc = yaml.safe_load((modules / "RunCoff.yaml").read_text())
+    doc["name"] = "PartialMe"
+    (modules / "Second.yaml").write_text(yaml.safe_dump(doc))
+    _fake_run(monkeypatch)
+    manifest = tmp_path / "m"
+    problems = compile_csharp.build_prebuilt(repo, engine, manifest)
+    assert problems == [
+        "code_execution/Second: Prebuilt 'csharp/prebuilt/RunCoff.exe' "
+        + "is already declared by another module"
+    ]
+    exe = repo / "pack/module_source/csharp/prebuilt/RunCoff.exe"
+    assert exe.read_bytes() == b"MZ"
+    assert manifest.read_text() == "pack/module_source/csharp/prebuilt/RunCoff.exe\n"
+
+
+def test_build_prebuilt_rejects_symlinked_prebuilt_dir(tmp_path, monkeypatch):
+    engine = _engine(tmp_path)
+    repo, _ = _prebuilt_pack(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "RunCoff.exe").write_bytes(b"keep")
+    (repo / "pack/module_source/csharp/prebuilt").symlink_to(outside)
+    _fake_run(monkeypatch)
+    problems = compile_csharp.build_prebuilt(repo, engine, tmp_path / "m")
+    assert problems == [
+        "code_execution/RunCoff: Prebuilt 'csharp/prebuilt/RunCoff.exe' "
+        + "must not pass through a symlink"
+    ]
+    assert (outside / "RunCoff.exe").read_bytes() == b"keep"
+
+
+def test_build_prebuilt_removes_stale_output_when_beacon_check_fails(
+    tmp_path, monkeypatch
+):
+    engine = _engine(tmp_path)
+    repo, program = _prebuilt_pack(tmp_path)
+    other = _coff(symbols=[("not_in_blob", 1, 2)])
+    program.write_text(
+        "class P {\n" + LITERAL.format(base64.b64encode(other).decode()) + "}\n"
+    )
+    stale = repo / "pack/module_source/csharp/prebuilt/RunCoff.exe"
+    stale.parent.mkdir()
+    stale.write_bytes(b"MZ-stale")
+    _fake_run(monkeypatch)
+    problems = compile_csharp.build_prebuilt(repo, engine, tmp_path / "m")
+    assert any("not_in_blob" in p for p in problems)
+    assert not stale.exists()
+
+
+def test_build_prebuilt_keeps_program_cs_line_endings(tmp_path, monkeypatch):
+    engine = _engine(tmp_path)
+    repo, program = _prebuilt_pack(tmp_path)
+    program.write_bytes(program.read_bytes().replace(b"\n", b"\r\n"))
+    written = []
+    real = compile_csharp.compile_one
+
+    def capture(engine, raw, source_root, out=None):
+        written.append(
+            (source_root / "CS_COFFLoader/CoffLoader/Program.cs").read_bytes()
+        )
+        return real(engine, raw, source_root, out)
+
+    monkeypatch.setattr(compile_csharp, "compile_one", capture)
+    _fake_run(monkeypatch)
+    assert compile_csharp.build_prebuilt(repo, engine, tmp_path / "m") == []
+    assert written[0].count(b"\r\n") == 3  # noqa: PLR2004
+    assert b"\r\r" not in written[0]
