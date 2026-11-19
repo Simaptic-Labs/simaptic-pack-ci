@@ -143,6 +143,10 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: ci
+      - name: Install MinGW-w64 (rebuilds the CS_COFFLoader beacon object)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
@@ -184,13 +188,22 @@ jobs:
         run: |
           engine_dir=$(dirname "$(find engine -maxdepth 3 -type f -name EmpireCompiler | head -n1)")
           [ -x "$engine_dir/EmpireCompiler" ] || { echo "::error::no EmpireCompiler in the engine release"; exit 1; }
-          args=(pack-repo --engine "$engine_dir" --manifest engine.manifest)
+          mkdir -p csharp-build-meta
+          args=(pack-repo --engine "$engine_dir" --manifest engine.manifest
+            --prebuilt-manifest csharp-build-meta/csharp.manifest)
           [ "$RELEASE" != true ] || args+=(--release)
           python ci/ci/compile_csharp.py "${args[@]}"
-          mkdir -p csharp-build-meta
           { echo "ref: $ENGINE_REF"; cat engine.manifest; } > csharp-build-meta/engine.manifest
           cat csharp-build-meta/engine.manifest
-      - name: Upload the engine record
+      - name: Upload built prebuilt .exe files
+        uses: actions/upload-artifact@v4
+        with:
+          name: csharp-build
+          path: pack-repo/pack/module_source/csharp/prebuilt/
+          # Packs that declare no csharp.Prebuilt produce nothing here.
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload the engine record and prebuilt manifest
         uses: actions/upload-artifact@v4
         with:
           name: csharp-build-meta
@@ -199,10 +212,12 @@ jobs:
           retention-days: 7
   validate:
     runs-on: ubuntu-latest
-    # bof-build may be skipped (PS/Python packs) or must have succeeded.
+    # bof-build / csharp-build may be skipped (other packs) or must have succeeded.
+    # `plugin validate` loads the modules, so it sees the built files too.
     if: ${{ always() && (needs.bof-build.result == 'success' || needs.bof-build.result
+      == 'skipped') && (needs.csharp-build.result == 'success' || needs.csharp-build.result
       == 'skipped') }}
-    needs: [pin, bof-build]
+    needs: [pin, bof-build, csharp-build]
     steps:
       - name: Check out the pack
         uses: actions/checkout@v7
@@ -215,6 +230,26 @@ jobs:
         with:
           name: bof-build
           path: pack-repo/pack/module_source/bof
+      - name: Download the C# prebuilt manifest
+        if: ${{ inputs.build-csharp }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-build-meta
+          path: csharp-build-meta
+      - name: Check for built C# prebuilt files
+        id: csharp-prebuilt
+        if: ${{ inputs.build-csharp }}
+        run: |
+          if [ -s csharp-build-meta/csharp.manifest ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore built C# prebuilt .exe into the pack
+        if: ${{ inputs.build-csharp && steps.csharp-prebuilt.outputs.present == 'true'
+          }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-build
+          path: pack-repo/pack/module_source/csharp/prebuilt
       - name: Mint a token (clone empire-pack-ci and Empire)
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
@@ -285,8 +320,9 @@ jobs:
     name: generate (${{ matrix.empire-ref }})
     runs-on: ubuntu-latest
     if: ${{ always() && (needs.bof-build.result == 'success' || needs.bof-build.result
+      == 'skipped') && (needs.csharp-build.result == 'success' || needs.csharp-build.result
       == 'skipped') }}
-    needs: [pin, bof-build]
+    needs: [pin, bof-build, csharp-build]
     strategy:
       fail-fast: false
       matrix:
@@ -303,6 +339,26 @@ jobs:
         with:
           name: bof-build
           path: pack-repo/pack/module_source/bof
+      - name: Download the C# prebuilt manifest
+        if: ${{ inputs.build-csharp }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-build-meta
+          path: csharp-build-meta
+      - name: Check for built C# prebuilt files
+        id: csharp-prebuilt
+        if: ${{ inputs.build-csharp }}
+        run: |
+          if [ -s csharp-build-meta/csharp.manifest ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore built C# prebuilt .exe into the pack
+        if: ${{ inputs.build-csharp && steps.csharp-prebuilt.outputs.present == 'true'
+          }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-build
+          path: pack-repo/pack/module_source/csharp/prebuilt
       - name: Mint a token (clone empire-pack-ci and Empire)
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
@@ -464,20 +520,44 @@ jobs:
         with:
           name: bof-build-meta
           path: bof-build-meta
-      - name: Download the C# engine record
+      - name: Download the C# engine record and prebuilt manifest
         if: ${{ inputs.build-csharp }}
         uses: actions/download-artifact@v4
         with:
           name: csharp-build-meta
           path: csharp-build-meta
+      - name: Check for built C# prebuilt files
+        id: csharp-prebuilt
+        if: ${{ inputs.build-csharp }}
+        run: |
+          if [ -s csharp-build-meta/csharp.manifest ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download built C# prebuilt .exe into the pack tree
+        if: ${{ inputs.build-csharp && steps.csharp-prebuilt.outputs.present == 'true'
+          }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-build
+          path: pack-repo/pack/module_source/csharp/prebuilt
       - name: Build the source + BOF archive
         id: build
         env:
           BUILD_BOFS: ${{ inputs.build-bofs }}
+          BUILD_CSHARP: ${{ inputs.build-csharp }}
         run: |
           args=(pack-repo --tag "$GITHUB_REF_NAME" --out dist)
+          # package.py takes one --built-manifest: concatenate the BOF and C#
+          # prebuilt manifests (both list pack/-prefixed paths).
+          : > built.manifest
           if [ "$BUILD_BOFS" = true ]; then
-            args+=(--built-manifest bof-build-meta/bofs.manifest)
+            cat bof-build-meta/bofs.manifest >> built.manifest
+          fi
+          if [ "$BUILD_CSHARP" = true ]; then
+            cat csharp-build-meta/csharp.manifest >> built.manifest
+          fi
+          if [ -s built.manifest ]; then
+            args+=(--built-manifest built.manifest)
           fi
           poetry -P empire run python ci/ci/package.py "${args[@]}"
           archive=$(ls dist/*.tar.gz)
