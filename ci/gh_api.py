@@ -85,13 +85,26 @@ class GhApi:
     def get(self, path: str, params: dict | None = None) -> Any:
         return self._json("GET", path, params=params)
 
-    def get_all(self, path: str, params: dict | None = None) -> list:
-        """Follows ``Link: rel="next"`` to the end; returns the concatenated list."""
+    def get_all(
+        self, path: str, params: dict | None = None, key: str | None = None
+    ) -> list:
+        """Follows ``Link: rel="next"`` to the end; returns the concatenated list.
+
+        Without ``key`` every page must be a JSON list. With ``key`` every page
+        must be an object whose ``key`` holds a list (e.g. ``workflow_runs``).
+        Any other shape raises GhApiError rather than yielding wrong data.
+        """
         url = self._url(path, {"per_page": 100, **(params or {})})
         items: list = []
         while url:
             raw, headers = self._send("GET", url, path)
-            items.extend(json.loads(raw) if raw else [])
+            page = json.loads(raw) if raw else None
+            if key is not None:
+                page = page.get(key) if isinstance(page, dict) else None
+            if not isinstance(page, list):
+                want = f"an object with a list at {key!r}" if key else "a list"
+                raise GhApiError(0, path, f"unexpected page shape, expected {want}")
+            items.extend(page)
             match = _NEXT_LINK.search(headers.get("Link") or "")
             url = match.group(1) if match else None
         return items

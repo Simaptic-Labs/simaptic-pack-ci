@@ -197,3 +197,30 @@ def test_download_redirect_loop_fails_closed():
 def test_default_opener_does_not_follow_redirects():
     api = gh_api.GhApi("t")
     assert any(isinstance(h, gh_api._NoRedirect) for h in api._opener.handlers)
+
+
+def test_get_all_object_page_with_key():
+    opener = FakeOpener(
+        FakeResponse(
+            {"total_count": 3, "workflow_runs": [{"n": 1}, {"n": 2}]},
+            headers={"Link": '<https://api.github.com/p2>; rel="next"'},
+        ),
+        FakeResponse({"total_count": 3, "workflow_runs": [{"n": 3}]}),
+    )
+    api = gh_api.GhApi("t", opener=opener)
+    runs = api.get_all("/repos/x/actions/runs", key="workflow_runs")
+    assert runs == [{"n": 1}, {"n": 2}, {"n": 3}]
+
+
+def test_get_all_object_page_without_key_raises():
+    api = gh_api.GhApi("t", opener=FakeOpener(FakeResponse({"workflow_runs": []})))
+    with pytest.raises(gh_api.GhApiError) as exc:
+        api.get_all("/repos/x/actions/runs")
+    assert exc.value.path == "/repos/x/actions/runs"
+
+
+@pytest.mark.parametrize("page", [[1], {"other": []}, {"workflow_runs": "x"}])
+def test_get_all_bad_shape_with_key_raises(page):
+    api = gh_api.GhApi("t", opener=FakeOpener(FakeResponse(page)))
+    with pytest.raises(gh_api.GhApiError):
+        api.get_all("/repos/x/actions/runs", key="workflow_runs")

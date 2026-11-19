@@ -11,8 +11,9 @@ class FakeGhApi:
     ``responses`` maps ``(METHOD, path)`` to a canned response or an Exception
     instance (raised when called). ``path`` is matched exactly, without the
     query string: ``params`` are recorded, never matched. ``get_all`` returns
-    its canned list as-is. A call with no canned entry raises ``KeyError``, so
-    a test never silently reads an unplanned endpoint.
+    its canned list as-is (``key`` is accepted and ignored: the canned
+    value is already the concatenated list). A call with no canned entry
+    raises ``KeyError``, so a test never silently reads an unplanned endpoint.
 
     Every call is recorded in ``calls`` as ``(method, path, params_or_body)``;
     ``upload`` records ``("UPLOAD", upload_url, (name, data, content_type))``
@@ -33,7 +34,7 @@ class FakeGhApi:
     def get(self, path, params=None):
         return self._call("GET", path, params)
 
-    def get_all(self, path, params=None):
+    def get_all(self, path, params=None, key=None):
         return self._call("GET_ALL", path, params)
 
     def post(self, path, body):
