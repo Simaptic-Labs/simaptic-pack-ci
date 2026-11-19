@@ -60,6 +60,13 @@ sys.path.insert(0, str(HERE))
 import package as package_job  # noqa: E402
 import selection as selection_rule  # noqa: E402
 from ci_common import SHA256, VERSION, CIError, plugin_id, version_key  # noqa: E402
+from gh_api import GhApi  # noqa: E402
+from release_origin import TOKEN_ENV as ORIGIN_TOKEN_ENV  # noqa: E402
+from release_origin import (  # noqa: E402
+    check_origin,
+    load_exemptions,
+    repo_from_tar_url,
+)
 
 REGISTRY_NAME = "BC-SECURITY-8"
 DEFAULT_PACK = "empire-default"
@@ -511,6 +518,30 @@ def scratch_dir(keep: Path | None, out: Path):
     yield keep
 
 
+def check_origins(registry: dict, selection: dict[str, str], exempt: Path) -> None:
+    """Every selected pack version must have a verified release origin."""
+    token = os.environ.get(ORIGIN_TOKEN_ENV)
+    if not token:
+        raise Stop(f"--check-origin needs {ORIGIN_TOKEN_ENV} in the environment")
+    try:
+        exemptions = load_exemptions(exempt)
+    except ValueError as e:
+        raise Stop(str(e)) from e
+    api, plugins, problems = GhApi(token), plugins_by_name(registry), []
+    for name, version in selection.items():
+        try:
+            repo = repo_from_tar_url(versions_of(plugins[name])[version]["tar_url"])
+        except ValueError as e:
+            problems.append(f"{name} {version}: {e}")
+            continue
+        problems += check_origin(api, repo, name, version, exemptions)
+    if problems:
+        raise Stop(
+            "release-origin check failed:\n  " + "\n  ".join(problems), EXIT_FAILED
+        )
+    print(f"origin: {len(selection)} packs verified")
+
+
 def cut(args) -> int:
     registry = load_yaml(args.registry)
     selection = select_newest(
@@ -542,6 +573,8 @@ def cut(args) -> int:
             EXIT_EXISTS,
         )
     trimmed = trim(registry, ref, selection)
+    if args.check_origin:
+        check_origins(registry, selection, args.exempt)
     check_urls(trimmed, local=args.local_rehearsal)
     with scratch_dir(args.work, args.out) as tmp:
         if args.skip_gate:
@@ -584,6 +617,13 @@ def main(argv: list[str] | None = None) -> int:
         help="holds empire-pack-<name> repositories with v<version> tags",
     )  # fmt: skip
     parser.add_argument("--work", type=Path, help="keep the scratch tree here")
+    parser.add_argument(
+        "--check-origin", action="store_true",
+        help=f"verify each selected pack's release origin (needs {ORIGIN_TOKEN_ENV})",
+    )  # fmt: skip
+    parser.add_argument(
+        "--exempt", type=Path, default=HERE.parent / "release-origin-exempt.yaml"
+    )
     parser.add_argument("--skip-gate", action="store_true", help="tests only")
     args = parser.parse_args(argv)
     args.empire, args.out = args.empire.resolve(), args.out.resolve()

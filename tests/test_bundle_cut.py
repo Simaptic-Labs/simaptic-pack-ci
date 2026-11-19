@@ -332,6 +332,66 @@ def test_release_needed_and_unchanged_stop_before_fetching(tmp_path, monkeypatch
     assert run(moved) == cut.EXIT_RELEASE_NEEDED
 
 
+PAST_ORIGIN = 77
+
+
+PAST_ORIGIN = 77
+
+
+def _origin_run(tmp_path, monkeypatch, check, *extra, token="tok"):
+    if token is None:
+        monkeypatch.delenv("GITHUB_TOKEN_ORIGIN", raising=False)
+    else:
+        monkeypatch.setenv("GITHUB_TOKEN_ORIGIN", token)
+    monkeypatch.setattr(cut, "check_origin", check)
+    fetched = []
+    monkeypatch.setattr(cut, "fetch_packs", lambda *a, **k: fetched.append(1) or {})
+
+    def past_origin(*a, **k):
+        raise cut.Stop("past the origin check", PAST_ORIGIN)
+
+    monkeypatch.setattr(cut, "export", past_origin)
+    rc = run_cut(
+        tmp_path, registry_doc(), "--current-ref", "1.0.0", "--check-origin", *extra
+    )
+    return rc, fetched
+
+
+def test_check_origin_failure_stops_before_fetch(tmp_path, monkeypatch, capsys):
+    def check(api, repo, pack, version, exemptions, **kw):
+        return [f"{pack} {version}: not a PR merge"] if pack == "pack-b" else []
+
+    rc, fetched = _origin_run(tmp_path, monkeypatch, check)
+    assert rc == cut.EXIT_FAILED
+    assert fetched == []
+    assert "pack-b 1.0.0: not a PR merge" in capsys.readouterr().err
+
+
+def test_check_origin_runs_per_selected_pack(tmp_path, monkeypatch):
+    calls = []
+
+    def check(api, repo, pack, version, exemptions, **kw):
+        calls.append((repo, pack, version))
+        return []
+
+    rc, _ = _origin_run(tmp_path, monkeypatch, check)
+    assert rc == PAST_ORIGIN
+    assert sorted(calls) == [
+        ("BC-SECURITY/a", "pack-a", "1.1.0"),
+        ("BC-SECURITY/b", "pack-b", "1.0.0"),
+    ]
+
+
+def test_check_origin_needs_the_token(tmp_path, monkeypatch, capsys):
+    def check(*a, **k):
+        raise AssertionError("no token, no check")
+
+    rc, fetched = _origin_run(tmp_path, monkeypatch, check, token=None)
+    assert rc == cut.EXIT_FAILED
+    assert "GITHUB_TOKEN_ORIGIN" in capsys.readouterr().err
+    assert fetched == []
+
+
 def make_export(tmp_path: Path) -> Path:
     exported = tmp_path / "export"
     (exported / "plugins/20260101T000000000000Z").mkdir(parents=True)
