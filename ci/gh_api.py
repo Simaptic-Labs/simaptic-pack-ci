@@ -14,7 +14,16 @@ from typing import Any
 
 API_VERSION = "2022-11-28"
 TIMEOUT = 60
+REDIRECTS = (301, 302, 303, 307, 308)
+MAX_REDIRECTS = 5
 _NEXT_LINK = re.compile(r'<([^>]+)>\s*;\s*rel="next"')
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Surfaces 3xx as HTTPError so the caller decides whether to send credentials."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 
 class GhApiError(Exception):
@@ -30,7 +39,7 @@ class GhApi:
     ):
         self._token = token
         self._base = base.rstrip("/")
-        self._opener = opener or urllib.request.build_opener()
+        self._opener = opener or urllib.request.build_opener(_NoRedirect)
 
     def _url(self, path: str, params: dict | None = None) -> str:
         url = path if path.startswith("http") else self._base + path
@@ -38,18 +47,27 @@ class GhApi:
             url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
         return url
 
-    def _send(self, method, url, path, *, data=None, headers=None):
-        """Returns (body bytes, response headers); raises GhApiError on failure."""
+    def _send(
+        self, method, url, path, *, data=None, headers=None, auth=True, redirect=False
+    ):
+        """Returns (body bytes, response headers); raises GhApiError on failure.
+
+        ``auth=False`` sends no GitHub credentials or API headers. With
+        ``redirect=True`` a 3xx returns ``(None, headers)`` instead of raising.
+        """
         request = urllib.request.Request(url, data=data, method=method)
-        request.add_header("Authorization", f"Bearer {self._token}")
-        request.add_header("X-GitHub-Api-Version", API_VERSION)
-        request.add_header("Accept", "application/vnd.github+json")
+        if auth:
+            request.add_header("Authorization", f"Bearer {self._token}")
+            request.add_header("X-GitHub-Api-Version", API_VERSION)
+            request.add_header("Accept", "application/vnd.github+json")
         for key, value in (headers or {}).items():
             request.add_header(key, value)
         try:
             with self._opener.open(request, timeout=TIMEOUT) as response:
                 return response.read(), response.headers
         except urllib.error.HTTPError as exc:
+            if redirect and exc.code in REDIRECTS:
+                return None, exc.headers
             raise GhApiError(
                 exc.code, path, exc.read().decode("utf-8", "replace")
             ) from exc
@@ -106,7 +124,28 @@ class GhApi:
         return json.loads(raw) if raw else None
 
     def download(self, url: str) -> bytes:
-        raw, _ = self._send(
-            "GET", self._url(url), url, headers={"Accept": "application/octet-stream"}
-        )
-        return raw
+        """Fetches a release asset.
+
+        GitHub answers 302 with a pre-signed storage URL that rejects a request
+        carrying ``Authorization``, so redirects are followed by hand: the token
+        goes only to the API host, never to the redirect target.
+        """
+        api_host = urllib.parse.urlparse(self._base).hostname
+        target = self._url(url)
+        for _ in range(MAX_REDIRECTS + 1):
+            trusted = urllib.parse.urlparse(target).hostname == api_host
+            raw, headers = self._send(
+                "GET",
+                target,
+                url,
+                headers={"Accept": "application/octet-stream"} if trusted else None,
+                auth=trusted,
+                redirect=True,
+            )
+            if raw is not None:
+                return raw
+            location = headers.get("Location")
+            if not location:
+                raise GhApiError(0, url, "redirect without Location")
+            target = urllib.parse.urljoin(target, location)
+        raise GhApiError(0, url, "too many redirects")

@@ -150,3 +150,50 @@ def test_download_sends_octet_stream_accept():
     assert gh_api.GhApi("t", opener=opener).download(url) == b"\x00\x01"
     assert opener.requests[0].get_header("Accept") == "application/octet-stream"
     assert opener.requests[0].get_header("Authorization") == "Bearer t"
+
+
+def redirect(status, location):
+    return urllib.error.HTTPError(
+        "https://api.github.com/x", status, "redir", {"Location": location}, None
+    )
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_download_redirect_drops_auth(status):
+    s3 = "https://objects.githubusercontent.com/signed?X-Amz-Signature=abc"
+    opener = FakeOpener(redirect(status, s3), FakeResponse(b"payload"))
+    api = gh_api.GhApi("t", opener=opener)
+    assert (
+        api.download("https://api.github.com/repos/x/releases/assets/5") == b"payload"
+    )
+    first, second = opener.requests
+    assert first.get_header("Authorization") == "Bearer t"
+    assert second.full_url == s3
+    assert second.get_header("Authorization") is None
+    assert second.get_header("X-github-api-version") is None
+    assert second.get_header("Accept") is None
+
+
+def test_download_same_host_redirect_keeps_auth():
+    opener = FakeOpener(
+        redirect(302, "/repos/x/releases/assets/6"), FakeResponse(b"payload")
+    )
+    api = gh_api.GhApi("t", opener=opener)
+    assert (
+        api.download("https://api.github.com/repos/x/releases/assets/5") == b"payload"
+    )
+    second = opener.requests[1]
+    assert second.full_url == "https://api.github.com/repos/x/releases/assets/6"
+    assert second.get_header("Authorization") == "Bearer t"
+    assert second.get_header("Accept") == "application/octet-stream"
+
+
+def test_download_redirect_loop_fails_closed():
+    loop = [redirect(302, "https://s3.example/a")] * (gh_api.MAX_REDIRECTS + 1)
+    with pytest.raises(gh_api.GhApiError):
+        gh_api.GhApi("t", opener=FakeOpener(*loop)).download("/repos/x/assets/5")
+
+
+def test_default_opener_does_not_follow_redirects():
+    api = gh_api.GhApi("t")
+    assert any(isinstance(h, gh_api._NoRedirect) for h in api._opener.handlers)
