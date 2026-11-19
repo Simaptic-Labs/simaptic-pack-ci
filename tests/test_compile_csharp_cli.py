@@ -5,11 +5,16 @@ engine's bundled copy of each pack library is hidden first.
     poetry -C <empire> run pytest tests/test_compile_csharp_cli.py -v
 """
 
+import base64
+import hashlib
 import json
 import stat
+import struct
+import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,6 +29,9 @@ log = pathlib.Path(__file__).parent / "calls.jsonl"
 with log.open("a") as f:
     f.write(json.dumps(args) + "\\n")
 name = __import__("base64").b64decode(args[args.index("--yaml") + 1]).decode()
+if "PartialMe" in name:
+    pathlib.Path(args[args.index("--output") + 1]).write_bytes(b"MZ-partial")
+    sys.exit(1)
 if "FailMe" in name:
     print("Error occurred: error CS0246: missing type", file=sys.stderr)
     print("   at EmpireCompiler.Program.Main() in Program.cs:line 147", file=sys.stderr)
@@ -187,13 +195,6 @@ def test_compile_mode_matches_empire():
 
 # --- csharp.Prebuilt and the beacon object ---------------------------------
 
-import base64  # noqa: E402
-import hashlib  # noqa: E402
-import struct  # noqa: E402
-import subprocess  # noqa: E402
-
-import pytest  # noqa: E402
-
 BEACON = ROOT / "tests/fixtures/beacon"
 COMMITTED = (BEACON / "committed.o").read_bytes()
 LITERAL = '                byte[] beacon_data = Decode("{}");\n'
@@ -299,7 +300,7 @@ def _prebuilt_pack(tmp_path, *, coff=True):
     return repo, program
 
 
-def _fake_run(monkeypatch, engine_exe_calls):
+def _fake_run(monkeypatch):
     """Route gcc to a fake that writes the rebuilt object; engine calls to the stub."""
     real = subprocess.run
     seen = {"gcc": [], "embedded": []}
@@ -333,7 +334,7 @@ def test_build_prebuilt_builds_exe_and_lists_it(tmp_path, monkeypatch):
     engine = _engine(tmp_path)
     repo, _ = _prebuilt_pack(tmp_path)
     manifest = tmp_path / "prebuilt.manifest"
-    seen = _fake_run(monkeypatch, None)
+    seen = _fake_run(monkeypatch)
     assert compile_csharp.build_prebuilt(repo, engine, manifest) == []
     exe = repo / "pack/module_source/csharp/prebuilt/RunCoff.exe"
     assert exe.read_bytes() == b"MZ"
@@ -353,9 +354,8 @@ def test_build_prebuilt_never_edits_tracked_program_cs(tmp_path, monkeypatch):
     engine = _engine(tmp_path)
     repo, program = _prebuilt_pack(tmp_path)
     before = program.read_bytes()
-    seen = _fake_run(monkeypatch, None)
+    seen = _fake_run(monkeypatch)
     # Make the rebuilt object differ so a stray in-place edit would show.
-    rebuilt = BEACON / "rebuilt.o"
     monkeypatch.setattr(
         compile_csharp,
         "embed_beacon",
@@ -364,7 +364,6 @@ def test_build_prebuilt_never_edits_tracked_program_cs(tmp_path, monkeypatch):
     compile_csharp.build_prebuilt(repo, engine, tmp_path / "m")
     assert program.read_bytes() == before
     assert any("EDITED" in text for text in seen["embedded"])
-    assert rebuilt.is_file()
 
 
 def test_build_prebuilt_reports_symbol_mismatch(tmp_path, monkeypatch):
@@ -374,7 +373,7 @@ def test_build_prebuilt_reports_symbol_mismatch(tmp_path, monkeypatch):
     program.write_text(
         "class P {\n" + LITERAL.format(base64.b64encode(other).decode()) + "}\n"
     )
-    _fake_run(monkeypatch, None)
+    _fake_run(monkeypatch)
     problems = compile_csharp.build_prebuilt(repo, engine, tmp_path / "m")
     assert any("not_in_blob" in p for p in problems)
 
@@ -388,7 +387,7 @@ def test_compiler_yaml_strips_prebuilt():
 def test_main_prebuilt_manifest_flag(tmp_path, monkeypatch):
     engine = _engine(tmp_path)
     repo, _ = _prebuilt_pack(tmp_path)
-    _fake_run(monkeypatch, None)
+    _fake_run(monkeypatch)
     pre, eng = tmp_path / "pre.manifest", tmp_path / "engine.manifest"
     assert (
         compile_csharp.main(
@@ -417,7 +416,7 @@ def test_main_prebuilt_manifest_flag(tmp_path, monkeypatch):
 def test_main_manifest_lists_libraries_before_prebuilt_dir(tmp_path, monkeypatch):
     engine = _engine(tmp_path)
     repo, _ = _prebuilt_pack(tmp_path)
-    _fake_run(monkeypatch, None)
+    _fake_run(monkeypatch)
     eng = tmp_path / "engine.manifest"
     args = [str(repo), "--engine", str(engine), "--manifest", str(eng)]
     assert (
@@ -438,7 +437,7 @@ def test_main_modules_compiled_ignores_prebuilt_problems(tmp_path, monkeypatch):
     program.write_text(
         "class P {\n" + LITERAL.format(base64.b64encode(other).decode()) + "}\n"
     )
-    _fake_run(monkeypatch, None)
+    _fake_run(monkeypatch)
     eng = tmp_path / "engine.manifest"
     rc = compile_csharp.main(
         [
@@ -454,3 +453,41 @@ def test_main_modules_compiled_ignores_prebuilt_problems(tmp_path, monkeypatch):
     assert rc != 0
     expected = len(compile_csharp.modules_to_compile(repo, release=False))
     assert f"modules compiled: {expected}\n" in eng.read_text()
+
+
+def test_build_prebuilt_rejects_non_string_prebuilt(tmp_path):
+    engine = _engine(tmp_path)
+    repo, _ = _prebuilt_pack(tmp_path)
+    path = repo / "pack/modules/csharp/code_execution/RunCoff.yaml"
+    doc = yaml.safe_load(path.read_text())
+    doc["csharp"]["Prebuilt"] = True
+    path.write_text(yaml.safe_dump(doc))
+    problems = compile_csharp.build_prebuilt(repo, engine, tmp_path / "m")
+    assert problems == [
+        "code_execution/RunCoff: Prebuilt True must be under csharp/prebuilt/"
+    ]
+
+
+def test_build_prebuilt_removes_partial_output_on_failure(tmp_path, monkeypatch):
+    engine = _engine(tmp_path)
+    repo, _ = _prebuilt_pack(tmp_path)
+    path = repo / "pack/modules/csharp/code_execution/RunCoff.yaml"
+    doc = yaml.safe_load(path.read_text())
+    doc["name"] = "PartialMe"
+    path.write_text(yaml.safe_dump(doc))
+    _fake_run(monkeypatch)
+    manifest = tmp_path / "m"
+    problems = compile_csharp.build_prebuilt(repo, engine, manifest)
+    assert len(problems) == 1
+    assert "prebuilt compile failed" in problems[0]
+    assert not (repo / "pack/module_source/csharp/prebuilt/RunCoff.exe").exists()
+    assert manifest.read_text() == ""
+
+
+def test_build_prebuilt_keeps_program_cs_bom(tmp_path, monkeypatch):
+    engine = _engine(tmp_path)
+    repo, program = _prebuilt_pack(tmp_path)
+    program.write_bytes(b"\xef\xbb\xbf" + program.read_bytes())
+    seen = _fake_run(monkeypatch)
+    assert compile_csharp.build_prebuilt(repo, engine, tmp_path / "m") == []
+    assert seen["embedded"][0].startswith("\ufeff")

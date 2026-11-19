@@ -20,6 +20,7 @@ Ported from Empire core's ``empire/test/test_compile_csharp.py`` (PR 5c).
 
 import argparse
 import base64
+import codecs
 import hashlib
 import re
 import shutil
@@ -142,6 +143,7 @@ def compile_one(
             args, cwd=engine, capture_output=True, text=True, check=False
         )
         if result.returncode or not target.is_file():
+            target.unlink(missing_ok=True)
             return (
                 result.stderr or result.stdout or f"exit {result.returncode}"
             ).strip()
@@ -150,12 +152,10 @@ def compile_one(
 
 AMD64 = 0x8664
 IMAGE_SYM_CLASS_EXTERNAL = 2
-COFF_HEADER = struct.Struct(
-    "<HHIIIHH"
-)  # machine, sections, time, symtab ptr, nsyms, opt size, flags
-COFF_SYMBOL = struct.Struct(
-    "<8sIhHBB"
-)  # name, value, section, type, storage class, aux count
+# machine, sections, time, symtab ptr, nsyms, opt size, flags
+COFF_HEADER = struct.Struct("<HHIIIHH")
+# name, value, section, type, storage class, aux count
+COFF_SYMBOL = struct.Struct("<8sIhHBB")
 BEACON_LITERAL = re.compile(r'(\s+byte\[\] beacon_data = Decode\(")[^"]*("\);)')
 COFF_LOADER = "CS_COFFLoader"
 BEACON_SOURCE = "beacon_object/src/beacon_compatibility.c"
@@ -262,7 +262,9 @@ def _embed_rebuilt_beacon(temp_root: Path, log: list[str]) -> list[str]:
     rebuilt, error = _rebuild_beacon(loader)
     if rebuilt is None:
         return [f"beacon_compatibility.o: build failed: {_summary(error)}"]
-    source = program.read_text(encoding="utf-8-sig")
+    raw = program.read_bytes()
+    encoding = "utf-8-sig" if raw.startswith(codecs.BOM_UTF8) else "utf-8"
+    source = raw.decode(encoding)
     committed = BEACON_LITERAL.search(source)
     if committed is None:
         return [f"{COFF_LOADER}/CoffLoader/Program.cs: no beacon_data literal"]
@@ -278,7 +280,7 @@ def _embed_rebuilt_beacon(temp_root: Path, log: list[str]) -> list[str]:
             "same machine and external symbols",
             file=sys.stderr,
         )
-    program.write_text(embed_beacon(source, rebuilt), encoding="utf-8")
+    program.write_text(embed_beacon(source, rebuilt), encoding=encoding)
     log.append(f"beacon_compatibility.o sha256={_sha256(rebuilt)}")
     return []
 
@@ -305,7 +307,11 @@ def build_prebuilt(
         label = (
             path.relative_to(repo / "pack/modules/csharp").with_suffix("").as_posix()
         )
-        if not prebuilt.startswith("csharp/prebuilt/") or ".." in Path(prebuilt).parts:
+        if (
+            not isinstance(prebuilt, str)
+            or not prebuilt.startswith("csharp/prebuilt/")
+            or ".." in Path(prebuilt).parts
+        ):
             problems.append(
                 f"{label}: Prebuilt {prebuilt!r} must be under csharp/prebuilt/"
             )
