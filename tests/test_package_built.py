@@ -235,8 +235,8 @@ def test_traversal_in_manifest_rejected(tmp_path, capsys):
     assert ".." in err
 
 
-def test_declared_bof_paths(tmp_path):
-    """declared_bof_paths derives allowed-extras from the archive's module YAMLs.
+def test_declared_built_paths(tmp_path):
+    """declared_built_paths derives allowed-extras from the archive's module YAMLs.
     Bundle verify uses this in place of the build manifest (which exists only
     at the pack's build step)."""
     repo = _bof_pack(tmp_path, with_shared=True)
@@ -252,7 +252,7 @@ def test_declared_bof_paths(tmp_path):
     ])
     assert rc == 0
     archive = (out / "pack_fixture-1.2.3.tar.gz").read_bytes()
-    paths = package.declared_bof_paths(archive)
+    paths = package.declared_built_paths(archive)
     # alpha yaml declares x64+x86, beta declares x64 only; gamma shares alpha's
     # paths. 3 distinct paths total (shared counted once).
     assert paths == {
@@ -262,7 +262,7 @@ def test_declared_bof_paths(tmp_path):
     }
 
 
-def test_declared_bof_paths_empty_for_non_bof_pack(tmp_path):
+def test_declared_built_paths_empty_for_non_bof_pack(tmp_path):
     """A pack with no module YAMLs that declare bof: returns an empty set."""
     root = tmp_path / "pack-repo"
     pack = root / "pack"
@@ -281,7 +281,7 @@ def test_declared_bof_paths_empty_for_non_bof_pack(tmp_path):
     rc = package.main([str(root), "--tag", "v1.0.0", "--out", str(out)])
     assert rc == 0
     archive = (out / "script_pack-1.0.0.tar.gz").read_bytes()
-    assert package.declared_bof_paths(archive) == set()
+    assert package.declared_built_paths(archive) == set()
 
 
 def test_tag_version_mismatch(tmp_path, capsys):
@@ -316,3 +316,68 @@ def test_non_bof_pack_unchanged(tmp_path, capsys):
     members = _members(archive)
     # Members match a bare git archive of pack/ — every tracked file, no extras.
     assert set(members) == {"plugin.yaml", "modules/stuff/thing.yaml"}
+
+
+def _prebuilt_pack(tmp_path):
+    root = tmp_path / "prebuilt-repo"
+    pack = root / "pack"
+    (pack / "modules/stuff").mkdir(parents=True)
+    (pack / "plugin.yaml").write_text(
+        yaml.safe_dump({"name": "Cs Pack", "version": "1.0.0"})
+    )
+    (pack / "modules/stuff/thing.yaml").write_text(
+        yaml.safe_dump({"name": "thing", "csharp": {"Prebuilt": "csharp/prebuilt/RunCoff.exe"}})
+    )
+    _git(root, "init", "-q", "-b", "main")
+    _git(root, "config", "user.email", "ci@example.com")
+    _git(root, "config", "user.name", "CI")
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "init")
+    return root
+
+
+def _make_untracked(root, rel):
+    f = root / rel
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(b"MZ")
+    return Path(rel)
+
+
+def test_declared_built_paths_includes_prebuilt(tmp_path):
+    root = _prebuilt_pack(tmp_path)
+    _git(root, "tag", "v1.0.0")
+    out = tmp_path / "dist"
+    assert package.main([str(root), "--tag", "v1.0.0", "--out", str(out)]) == 0
+    archive = (out / "cs_pack-1.0.0.tar.gz").read_bytes()
+    assert package.declared_built_paths(archive) == {
+        "module_source/csharp/prebuilt/RunCoff.exe"
+    }
+
+
+def test_check_built_accepts_untracked_prebuilt_exe(tmp_path):
+    root = _prebuilt_pack(tmp_path)
+    built = _make_untracked(root, "pack/module_source/csharp/prebuilt/RunCoff.exe")
+    assert package.check_built(root, [built]) == []
+
+
+def test_check_built_rejects_committed_exe(tmp_path):
+    root = _prebuilt_pack(tmp_path)
+    built = _make_untracked(root, "pack/module_source/csharp/prebuilt/RunCoff.exe")
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "oops")
+    problems = package.check_built(root, [built])
+    assert any("committed .exe under pack/" in p for p in problems)
+
+
+def test_check_built_rejects_exe_outside_prefix(tmp_path):
+    root = _prebuilt_pack(tmp_path)
+    built = _make_untracked(root, "pack/module_source/csharp/RunCoff.exe")
+    problems = package.check_built(root, [built])
+    assert any("must be under" in p for p in problems)
+
+
+def test_check_built_rejects_dotdot_exe(tmp_path):
+    root = _prebuilt_pack(tmp_path)
+    built = Path("pack/module_source/csharp/prebuilt/../x.exe")
+    problems = package.check_built(root, [built])
+    assert any("parent-dir traversal" in p for p in problems)

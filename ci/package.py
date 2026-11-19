@@ -44,6 +44,7 @@ from ci_common import TAG, CIError, plugin_config, plugin_id, report  # noqa: E4
 
 PREFIX = "pack/"
 BOF_PREFIX = "pack/module_source/bof/"
+CSHARP_PREBUILT_PREFIX = "pack/module_source/csharp/prebuilt/"
 
 
 def _git(repo: Path, *args: str, text: bool = True) -> subprocess.CompletedProcess:
@@ -181,20 +182,22 @@ def check_against_git(
 
 
 def check_built(repo: Path, built: list[Path]) -> list[str]:
-    """Every ``built`` path is an untracked ``.o`` under ``pack/module_source/bof/``.
+    """Every ``built`` path is an untracked CI-built artifact: a ``.o`` under
+    ``pack/module_source/bof/`` or an ``.exe`` under
+    ``pack/module_source/csharp/prebuilt/``.
 
-    Also: no ``.o`` anywhere under ``pack/`` is tracked (closing the
-    committed-``.o`` hole the pre-BOF-pack ``package.py`` could not catch
+    Also: no ``.o`` or ``.exe`` anywhere under ``pack/`` is tracked (closing
+    the committed-binary hole the pre-BOF-pack ``package.py`` could not catch
     because ``git archive`` compared members by name only).
     """
     problems: list[str] = []
     tracked_pack = set(tracked_files(repo))
-    tracked_o = sorted(p for p in tracked_pack if p.endswith(".o"))
-    for p in tracked_o:
-        problems.append(
-            f"{p}: committed .o under pack/ (every .o must be built in CI, "
-            "not tracked in git)"
-        )
+    for ext in (".o", ".exe"):
+        for p in sorted(p for p in tracked_pack if p.endswith(ext)):
+            problems.append(
+                f"{p}: committed {ext} under pack/ (every {ext} must be built "
+                "in CI, not tracked in git)"
+            )
     for path in built:
         posix = path.as_posix()
         # Defense-in-depth: reject traversal in manifest paths even though
@@ -206,19 +209,24 @@ def check_built(repo: Path, built: list[Path]) -> list[str]:
                 f"{posix}: built-manifest path contains '..' (parent-dir traversal)"
             )
             continue
-        if not posix.startswith(BOF_PREFIX):
+        if posix.startswith(BOF_PREFIX):
+            ext = ".o"
+        elif posix.startswith(CSHARP_PREBUILT_PREFIX):
+            ext = ".exe"
+        else:
             problems.append(
-                f"{posix}: built-manifest path must be under {BOF_PREFIX!r}"
+                f"{posix}: built-manifest path must be under {BOF_PREFIX!r} "
+                f"or {CSHARP_PREBUILT_PREFIX!r}"
             )
             continue
-        if not posix.endswith(".o"):
+        if not posix.endswith(ext):
             problems.append(
-                f"{posix}: built-manifest path must be a .o file"
+                f"{posix}: built-manifest path must be a {ext} file"
             )
             continue
         if posix in tracked_pack:
             problems.append(
-                f"{posix}: built-manifest names a git-tracked file; .o must be built, not committed"
+                f"{posix}: built-manifest names a git-tracked file; {ext} must be built, not committed"
             )
             continue
         if not (repo / path).is_file():
@@ -226,13 +234,13 @@ def check_built(repo: Path, built: list[Path]) -> list[str]:
     return problems
 
 
-def declared_bof_paths(archive: bytes) -> set[str]:
+def declared_built_paths(archive: bytes) -> set[str]:
     """Return every ``<module_source_dir>/<path>`` a module YAML in the archive
-    declares via ``bof.x86`` / ``bof.x64``. These are the only extras a BOF
-    pack tarball is allowed to carry beyond the git-tracked files; use the
-    returned set as ``built_names`` for :func:`check_against_git` when you
-    don't have the build manifest (e.g. at bundle-cut verify time).
-    Non-BOF packs return an empty set.
+    declares via ``bof.x86`` / ``bof.x64`` / ``csharp.Prebuilt``. These are
+    the only extras a pack tarball is allowed to carry beyond the git-tracked
+    files; use the returned set as ``built_names`` for
+    :func:`check_against_git` when you don't have the build manifest (e.g. at
+    bundle-cut verify time). Packs declaring none return an empty set.
     """
     paths: set[str] = set()
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
@@ -260,12 +268,14 @@ def declared_bof_paths(archive: bytes) -> set[str]:
             except yaml.YAMLError:
                 continue
             bof = doc.get("bof") or {}
-            if not isinstance(bof, dict):
-                continue
-            for arch in ("x86", "x64"):
-                rel = bof.get(arch)
-                if rel:
-                    paths.add(f"{source_dir}/{rel}")
+            if isinstance(bof, dict):
+                for arch in ("x86", "x64"):
+                    rel = bof.get(arch)
+                    if rel:
+                        paths.add(f"{source_dir}/{rel}")
+            csharp = doc.get("csharp") or {}
+            if isinstance(csharp, dict) and csharp.get("Prebuilt"):
+                paths.add(f"{source_dir}/{csharp['Prebuilt']}")
     return paths
 
 
