@@ -3,7 +3,8 @@
 
 Steps (local only: nothing is uploaded; publishing is a separate, owner-run step):
 
-1. Select: the newest version of each pack in ``default-set.yaml``.
+1. Select: for each pack in ``default-set.yaml``, the newest version in the
+   major ``empire-default`` pins, never below its pin, dependency-aware.
 2. Pin: the newest ``empire-default`` entry must pin exactly that selection.
    If not, print the ``empire-default`` release that is needed and stop (1 or
    more packs moved: release it, merge its registry PR, run again). If it does
@@ -57,6 +58,7 @@ sys.path.insert(0, str(HERE.parent / "ci"))
 sys.path.insert(0, str(HERE))
 
 import package as package_job  # noqa: E402
+import selection as selection_rule  # noqa: E402
 from ci_common import SHA256, VERSION, CIError, plugin_id, version_key  # noqa: E402
 
 REGISTRY_NAME = "BC-SECURITY-8"
@@ -116,8 +118,12 @@ def newest(plugin: dict) -> str:
     return max(versions, key=version_key)
 
 
-def select_newest(registry: dict, default_set: dict) -> dict[str, str]:
-    """``{pack: newest version}`` for each pack in ``default-set.yaml``."""
+def select_newest(
+    registry: dict, default_set: dict, warn=lambda text: None
+) -> dict[str, str]:
+    """``{pack: version}`` for each pack in ``default-set.yaml``: the newest in
+    the major ``empire-default`` pins, never below its pin, dependency-aware
+    (``ci/selection.py``). ``warn`` gets each held pack's warning."""
     names = default_set.get("packs") if isinstance(default_set, dict) else None
     if not names:
         raise Stop("default-set.yaml lists no packs")
@@ -125,7 +131,18 @@ def select_newest(registry: dict, default_set: dict) -> dict[str, str]:
     missing = [n for n in names if n not in plugins]
     if missing:
         raise Stop(f"packs not in the registry: {', '.join(missing)}")
-    return {name: newest(plugins[name]) for name in names}
+    for name in names:
+        newest(plugins[name])  # a pack with no X.Y.Z version stops here
+    current = latest_default(registry)
+    try:
+        chosen = selection_rule.select(
+            registry, default_set, current[1] if current else {}
+        )
+    except ValueError as e:
+        raise Stop(f"selection: {e}") from e
+    for text in chosen.held.values():
+        warn(text)
+    return chosen.pins
 
 
 def pins_of(entry: dict) -> dict[str, str]:
@@ -147,12 +164,11 @@ def latest_default(registry: dict) -> tuple[str, dict[str, str]] | None:
     return version, pins_of(versions_of(plugin)[version])
 
 
-def next_release(registry: dict) -> str:
+def next_release(registry: dict, selection: dict[str, str]) -> str:
     current = latest_default(registry)
     if current is None:
         return "1.0.0"
-    major, minor, patch = version_key(current[0])
-    return f"{major}.{minor}.{patch + 1}"
+    return selection_rule.bump_version(current[0], current[1], selection)
 
 
 def decide(registry: dict, selection: dict[str, str], current_ref: str | None):
@@ -160,7 +176,7 @@ def decide(registry: dict, selection: dict[str, str], current_ref: str | None):
     ``("release", next version)``."""
     current = latest_default(registry)
     if current is None or current[1] != selection:
-        return "release", next_release(registry)
+        return "release", next_release(registry, selection)
     if current_ref and current_ref == current[0]:
         return "unchanged", current[0]
     return "cut", current[0]
@@ -497,7 +513,11 @@ def scratch_dir(keep: Path | None, out: Path):
 
 def cut(args) -> int:
     registry = load_yaml(args.registry)
-    selection = select_newest(registry, load_yaml(args.default_set))
+    selection = select_newest(
+        registry,
+        load_yaml(args.default_set),
+        lambda text: print(f"warning: {text}", file=sys.stderr),
+    )
     print(f"select: {len(selection)} packs")
     action, ref = decide(registry, selection, args.current_ref)
     if action == "release":

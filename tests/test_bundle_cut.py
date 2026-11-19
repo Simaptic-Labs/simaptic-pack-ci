@@ -151,6 +151,22 @@ def test_changed_selection_names_the_release_needed(tmp_path, capsys):
     assert not (tmp_path / "out").exists()
 
 
+def test_decide_release_names_minor_bump():
+    registry = registry_doc()
+    registry["plugins"][1]["versions"].append(entry("b", "1.1.0"))  # minor move
+    action, ref = cut.decide(
+        registry, cut.select_newest(registry, {"packs": ["pack-a", "pack-b"]}), None
+    )
+    assert (action, ref) == ("release", "1.2.0")  # from 1.1.0
+
+
+def test_select_stays_in_the_pinned_major():
+    registry = registry_doc()
+    registry["plugins"][1]["versions"].append(entry("b", "2.0.0"))
+    selection = cut.select_newest(registry, {"packs": ["pack-a", "pack-b"]})
+    assert selection == {"pack-a": "1.1.0", "pack-b": "1.0.0"}
+
+
 def test_a_ref_is_never_rebuilt(tmp_path, capsys):
     out = tmp_path / "out"
     (out / "1.1.0").mkdir(parents=True)
