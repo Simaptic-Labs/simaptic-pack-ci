@@ -78,7 +78,9 @@ BC_ASSET = re.compile(
 )
 TOKEN_ENV = "EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN"  # noqa: S105 - the env var's name
 # Credentials the packs' own code must not inherit.
-GATE_STRIPPED = frozenset({TOKEN_ENV, "GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK"})
+GATE_STRIPPED = frozenset(
+    {TOKEN_ENV, ORIGIN_TOKEN_ENV, "GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK"}
+)
 GENERATION_TEST = "empire/test/test_pack_generation.py"
 
 EXIT_FAILED, EXIT_RELEASE_NEEDED, EXIT_EXISTS = 1, 2, 3
@@ -311,7 +313,7 @@ def throwaway_env(tmp: Path, registry_file: Path | None = None) -> dict[str, str
             )
         )
     return {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if k != ORIGIN_TOKEN_ENV},
         "XDG_CONFIG_HOME": str(tmp / "config"),
         "XDG_DATA_HOME": str(tmp / "data"),
         "XDG_CACHE_HOME": str(tmp / "cache"),

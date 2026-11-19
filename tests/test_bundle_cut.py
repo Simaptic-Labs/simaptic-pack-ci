@@ -201,10 +201,26 @@ def test_urls_must_be_api_assets_unless_rehearsing():
         cut.check_urls(trimmed, local=True)
 
 
+def test_throwaway_env_drops_the_origin_token_keeps_the_marketplace_one(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv(cut.ORIGIN_TOKEN_ENV, "secret")
+    monkeypatch.setenv(cut.TOKEN_ENV, "market")
+    env = cut.throwaway_env(tmp_path / "xdg")
+    assert cut.ORIGIN_TOKEN_ENV not in env
+    assert env[cut.TOKEN_ENV] == "market"
+
+
 def test_gate_runs_pack_code_without_the_token(tmp_path, monkeypatch):
     (tmp_path / "empire/test").mkdir(parents=True)
     (tmp_path / cut.GENERATION_TEST).write_text("")
-    for name in (cut.TOKEN_ENV, "GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK"):
+    for name in (
+        cut.TOKEN_ENV,
+        cut.ORIGIN_TOKEN_ENV,
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "SSH_AUTH_SOCK",
+    ):
         monkeypatch.setenv(name, "secret")
     seen = {}
 
@@ -217,6 +233,7 @@ def test_gate_runs_pack_code_without_the_token(tmp_path, monkeypatch):
     for name in ("GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK"):
         assert name not in seen["env"]
     assert cut.TOKEN_ENV not in seen["env"]
+    assert cut.ORIGIN_TOKEN_ENV not in seen["env"]
     assert seen["env"]["DATABASE_USE"] == "sqlite"
     assert [c for c in seen["command"] if c.startswith("--pack")] == [
         f"--pack={tmp_path / 'a'}",
@@ -330,9 +347,6 @@ def test_release_needed_and_unchanged_stop_before_fetching(tmp_path, monkeypatch
     moved = registry_doc()
     moved["plugins"][1]["versions"].append(entry("b", "1.0.1"))
     assert run(moved) == cut.EXIT_RELEASE_NEEDED
-
-
-PAST_ORIGIN = 77
 
 
 PAST_ORIGIN = 77
