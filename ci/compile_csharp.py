@@ -142,6 +142,8 @@ def compile_one(
             args, cwd=engine, capture_output=True, text=True, check=False
         )
         if result.returncode or not target.is_file():
+            if target.is_file():
+                target.unlink()
             return (
                 result.stderr or result.stdout or f"exit {result.returncode}"
             ).strip()
@@ -150,12 +152,10 @@ def compile_one(
 
 AMD64 = 0x8664
 IMAGE_SYM_CLASS_EXTERNAL = 2
-COFF_HEADER = struct.Struct(
-    "<HHIIIHH"
-)  # machine, sections, time, symtab ptr, nsyms, opt size, flags
-COFF_SYMBOL = struct.Struct(
-    "<8sIhHBB"
-)  # name, value, section, type, storage class, aux count
+# machine, sections, time, symtab ptr, nsyms, opt size, flags
+COFF_HEADER = struct.Struct("<HHIIIHH")
+# name, value, section, type, storage class, aux count
+COFF_SYMBOL = struct.Struct("<8sIhHBB")
 BEACON_LITERAL = re.compile(r'(\s+byte\[\] beacon_data = Decode\(")[^"]*("\);)')
 COFF_LOADER = "CS_COFFLoader"
 BEACON_SOURCE = "beacon_object/src/beacon_compatibility.c"
@@ -262,7 +262,8 @@ def _embed_rebuilt_beacon(temp_root: Path, log: list[str]) -> list[str]:
     rebuilt, error = _rebuild_beacon(loader)
     if rebuilt is None:
         return [f"beacon_compatibility.o: build failed: {_summary(error)}"]
-    source = program.read_text(encoding="utf-8-sig")
+    # Bytes, not text: keeps any BOM (as \ufeff) and CRLF line endings intact.
+    source = program.read_bytes().decode("utf-8")
     committed = BEACON_LITERAL.search(source)
     if committed is None:
         return [f"{COFF_LOADER}/CoffLoader/Program.cs: no beacon_data literal"]
@@ -278,7 +279,7 @@ def _embed_rebuilt_beacon(temp_root: Path, log: list[str]) -> list[str]:
             "same machine and external symbols",
             file=sys.stderr,
         )
-    program.write_text(embed_beacon(source, rebuilt), encoding="utf-8")
+    program.write_bytes(embed_beacon(source, rebuilt).encode("utf-8"))
     log.append(f"beacon_compatibility.o sha256={_sha256(rebuilt)}")
     return []
 
@@ -294,9 +295,11 @@ def build_prebuilt(
     """
     log = log if log is not None else []
     base = repo / "pack/module_source"
+    real_base = repo.resolve() / "pack/module_source"
     source_root = base / "csharp"
     problems: list[str] = []
     built: list[str] = []
+    declared: set[str] = set()
     for path in sorted((repo / "pack/modules/csharp").rglob("*.yaml")):
         raw = yaml.safe_load(path.read_text()) or {}
         prebuilt = (raw.get("csharp") or {}).get("Prebuilt")
@@ -305,11 +308,30 @@ def build_prebuilt(
         label = (
             path.relative_to(repo / "pack/modules/csharp").with_suffix("").as_posix()
         )
-        if not prebuilt.startswith("csharp/prebuilt/") or ".." in Path(prebuilt).parts:
+        if (
+            not isinstance(prebuilt, str)
+            or not prebuilt.startswith("csharp/prebuilt/")
+            or not prebuilt.endswith(".exe")
+            or ".." in Path(prebuilt).parts
+        ):
             problems.append(
-                f"{label}: Prebuilt {prebuilt!r} must be under csharp/prebuilt/"
+                f"{label}: Prebuilt {prebuilt!r} must be a .exe under csharp/prebuilt/"
             )
             continue
+        if prebuilt in declared:
+            problems.append(
+                f"{label}: Prebuilt {prebuilt!r} is already declared by another module"
+            )
+            continue
+        declared.add(prebuilt)
+        out = base / prebuilt
+        if out.resolve() != real_base / prebuilt:
+            problems.append(
+                f"{label}: Prebuilt {prebuilt!r} must not pass through a symlink"
+            )
+            continue
+        if out.is_file():
+            out.unlink()  # a stale build must not survive a failed one
         with tempfile.TemporaryDirectory() as tmp:
             temp_root = Path(tmp) / "csharp"
             shutil.copytree(source_root, temp_root)
@@ -321,7 +343,6 @@ def build_prebuilt(
                 if found:
                     problems.extend(f"{label}: {p}" for p in found)
                     continue
-            out = base / prebuilt
             error = compile_one(engine, raw, temp_root, out)
         if error is not None:
             problems.append(f"{label}: prebuilt compile failed: {_summary(error)}")
