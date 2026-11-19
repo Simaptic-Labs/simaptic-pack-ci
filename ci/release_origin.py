@@ -132,7 +132,15 @@ def check_origin(
                 {"head_sha": commit, "event": "push", "branch": "main"},
                 key="workflow_runs",
             )
-            ci = [r for r in runs if r.get("path") == CI_WORKFLOW_PATH]
+            ci = [
+                r
+                for r in runs
+                if r.get("path") == CI_WORKFLOW_PATH
+                and r.get("event") == "push"
+                and r.get("head_branch") == "main"
+                and r.get("head_sha") == commit
+                and (r.get("head_repository") or {}).get("full_name") == repo
+            ]
             if not ci:
                 return [f"{who}: no ci.yml run on main for {commit} in {repo}"]
             newest = max(

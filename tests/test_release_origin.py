@@ -29,13 +29,18 @@ def pr(merged_at="2026-01-01T00:00:00Z", base="main", merge_sha=C):
     }
 
 
-def run(conclusion="success", status="completed", n=1, path=ro.CI_WORKFLOW_PATH):
+def run(conclusion="success", status="completed", n=1, path=ro.CI_WORKFLOW_PATH, **kw):
     return {
         "path": path,
+        "event": "push",
+        "head_branch": "main",
+        "head_sha": C,
+        "head_repository": {"full_name": REPO},
         "status": status,
         "conclusion": conclusion,
         "run_number": n,
         "created_at": f"2026-01-01T00:00:{n:02d}Z",
+        **kw,
     }
 
 
@@ -84,13 +89,29 @@ def test_red_ci_refuses():
 
 
 def test_tag_triggered_run_does_not_count():
-    # The API filter (event=push, branch=main) excludes it; a stray run with
-    # another workflow path must not count either.
+    tag_run = run(head_branch="v1.1.0")
+    one(check(api(runs=[tag_run])), "no ci.yml run on main")
+
+
+def test_other_workflow_or_no_runs_do_not_count():
     one(
         check(api(runs=[run(path=".github/workflows/other.yml")])),
         "no ci.yml run on main",
     )
     one(check(api(runs=[])), "no ci.yml run on main")
+
+
+def test_non_push_event_does_not_count():
+    one(check(api(runs=[run(event="pull_request")])), "no ci.yml run on main")
+
+
+def test_run_from_other_repo_does_not_count():
+    fork = run(head_repository={"full_name": "someone/empire-pack-x"})
+    one(check(api(runs=[fork])), "no ci.yml run on main")
+
+
+def test_run_for_other_sha_does_not_count():
+    one(check(api(runs=[run(head_sha=OTHER)])), "no ci.yml run on main")
 
 
 def test_run_query_filters_on_main_push():
