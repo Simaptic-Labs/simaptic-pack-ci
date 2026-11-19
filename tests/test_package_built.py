@@ -346,8 +346,16 @@ def _make_untracked(root, rel):
 def test_declared_built_paths_includes_prebuilt(tmp_path):
     root = _prebuilt_pack(tmp_path)
     _git(root, "tag", "v1.0.0")
+    built = _make_untracked(root, "pack/module_source/csharp/prebuilt/RunCoff.exe")
+    manifest = _manifest(tmp_path, [built.as_posix()])
     out = tmp_path / "dist"
-    assert package.main([str(root), "--tag", "v1.0.0", "--out", str(out)]) == 0
+    assert (
+        package.main(
+            [str(root), "--tag", "v1.0.0", "--out", str(out),
+             "--built-manifest", str(manifest)]
+        )
+        == 0
+    )
     archive = (out / "cs_pack-1.0.0.tar.gz").read_bytes()
     assert package.declared_built_paths(archive) == {
         "module_source/csharp/prebuilt/RunCoff.exe"
@@ -381,3 +389,27 @@ def test_check_built_rejects_dotdot_exe(tmp_path):
     built = Path("pack/module_source/csharp/prebuilt/../x.exe")
     problems = package.check_built(root, [built])
     assert any("parent-dir traversal" in p for p in problems)
+
+
+
+def test_tarball_includes_built_prebuilt_exe(tmp_path, capsys):
+    root = _prebuilt_pack(tmp_path)
+    _git(root, "tag", "v1.0.0")
+    built = _make_untracked(root, "pack/module_source/csharp/prebuilt/RunCoff.exe")
+    manifest = _manifest(tmp_path, [built.as_posix()])
+    out = tmp_path / "dist"
+    rc = package.main(
+        [str(root), "--tag", "v1.0.0", "--out", str(out),
+         "--built-manifest", str(manifest)]
+    )
+    assert rc == 0, capsys.readouterr().err
+    members = _members((out / "cs_pack-1.0.0.tar.gz").read_bytes())
+    assert "module_source/csharp/prebuilt/RunCoff.exe" in members
+
+
+def test_packaging_fails_when_prebuilt_not_built(tmp_path, capsys):
+    root = _prebuilt_pack(tmp_path)
+    _git(root, "tag", "v1.0.0")
+    rc = package.main([str(root), "--tag", "v1.0.0", "--out", str(tmp_path / "dist")])
+    assert rc != 0
+    assert "csharp/prebuilt/RunCoff.exe" in capsys.readouterr().err

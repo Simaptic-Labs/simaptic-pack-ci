@@ -412,3 +412,45 @@ def test_main_prebuilt_manifest_flag(tmp_path, monkeypatch):
     )
     beacon_sha = hashlib.sha256((BEACON / "rebuilt.o").read_bytes()).hexdigest()
     assert f"beacon_compatibility.o sha256={beacon_sha}" in text
+
+
+def test_main_manifest_lists_libraries_before_prebuilt_dir(tmp_path, monkeypatch):
+    engine = _engine(tmp_path)
+    repo, _ = _prebuilt_pack(tmp_path)
+    _fake_run(monkeypatch, None)
+    eng = tmp_path / "engine.manifest"
+    args = [str(repo), "--engine", str(engine), "--manifest", str(eng)]
+    assert (
+        compile_csharp.main(args + ["--prebuilt-manifest", str(tmp_path / "pre")]) == 0
+    )
+    hidden = [
+        line for line in eng.read_text().splitlines() if line.startswith("bundled")
+    ]
+    assert len(hidden) == 1
+    assert "CS_COFFLoader" in hidden[0]
+    assert "prebuilt" not in hidden[0]
+
+
+def test_main_modules_compiled_ignores_prebuilt_problems(tmp_path, monkeypatch):
+    engine = _engine(tmp_path)
+    repo, program = _prebuilt_pack(tmp_path)
+    other = _coff(symbols=[("not_in_blob", 1, 2)])
+    program.write_text(
+        "class P {\n" + LITERAL.format(base64.b64encode(other).decode()) + "}\n"
+    )
+    _fake_run(monkeypatch, None)
+    eng = tmp_path / "engine.manifest"
+    rc = compile_csharp.main(
+        [
+            str(repo),
+            "--engine",
+            str(engine),
+            "--prebuilt-manifest",
+            str(tmp_path / "pre"),
+            "--manifest",
+            str(eng),
+        ]
+    )
+    assert rc != 0
+    expected = len(compile_csharp.modules_to_compile(repo, release=False))
+    assert f"modules compiled: {expected}\n" in eng.read_text()

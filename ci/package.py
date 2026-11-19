@@ -386,6 +386,41 @@ def check_csharp_libraries(archive: bytes) -> list[str]:
     return sorted(set(problems))
 
 
+def check_csharp_prebuilt(archive: bytes) -> list[str]:
+    """Every module YAML's ``csharp.Prebuilt`` resolves inside the archive to
+    ``<module_source_dir>/<path>``, so a module never ships naming an artifact
+    the CI build did not produce."""
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+        members = [m for m in tar.getmembers() if m.isfile()]
+        names = {m.name for m in members}
+        plugin_cfg: dict = {}
+        for m in members:
+            if m.name == "plugin.yaml":
+                plugin_cfg = yaml.safe_load(tar.extractfile(m).read()) or {}
+                break
+        modules_dir = plugin_cfg.get("modules_dir") or "modules"
+        source_dir = plugin_cfg.get("module_source_dir") or "module_source"
+        problems: list[str] = []
+        for m in members:
+            if not (
+                m.name.startswith(modules_dir + "/")
+                and m.name.endswith((".yaml", ".yml"))
+            ):
+                continue
+            try:
+                doc = yaml.safe_load(tar.extractfile(m).read()) or {}
+            except yaml.YAMLError:
+                continue  # check_bof_objects reports YAML errors
+            csharp = doc.get("csharp") if isinstance(doc, dict) else None
+            prebuilt = csharp.get("Prebuilt") if isinstance(csharp, dict) else None
+            if prebuilt and f"{source_dir}/{prebuilt}" not in names:
+                problems.append(
+                    f"{m.name}: csharp.Prebuilt {prebuilt!r} has no file at "
+                    f"{source_dir}/{prebuilt} in the tarball"
+                )
+    return sorted(set(problems))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("pack_dir", type=Path)
@@ -444,6 +479,7 @@ def main(argv: list[str] | None = None) -> int:
         problems = check_against_git(repo, args.tag, archive, built_names)
         problems += check_bof_objects(archive)
         problems += check_csharp_libraries(archive)
+        problems += check_csharp_prebuilt(archive)
     except CIError as e:
         return report([str(e)])
     if problems:
