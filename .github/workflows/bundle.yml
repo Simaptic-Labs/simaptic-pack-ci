@@ -6,7 +6,7 @@ name: Bundle cut
 # and opens the rolling core pin PR (bundle/core_pin.py; a bot never merges it).
 # `core-pin-only` skips the cut and publish and pins an already published ref.
 # When the newest empire-default does not pin the selection (cut.py exit 2) the
-# cut dispatches empire-default-sponsors bump.yml and stops cleanly.
+# cut dispatches empire-default bump.yml and stops cleanly.
 # Credentials (R3): a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner BC-SECURITY),
 # one least-privilege installation token per job and purpose, never GITHUB_TOKEN
 # cross-repo. In the cut, one minted, read-only token clones Empire, the registry,
@@ -18,7 +18,7 @@ name: Bundle cut
 # minted after the scrub and handed to cut.py alone, which strips it from the
 # environment of the pack code it runs. The publish token writes empire-module-bundle
 # only; the core token writes Empire-Sponsors only; the bump dispatch token holds
-# actions:write on empire-default-sponsors only. Publish and core pin never run
+# actions:write on empire-default only. Publish and core pin never run
 # pack code.
 on:
   workflow_dispatch:
@@ -172,14 +172,14 @@ jobs:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
           owner: BC-SECURITY
-          repositories: empire-default-sponsors
+          repositories: empire-default
           permission-actions: write
       - name: Dispatch the empire-default bump
         if: steps.cut.outputs.rc == '2'
         env:
           GH_TOKEN: ${{ steps.bump-token.outputs.token }}
         run: |
-          gh workflow run bump.yml --repo BC-SECURITY/empire-default-sponsors --ref main
+          gh workflow run bump.yml --repo BC-SECURITY/empire-default --ref main
           echo "::notice::release needed; dispatched bump"
       - name: Name the cut ref
         id: ref
@@ -291,8 +291,10 @@ jobs:
             sha=$(awk '{print $1; exit}' sha/registry.yaml.sha256)
           else
             ref="$CUT_REF"
-            sha=$(python3 -I -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["sha256"])' \
+            read -r hand_ref sha < <(python3 -I -c 'import sys, yaml; d = yaml.safe_load(open(sys.argv[1])); print(d["ref"], d["sha256"])' \
               "bundle-out/$ref/handoff.yaml")
+            [ "$hand_ref" = "$ref" ] \
+              || { echo "::error::handoff.yaml ref $hand_ref differs from the cut ref $ref"; exit 1; }
           fi
           printf '%s' "$sha" | grep -Eq '^[0-9a-f]{64}$' \
             || { echo "::error::no valid registry sha256 for bundle-$ref"; exit 1; }
