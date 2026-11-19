@@ -20,7 +20,6 @@ Ported from Empire core's ``empire/test/test_compile_csharp.py`` (PR 5c).
 
 import argparse
 import base64
-import codecs
 import hashlib
 import re
 import shutil
@@ -263,9 +262,8 @@ def _embed_rebuilt_beacon(temp_root: Path, log: list[str]) -> list[str]:
     rebuilt, error = _rebuild_beacon(loader)
     if rebuilt is None:
         return [f"beacon_compatibility.o: build failed: {_summary(error)}"]
-    raw = program.read_bytes()
-    encoding = "utf-8-sig" if raw.startswith(codecs.BOM_UTF8) else "utf-8"
-    source = raw.decode(encoding)
+    # Bytes, not text: keeps any BOM (as \ufeff) and CRLF line endings intact.
+    source = program.read_bytes().decode("utf-8")
     committed = BEACON_LITERAL.search(source)
     if committed is None:
         return [f"{COFF_LOADER}/CoffLoader/Program.cs: no beacon_data literal"]
@@ -281,7 +279,7 @@ def _embed_rebuilt_beacon(temp_root: Path, log: list[str]) -> list[str]:
             "same machine and external symbols",
             file=sys.stderr,
         )
-    program.write_bytes(embed_beacon(source, rebuilt).encode(encoding))
+    program.write_bytes(embed_beacon(source, rebuilt).encode("utf-8"))
     log.append(f"beacon_compatibility.o sha256={_sha256(rebuilt)}")
     return []
 
@@ -297,6 +295,7 @@ def build_prebuilt(
     """
     log = log if log is not None else []
     base = repo / "pack/module_source"
+    real_base = repo.resolve() / "pack/module_source"
     source_root = base / "csharp"
     problems: list[str] = []
     built: list[str] = []
@@ -326,7 +325,7 @@ def build_prebuilt(
             continue
         declared.add(prebuilt)
         out = base / prebuilt
-        if out.resolve() != repo.resolve() / "pack/module_source" / prebuilt:
+        if out.resolve() != real_base / prebuilt:
             problems.append(
                 f"{label}: Prebuilt {prebuilt!r} must not pass through a symlink"
             )

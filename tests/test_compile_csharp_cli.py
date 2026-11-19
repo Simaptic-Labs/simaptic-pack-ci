@@ -283,10 +283,12 @@ def test_embed_beacon_no_match_raises():
         compile_csharp.embed_beacon("class A {}", b"x")
 
 
-def _prebuilt_pack(tmp_path, *, coff=True):
+def _prebuilt_pack(
+    tmp_path, *, coff=True, name="Run", prebuilt="csharp/prebuilt/RunCoff.exe"
+):
     """A pack whose RunCoff-like module declares csharp.Prebuilt."""
-    module = _module("Run", libs=("CS_COFFLoader\\CoffLoader\\",) if coff else ())
-    module["csharp"]["Prebuilt"] = "csharp/prebuilt/RunCoff.exe"
+    module = _module(name, libs=("CS_COFFLoader\\CoffLoader\\",) if coff else ())
+    module["csharp"]["Prebuilt"] = prebuilt
     repo = _pack(tmp_path, {"code_execution/RunCoff": module})
     loader = repo / "pack/module_source/csharp/CS_COFFLoader"
     (loader / "CoffLoader").mkdir(parents=True)
@@ -298,6 +300,14 @@ def _prebuilt_pack(tmp_path, *, coff=True):
         "class P {\n" + LITERAL.format(base64.b64encode(COMMITTED).decode()) + "}\n"
     )
     return repo, program
+
+
+def _mismatch_blob(program):
+    """Commit a beacon blob whose external symbols the rebuilt object lacks."""
+    other = _coff(symbols=[("not_in_blob", 1, 2)])
+    program.write_text(
+        "class P {\n" + LITERAL.format(base64.b64encode(other).decode()) + "}\n"
+    )
 
 
 def _fake_run(monkeypatch):
@@ -314,7 +324,7 @@ def _fake_run(monkeypatch):
         root = Path(args[args.index("--source-root") + 1])
         prog = root / "CS_COFFLoader/CoffLoader/Program.cs"
         if prog.is_file():
-            seen["embedded"].append(prog.read_text())
+            seen["embedded"].append(prog.read_bytes())
         return real(args, **kw)
 
     monkeypatch.setattr(compile_csharp.subprocess, "run", run)
@@ -344,10 +354,7 @@ def test_build_prebuilt_builds_exe_and_lists_it(tmp_path, monkeypatch):
     assert len(seen["gcc"]) == 1
     assert "beacon_object/src/beacon_compatibility.c" in seen["gcc"][0][0]
     # The engine saw the rebuilt object embedded in the temp copy.
-    assert (
-        base64.b64encode((BEACON / "rebuilt.o").read_bytes()).decode()
-        in seen["embedded"][0]
-    )
+    assert base64.b64encode((BEACON / "rebuilt.o").read_bytes()) in seen["embedded"][0]
 
 
 def test_build_prebuilt_never_edits_tracked_program_cs(tmp_path, monkeypatch):
@@ -363,16 +370,13 @@ def test_build_prebuilt_never_edits_tracked_program_cs(tmp_path, monkeypatch):
     )
     compile_csharp.build_prebuilt(repo, engine, tmp_path / "m")
     assert program.read_bytes() == before
-    assert any("EDITED" in text for text in seen["embedded"])
+    assert any(b"EDITED" in text for text in seen["embedded"])
 
 
 def test_build_prebuilt_reports_symbol_mismatch(tmp_path, monkeypatch):
     engine = _engine(tmp_path)
     repo, program = _prebuilt_pack(tmp_path)
-    other = _coff(symbols=[("not_in_blob", 1, 2)])
-    program.write_text(
-        "class P {\n" + LITERAL.format(base64.b64encode(other).decode()) + "}\n"
-    )
+    _mismatch_blob(program)
     _fake_run(monkeypatch)
     problems = compile_csharp.build_prebuilt(repo, engine, tmp_path / "m")
     assert any("not_in_blob" in p for p in problems)
@@ -433,10 +437,7 @@ def test_main_manifest_lists_libraries_before_prebuilt_dir(tmp_path, monkeypatch
 def test_main_modules_compiled_ignores_prebuilt_problems(tmp_path, monkeypatch):
     engine = _engine(tmp_path)
     repo, program = _prebuilt_pack(tmp_path)
-    other = _coff(symbols=[("not_in_blob", 1, 2)])
-    program.write_text(
-        "class P {\n" + LITERAL.format(base64.b64encode(other).decode()) + "}\n"
-    )
+    _mismatch_blob(program)
     _fake_run(monkeypatch)
     eng = tmp_path / "engine.manifest"
     rc = compile_csharp.main(
@@ -457,11 +458,7 @@ def test_main_modules_compiled_ignores_prebuilt_problems(tmp_path, monkeypatch):
 
 def test_build_prebuilt_rejects_non_string_prebuilt(tmp_path):
     engine = _engine(tmp_path)
-    repo, _ = _prebuilt_pack(tmp_path)
-    path = repo / "pack/modules/csharp/code_execution/RunCoff.yaml"
-    doc = yaml.safe_load(path.read_text())
-    doc["csharp"]["Prebuilt"] = True
-    path.write_text(yaml.safe_dump(doc))
+    repo, _ = _prebuilt_pack(tmp_path, prebuilt=True)
     problems = compile_csharp.build_prebuilt(repo, engine, tmp_path / "m")
     assert problems == [
         "code_execution/RunCoff: Prebuilt True must be a .exe under csharp/prebuilt/"
@@ -470,11 +467,7 @@ def test_build_prebuilt_rejects_non_string_prebuilt(tmp_path):
 
 def test_build_prebuilt_removes_partial_output_on_failure(tmp_path, monkeypatch):
     engine = _engine(tmp_path)
-    repo, _ = _prebuilt_pack(tmp_path)
-    path = repo / "pack/modules/csharp/code_execution/RunCoff.yaml"
-    doc = yaml.safe_load(path.read_text())
-    doc["name"] = "PartialMe"
-    path.write_text(yaml.safe_dump(doc))
+    repo, _ = _prebuilt_pack(tmp_path, name="PartialMe")
     _fake_run(monkeypatch)
     manifest = tmp_path / "m"
     problems = compile_csharp.build_prebuilt(repo, engine, manifest)
@@ -490,7 +483,7 @@ def test_build_prebuilt_keeps_program_cs_bom(tmp_path, monkeypatch):
     program.write_bytes(b"\xef\xbb\xbf" + program.read_bytes())
     seen = _fake_run(monkeypatch)
     assert compile_csharp.build_prebuilt(repo, engine, tmp_path / "m") == []
-    assert seen["embedded"][0].startswith("\ufeff")
+    assert seen["embedded"][0].startswith(b"\xef\xbb\xbf")
 
 
 @pytest.mark.parametrize(
@@ -498,12 +491,7 @@ def test_build_prebuilt_keeps_program_cs_bom(tmp_path, monkeypatch):
 )
 def test_build_prebuilt_rejects_non_exe_prebuilt(tmp_path, prebuilt):
     engine = _engine(tmp_path)
-    repo, _ = _prebuilt_pack(tmp_path)
-    (repo / "pack/module_source/csharp/prebuilt").mkdir()
-    path = repo / "pack/modules/csharp/code_execution/RunCoff.yaml"
-    doc = yaml.safe_load(path.read_text())
-    doc["csharp"]["Prebuilt"] = prebuilt
-    path.write_text(yaml.safe_dump(doc))
+    repo, _ = _prebuilt_pack(tmp_path, prebuilt=prebuilt)
     problems = compile_csharp.build_prebuilt(repo, engine, tmp_path / "m")
     assert problems == [
         f"code_execution/RunCoff: Prebuilt {prebuilt!r} must be a .exe under csharp/prebuilt/"
@@ -550,10 +538,7 @@ def test_build_prebuilt_removes_stale_output_when_beacon_check_fails(
 ):
     engine = _engine(tmp_path)
     repo, program = _prebuilt_pack(tmp_path)
-    other = _coff(symbols=[("not_in_blob", 1, 2)])
-    program.write_text(
-        "class P {\n" + LITERAL.format(base64.b64encode(other).decode()) + "}\n"
-    )
+    _mismatch_blob(program)
     stale = repo / "pack/module_source/csharp/prebuilt/RunCoff.exe"
     stale.parent.mkdir()
     stale.write_bytes(b"MZ-stale")
@@ -567,17 +552,7 @@ def test_build_prebuilt_keeps_program_cs_line_endings(tmp_path, monkeypatch):
     engine = _engine(tmp_path)
     repo, program = _prebuilt_pack(tmp_path)
     program.write_bytes(program.read_bytes().replace(b"\n", b"\r\n"))
-    written = []
-    real = compile_csharp.compile_one
-
-    def capture(engine, raw, source_root, out=None):
-        written.append(
-            (source_root / "CS_COFFLoader/CoffLoader/Program.cs").read_bytes()
-        )
-        return real(engine, raw, source_root, out)
-
-    monkeypatch.setattr(compile_csharp, "compile_one", capture)
-    _fake_run(monkeypatch)
+    seen = _fake_run(monkeypatch)
     assert compile_csharp.build_prebuilt(repo, engine, tmp_path / "m") == []
-    assert written[0].count(b"\r\n") == 3  # noqa: PLR2004
-    assert b"\r\r" not in written[0]
+    assert seen["embedded"][0].count(b"\r\n") == 3  # noqa: PLR2004
+    assert b"\r\r" not in seen["embedded"][0]
