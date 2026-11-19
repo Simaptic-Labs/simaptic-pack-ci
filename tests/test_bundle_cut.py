@@ -413,6 +413,60 @@ def test_verify_detects_tree_mismatch(tmp_path, pack_repo):
     assert cut.verify_trees(tree, {"ci-fixture": "1.0.0"}, tmp_path / "nowhere")
 
 
+def _add_to_tarball(archive: Path, name: str, data: bytes) -> None:
+    import gzip  # noqa: PLC0415
+    import io  # noqa: PLC0415
+
+    with tarfile.open(archive) as src:
+        members = [
+            (m, src.extractfile(m).read() if m.isfile() else b"")
+            for m in src.getmembers()
+        ]
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as dst:
+        for member, content in members:
+            dst.addfile(member, io.BytesIO(content))
+        extra = tarfile.TarInfo(name)
+        extra.size = len(data)
+        dst.addfile(extra, io.BytesIO(data))
+    archive.write_bytes(gzip.compress(buffer.getvalue()))
+
+
+def _declare_prebuilt(repo: Path) -> None:
+    """Commit a module YAML declaring csharp.Prebuilt, then re-tag v1.0.0."""
+    module = repo / "pack/modules/powershell/cifix/prebuilt.yaml"
+    module.write_text(
+        "name: prebuilt\ncsharp:\n  Prebuilt: csharp/prebuilt/RunCoff.exe\n"
+    )
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "declare prebuilt")
+    git(repo, "tag", "-f", "v1.0.0")
+
+
+def test_verify_trees_allows_declared_prebuilt(tmp_path, pack_repo):
+    _declare_prebuilt(pack_repo)
+    tree = bundle_tree_for(
+        tmp_path,
+        pack_repo,
+        mutate=lambda a: _add_to_tarball(
+            a, "module_source/csharp/prebuilt/RunCoff.exe", b"MZ"
+        ),
+    )
+    assert cut.verify_trees(tree, {"ci-fixture": "1.0.0"}, pack_repo.parent) == []
+
+
+def test_verify_trees_rejects_undeclared_prebuilt(tmp_path, pack_repo):
+    tree = bundle_tree_for(
+        tmp_path,
+        pack_repo,
+        mutate=lambda a: _add_to_tarball(
+            a, "module_source/csharp/prebuilt/RunCoff.exe", b"MZ"
+        ),
+    )
+    problems = cut.verify_trees(tree, {"ci-fixture": "1.0.0"}, pack_repo.parent)
+    assert any("RunCoff.exe: in the tarball, not in git archive" in p for p in problems)
+
+
 @pytest.mark.skipif(
     not (EMPIRE / "ps-empire").is_file() or not os.environ.get("RUN_BUNDLE_E2E"),
     reason="set EMPIRE_CHECKOUT and RUN_BUNDLE_E2E=1",
