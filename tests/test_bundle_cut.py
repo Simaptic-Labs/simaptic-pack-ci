@@ -167,6 +167,18 @@ def test_select_stays_in_the_pinned_major():
     assert selection == {"pack-a": "1.1.0", "pack-b": "1.0.0"}
 
 
+def test_held_pack_warning_reaches_stderr(tmp_path, capsys):
+    registry = registry_doc()
+    bad = entry("a", "1.2.0")
+    bad["dependencies"] = [{"name": "pack-b", "version": ">=2"}]
+    registry["plugins"][0]["versions"].append(bad)
+    run_cut(tmp_path, registry, "--current-ref", "1.1.0")  # unchanged: stops
+    assert (
+        "warning: pack-a held at 1.1.0: pack-b >=2 unsatisfied"
+        in capsys.readouterr().err
+    )
+
+
 def test_a_ref_is_never_rebuilt(tmp_path, capsys):
     out = tmp_path / "out"
     (out / "1.1.0").mkdir(parents=True)

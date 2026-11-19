@@ -55,7 +55,7 @@ def deps_satisfied(entry: dict, pins: dict[str, str]) -> list[str]:
     problems = []
     for dep in entry.get("dependencies") or []:
         name, spec = dep.get("name"), str(dep.get("version") or "")
-        if name in pins and not satisfies(pins[name], spec):
+        if name in pins and spec.strip() and not satisfies(pins[name], spec):
             problems.append(f"{name} {spec}")
     return problems
 
@@ -99,34 +99,37 @@ def select(
             if version_key(v)[0] == major and version_key(v) >= version_key(pin)
         ] or [pin]
     index = {name: 0 for name in names}
-    rejected: set[str] = set()
+    rejected: dict[str, list[str]] = {}  # last unsatisfied deps per pack
     stuck: set[str] = set()
 
     def chosen() -> dict[str, str]:
         return {n: candidates[n][index[n]] for n in names}
 
-    for _ in range(len(names) + 1):
+    # Every pass that changes something advances an index, so the loop ends
+    # within the total candidate count.
+    changed = True
+    while changed:
         changed = False
         for name in names:
             if name in stuck:
                 continue
             entry = entries[name].get(candidates[name][index[name]], {})
             others = {n: v for n, v in chosen().items() if n != name}
-            if not deps_satisfied(entry, others):
+            unsatisfied = deps_satisfied(entry, others)
+            if not unsatisfied:
                 continue
-            rejected.add(name)
+            rejected[name] = unsatisfied
             if index[name] + 1 < len(candidates[name]):
                 index[name] += 1
                 changed = True
             else:
                 stuck.add(name)
-        if not changed:
-            break
     pins = chosen()
     held = {
         name: (
-            f"{name} held at {pins[name]}: no newer in-major version has "
-            "satisfiable dependencies"
+            f"{name} held at {pins[name]}: "
+            + ", ".join(rejected[name])
+            + " unsatisfied"
         )
         for name in names
         if name in rejected

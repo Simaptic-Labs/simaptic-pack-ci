@@ -90,6 +90,30 @@ def test_fallback_never_below_current_pin_holds_with_warning():
     )
     assert sel.pins["bof-trustedsec-sa"] == "1.1.0"
     assert "bof-trustedsec-sa" in sel.held
+    assert sel.held["bof-trustedsec-sa"] == (
+        "bof-trustedsec-sa held at 1.1.0: csharp-core >=2 unsatisfied"
+    )
+
+
+def test_deep_chain_steps_down_until_satisfied():
+    bad = [("csharp-core", ">=2")]
+    registry = reg(
+        csharp_core=[ver("1.1.0")],
+        bof_x=[ver("1.0.0")]
+        + [ver(v, bad) for v in ("1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0")],
+    )
+    sel = selection.select(
+        registry,
+        dset("csharp-core", "bof-x"),
+        {"csharp-core": "1.1.0", "bof-x": "1.0.0"},
+    )
+    assert sel.pins["bof-x"] == "1.0.0"
+    assert "bof-x" in sel.held
+
+
+def test_dependency_without_a_version_is_satisfied():
+    for dep in ({"name": "x"}, {"name": "x", "version": ""}):
+        assert selection.deps_satisfied({"dependencies": [dep]}, {"x": "1.0.0"}) == []
 
 
 def test_dependency_outside_the_set_counts_as_satisfied():
