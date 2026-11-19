@@ -29,6 +29,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_common import report  # noqa: E402
+from package import CSHARP_PREBUILT_PREFIX  # noqa: E402
 
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 START = "<!-- sources:start -->"
@@ -75,7 +76,17 @@ def has_sources(repo: Path) -> bool:
 
 
 def _src_dirs(repo: Path, base: str) -> list[str]:
-    return sorted(p.name for p in (repo / base).iterdir() if p.is_dir())
+    """Vendored-source directories under ``base``.
+
+    The CI-built ``csharp/prebuilt/`` artifact directory (restored before
+    validate) is build output, not vendored source, so it is skipped.
+    """
+    built = Path(CSHARP_PREBUILT_PREFIX.rstrip("/"))
+    return sorted(
+        p.name
+        for p in (repo / base).iterdir()
+        if p.is_dir() and p.relative_to(repo) != built
+    )
 
 
 def _check_entry(label: str, entry: dict, src_dir: Path) -> list[str]:

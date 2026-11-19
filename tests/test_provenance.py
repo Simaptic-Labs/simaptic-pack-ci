@@ -220,3 +220,22 @@ def test_excluded_must_be_a_list(tmp_path):
 def test_has_sources(tmp_path):
     assert provenance.has_sources(_write_csharp_repo(tmp_path, _csharp_upstream()))
     assert not provenance.has_sources(tmp_path / "empty")
+
+
+def test_csharp_prebuilt_artifact_dir_is_not_vendored_source(tmp_path):
+    repo = _write_csharp_repo(tmp_path, _csharp_upstream())
+    _finish_csharp(repo)
+    prebuilt = repo / "pack/module_source/csharp/prebuilt"
+    prebuilt.mkdir()
+    (prebuilt / "RunCoff.exe").write_bytes(b"MZ")
+    assert provenance.check(repo) == []
+    assert "prebuilt" not in provenance.sources_table(repo)
+
+
+def test_other_unlisted_csharp_dir_still_fails_beside_prebuilt(tmp_path):
+    repo = _write_csharp_repo(tmp_path, _csharp_upstream(), libs=("Alpha", "Beta", "Gamma"))
+    _finish_csharp(repo)
+    (repo / "pack/module_source/csharp/prebuilt").mkdir()
+    problems = provenance.check(repo)
+    assert any("csharp/Gamma" in p and "no entry" in p for p in problems)
+    assert not any("prebuilt" in p for p in problems)
