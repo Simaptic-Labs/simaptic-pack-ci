@@ -58,13 +58,15 @@ def get_release(api, repo: str, ref: str) -> dict | None:
 
 
 def asset_digests(api, release: dict) -> dict[str, str]:
-    out = {}
+    """name -> sha256. A repeated name maps to a marker that equals no digest."""
+    out: dict[str, str] = {}
     for asset in release.get("assets", []):
-        digest = asset.get("digest")
+        name, digest = asset["name"], asset.get("digest")
         if digest and digest.startswith("sha256:"):
-            out[asset["name"]] = digest.removeprefix("sha256:")
+            value = digest.removeprefix("sha256:")
         else:
-            out[asset["name"]] = hashlib.sha256(api.download(asset["url"])).hexdigest()
+            value = hashlib.sha256(api.download(asset["url"])).hexdigest()
+        out[name] = f"duplicate:{out[name]},{value}" if name in out else value
     return out
 
 
@@ -83,14 +85,27 @@ def publish(api, repo: str, ref: str, out_dir: Path) -> int:
     data = {n: (src / n).read_bytes() for n in names}
     local = {n: hashlib.sha256(b).hexdigest() for n, b in data.items()}
 
-    release = get_release(api, repo, ref)
-    existing = None if release is None else asset_digests(api, release)
+    existing = existing_assets(api, repo, ref)
+    if existing is None:
+        tag = f"bundle-{ref}"
+        clash = [
+            r
+            for r in api.get_all(f"/repos/{repo}/releases")
+            if r.get("tag_name") == tag
+        ]
+        if clash:
+            kind = "draft release" if clash[0].get("draft") else "release"
+            print(
+                f"refusing: a {kind} for {tag} already exists but is not visible by tag"
+            )
+            return 1
     plan = plan_publish(existing, local)
     if plan.conflicts:
         for name in plan.conflicts:
             print(f"conflict: {name} differs from the published bundle-{ref}")
         print("refusing: a published bundle ref is never rebuilt")
         return 1
+    release = None
     if plan.create_release:
         release = api.post(
             f"/repos/{repo}/releases",
@@ -103,6 +118,8 @@ def publish(api, repo: str, ref: str, out_dir: Path) -> int:
             },
         )
         print(f"created release bundle-{ref}")
+    if plan.upload and release is None:
+        release = get_release(api, repo, ref)
     for name in plan.upload:
         ctype = "application/gzip" if name.endswith(".tar.gz") else "text/plain"
         api.upload(release["upload_url"], name, data[name], ctype)

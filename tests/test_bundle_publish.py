@@ -123,6 +123,7 @@ def test_publish_creates_release_and_uploads_three(tmp_path):
     api = FakeGhApi(
         {
             ("GET", TAG_PATH): GhApiError(404, TAG_PATH, "Not Found"),
+            ("GET_ALL", f"/repos/{REPO}/releases"): [],
             ("POST", f"/repos/{REPO}/releases"): {"upload_url": UPLOAD_URL},
             **{("UPLOAD", UPLOAD_URL): {}},
         }
@@ -145,6 +146,7 @@ def test_handoff_not_uploaded(tmp_path):
     api = FakeGhApi(
         {
             ("GET", TAG_PATH): GhApiError(404, TAG_PATH, "Not Found"),
+            ("GET_ALL", f"/repos/{REPO}/releases"): [],
             ("POST", f"/repos/{REPO}/releases"): {"upload_url": UPLOAD_URL},
             ("UPLOAD", UPLOAD_URL): {},
         }
@@ -193,4 +195,32 @@ def test_publish_conflict_uploads_nothing(tmp_path, capsys):
     api = FakeGhApi({("GET", TAG_PATH): {"upload_url": UPLOAD_URL, "assets": assets}})
     assert publish.publish(api, REPO, REF, tmp_path) == 1
     assert NAMES[0] in capsys.readouterr().out
+    assert not [c for c in api.calls if c[0] in ("UPLOAD", "POST")]
+
+
+def test_existing_draft_refuses_without_create(tmp_path, capsys):
+    write_out(tmp_path)
+    api = FakeGhApi(
+        {
+            ("GET", TAG_PATH): GhApiError(404, TAG_PATH, "Not Found"),
+            ("GET_ALL", f"/repos/{REPO}/releases"): [
+                {"tag_name": "bundle-1.3.0", "draft": False},
+                {"tag_name": "bundle-1.4.0", "draft": True},
+            ],
+        }
+    )
+    assert publish.publish(api, REPO, REF, tmp_path) == 1
+    assert "draft" in capsys.readouterr().out
+    assert not [c for c in api.calls if c[0] in ("UPLOAD", "POST")]
+
+
+def test_duplicate_asset_name_is_conflict(tmp_path):
+    files = write_out(tmp_path)
+    good = {"name": NAMES[0], "digest": "sha256:" + sha(files[NAMES[0]])}
+    bad = {"name": NAMES[0], "digest": "sha256:" + "0" * 64}
+    rest = [{"name": n, "digest": "sha256:" + sha(files[n])} for n in NAMES[1:]]
+    api = FakeGhApi(
+        {("GET", TAG_PATH): {"upload_url": UPLOAD_URL, "assets": [bad, good, *rest]}}
+    )
+    assert publish.publish(api, REPO, REF, tmp_path) == 1
     assert not [c for c in api.calls if c[0] in ("UPLOAD", "POST")]
