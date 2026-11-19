@@ -139,6 +139,32 @@ def major_bump(plugin: dict, changelog: str, pr: MajorPr) -> tuple[dict, str, st
     )
 
 
+def _append_dependency(lines: list[str], dep: dict) -> None:
+    """Add ``dep`` after the last entry of the ``dependencies:`` list, in the
+    indentation of the existing entries."""
+    start = next(
+        (i for i, ln in enumerate(lines) if ln.startswith("dependencies:")), None
+    )
+    if start is None:
+        raise CIError("plugin.yaml: no dependencies: list to add a pack to")
+    end = start + 1
+    while end < len(lines) and (lines[end][:1] in (" ", "-", "\t", "\n")):
+        end += 1
+    while end > start + 1 and not lines[end - 1].strip():
+        end -= 1
+    first = next(
+        (m for ln in lines[start + 1 : end] if (m := re.match(r"(\s*)- name:", ln))),
+        None,
+    )
+    indent = first.group(1) if first else "  "
+    if not lines[end - 1].endswith("\n"):
+        lines[end - 1] += "\n"
+    lines[end:end] = [
+        f"{indent}- name: {dep['name']}\n",
+        f"{indent}  version: {dep['version']}\n",
+    ]
+
+
 def render_plugin(text: str, new: dict) -> str:
     """``text`` with only the ``version:`` values of ``new`` swapped in: the
     top-level version and each dependency's pin."""
@@ -157,7 +183,8 @@ def render_plugin(text: str, new: dict) -> str:
             None,
         )
         if idx is None:
-            raise CIError(f"plugin.yaml: no dependency entry for {dep['name']}")
+            _append_dependency(lines, dep)
+            continue
         for j in range(idx + 1, len(lines)):
             if re.match(r"\s*- ", lines[j]):
                 break
@@ -204,10 +231,14 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--prs", default="{}")
         if name == "apply-major":
             p.add_argument("--pack", required=True)
+            p.add_argument("--major", type=int, required=True)
     args = parser.parse_args(argv)
     try:
         repo, text, plugin, log, dset, registry = _load(args)
         if args.cmd == "routine":
+            held = select(registry, dset, _pins(plugin)).held
+            for text_ in held.values():
+                print(f"warning: {text_}", file=sys.stderr)
             result = routine_bump(plugin, log, registry, dset, json.loads(args.links))
             if result is None:
                 print("unchanged")
@@ -223,6 +254,10 @@ def main(argv: list[str] | None = None) -> int:
         pr = next((p for p in major_prs(selection, {}) if p.pack == args.pack), None)
         if pr is None:
             raise CIError(f"{args.pack}: no newer major available")
+        if pr.major != args.major:
+            raise CIError(
+                f"{args.pack}: newest higher major is {pr.major}, not {args.major}"
+            )
         new, log, version = major_bump(plugin, log, pr)
         _write(repo, text, new, log)
         print(f"version={version}")

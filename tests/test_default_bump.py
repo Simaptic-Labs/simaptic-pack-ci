@@ -186,6 +186,59 @@ def test_cli_majors_and_apply_major(tmp_path, capsys):
     assert out == [
         {"pack": "alpha", "major": 2, "version": "2.0.0", "branch": "bot/major-alpha-2"}
     ]
-    assert default_bump.main(["apply-major", *base, "--pack", "alpha"]) == 0
+    assert (
+        default_bump.main(["apply-major", *base, "--pack", "alpha", "--major", "2"])
+        == 0
+    )
     assert capsys.readouterr().out.strip() == "version=2.0.0"
     assert "==2.0.0" in (repo / "pack" / "plugin.yaml").read_text()
+
+
+def test_changelog_added_bullet_for_new_pack():
+    registry = reg(alpha=["1.0.0"], beta=["1.0.0"], gamma=["1.2.0"])
+    p = plugin(alpha="1.0.0", beta="1.0.0")
+    dset = {"packs": ["alpha", "beta", "gamma"]}
+    new, log, version = default_bump.routine_bump(p, CHANGELOG, registry, dset, {})
+    assert version == "1.5.0"
+    assert pins_of(new)["gamma"] == "==1.2.0"
+    assert "- `gamma` added at `==1.2.0`.\n" in log
+
+
+def test_routine_new_pack_appended_cli(tmp_path, capsys):
+    repo, regfile = _repo(
+        tmp_path, reg(alpha=["1.0.0"], beta=["1.0.0"], gamma=["1.2.0"])
+    )
+    (repo / "default-set.yaml").write_text(
+        yaml.safe_dump({"packs": ["alpha", "beta", "gamma"]})
+    )
+    args = ["routine", "--repo", str(repo), "--registry", str(regfile)]
+    assert default_bump.main(args) == 0
+    assert capsys.readouterr().out.strip() == "version=1.5.0"
+    text = (repo / "pack" / "plugin.yaml").read_text()
+    assert text.endswith(
+        "  - name: beta\n    version: ==1.0.0\n  - name: gamma\n    version: ==1.2.0\n"
+    )
+    assert "version: 1.5.0" in text
+    assert "added at `==1.2.0`" in (repo / "CHANGELOG.md").read_text()
+
+
+def test_routine_prints_held_warning(tmp_path, capsys):
+    registry = reg(alpha=["1.0.0", "1.0.1"], beta=["1.0.0", "1.0.1"])
+    registry["plugins"][0]["versions"][1]["dependencies"] = [
+        {"name": "beta", "version": "==1.0.0"}
+    ]
+    registry["plugins"][1]["versions"][1]["dependencies"] = [
+        {"name": "alpha", "version": "==9.9.9"}
+    ]
+    repo, regfile = _repo(tmp_path, registry)
+    args = ["routine", "--repo", str(repo), "--registry", str(regfile)]
+    default_bump.main(args)
+    assert "warning: " in capsys.readouterr().err
+
+
+def test_apply_major_refuses_other_major(tmp_path, capsys):
+    repo, regfile = _repo(tmp_path, reg(alpha=["1.0.0", "3.0.0"], beta=["1.0.0"]))
+    args = ["apply-major", "--repo", str(repo), "--registry", str(regfile)]
+    assert default_bump.main([*args, "--pack", "alpha", "--major", "2"]) == 1
+    assert "not 2" in capsys.readouterr().err
+    assert "==1.0.0" in (repo / "pack" / "plugin.yaml").read_text()
