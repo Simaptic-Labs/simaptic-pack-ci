@@ -486,6 +486,44 @@ def test_published_pack_entry_is_unchanged(tmp_path, capsys):
     }
 
 
+def _publish_single(tmp_path, config, capsys):
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    (pack / "plugin.yaml").write_text(yaml.safe_dump(config))
+    registry = tmp_path / "registry.yaml"
+    assert _publish(tmp_path, tmp_path, registry, capsys) == 0
+    doc = yaml.safe_load(registry.read_text())
+    return doc, doc["plugins"][0]["versions"][0]
+
+
+def test_published_content_pack_entry_carries_dependencies(tmp_path, capsys):
+    deps = [{"name": "csharp-core", "version": ">=1.1.0"}]
+    doc, entry = _publish_single(
+        tmp_path,
+        {
+            "name": "bof-a",
+            "version": "1.0.0",
+            "modules_dir": "modules",
+            "dependencies": deps,
+        },
+        capsys,
+    )
+    assert entry["contents"] == ["modules"]
+    assert entry["dependencies"] == deps
+    assert check.check_form(doc, local=False) == []
+    entry["dependencies"][0]["registry"] = "other"
+    assert any("sets registry" in p for p in check.check_form(doc, local=False))
+
+
+def test_published_content_pack_without_dependencies_has_no_key(tmp_path, capsys):
+    _, entry = _publish_single(
+        tmp_path,
+        {"name": "bof-a", "version": "1.0.0", "modules_dir": "modules"},
+        capsys,
+    )
+    assert "dependencies" not in entry
+
+
 def test_bof_pack_in_registry_empire_default_entry_ok(reg, capsys):
     """Plan 3 Task 8: BOF packs may be dependencies of the registry's
     empire-default metapackage. The form check used to reject bof-*; it
