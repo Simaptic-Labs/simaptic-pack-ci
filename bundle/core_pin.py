@@ -173,9 +173,22 @@ def release_links(registry: dict, pins: dict[str, str]) -> dict[str, str]:
     return links
 
 
-def _run(args: list[str], *, cwd=None, env=None) -> str:
+REF_RE = re.compile(r"\d+\.\d+\.\d+")
+SHA_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def _checked(pattern: re.Pattern, what: str):
+    def check(value: str) -> str:
+        if not pattern.fullmatch(value):
+            raise argparse.ArgumentTypeError(f"{value!r} is not {what}")
+        return value
+
+    return check
+
+
+def _run(args: list[str], *, cwd=None, env=None, check: bool = True) -> str:
     done = subprocess.run(  # noqa: S603 - fixed git argv
-        args, cwd=cwd, env=env, check=True, capture_output=True, text=True
+        args, cwd=cwd, env=env, check=check, capture_output=True, text=True
     )
     return done.stdout
 
@@ -185,17 +198,29 @@ def _push_env(token: str) -> dict[str, str]:
     cred = base64.b64encode(f"x-access-token:{token}".encode()).decode()
     return {
         **os.environ,
-        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_COUNT": "2",
+        # An empty value resets any extraheader the clone's config persisted.
         "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
-        "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {cred}",
+        "GIT_CONFIG_VALUE_0": "",
+        "GIT_CONFIG_KEY_1": "http.https://github.com/.extraheader",
+        "GIT_CONFIG_VALUE_1": f"AUTHORIZATION: basic {cred}",
     }
 
 
-def _show(run, empire: str, rev: str) -> str | None:
+def _show(run, empire: str, rev: str) -> str:
+    return run(["git", "-C", empire, "show", f"{rev}:{CONFIG_PATH}"])
+
+
+def _fetch(run, empire: str, branch: str, env: dict, *, may_be_missing: bool) -> bool:
+    """Fetch ``origin/<branch>``; False only when the remote has no such branch."""
+    refspec = f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
     try:
-        return run(["git", "-C", empire, "show", f"{rev}:{CONFIG_PATH}"])
-    except subprocess.CalledProcessError:
-        return None
+        run(["git", "-C", empire, "fetch", "origin", refspec], env=env)
+    except subprocess.CalledProcessError as e:
+        if may_be_missing and "couldn't find remote ref" in (e.stderr or ""):
+            return False
+        raise
+    return True
 
 
 def _find_pr(api) -> dict | None:
@@ -241,12 +266,17 @@ def _build_branch(run, empire: str, ref: str, files: tuple[str, str], token: str
                 env=_push_env(token),
             )
         finally:
-            run(["git", "-C", empire, "worktree", "remove", "--force", tree])
+            run(
+                ["git", "-C", empire, "worktree", "remove", "--force", tree],
+                check=False,
+            )
 
 
 def main(argv: list[str] | None = None, *, api=None, run=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    for flag in ("ref", "sha256", "empire", "old-registry", "new-registry", "run-url"):
+    ap.add_argument("--ref", required=True, type=_checked(REF_RE, "X.Y.Z"))
+    ap.add_argument("--sha256", required=True, type=_checked(SHA_RE, "64 hex digits"))
+    for flag in ("empire", "old-registry", "new-registry", "run-url"):
         ap.add_argument(f"--{flag}", required=True)
     args = ap.parse_args(argv)
     run = run or _run
@@ -257,15 +287,17 @@ def main(argv: list[str] | None = None, *, api=None, run=None) -> int:
             return 2
         api = GhApi(token)
 
-    v8_text = _show(run, args.empire, f"origin/{BASE}")
-    if v8_text is None:
-        print(f"cannot read {CONFIG_PATH} at origin/{BASE}", file=sys.stderr)
-        return 1
-    v8_ref = config_ref(v8_text)
-    branch_text = _show(run, args.empire, f"origin/{BRANCH}")
-    branch_ref = config_ref(branch_text) if branch_text else None
+    env = _push_env(token)
+    _fetch(run, args.empire, BASE, env, may_be_missing=False)
+    v8_ref = config_ref(_show(run, args.empire, f"origin/{BASE}"))
+    has_branch = _fetch(run, args.empire, BRANCH, env, may_be_missing=True)
+    branch_ref = (
+        config_ref(_show(run, args.empire, f"origin/{BRANCH}")) if has_branch else None
+    )
     pr = _find_pr(api) if branch_ref else None
     action = pin_action(branch_ref, v8_ref, args.ref, pr and pr.get("mergeable"))
+    if action == "noop" and pr is None:
+        action = "open"  # the branch is right but its PR is missing: repair it
     if action == "refuse":
         print(
             f"refusing bundle-{args.ref}: {BASE} pins {v8_ref}, {BRANCH} pins {branch_ref}",

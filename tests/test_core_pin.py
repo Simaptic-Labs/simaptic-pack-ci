@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
@@ -151,42 +152,195 @@ def test_default_pins_and_links():
         core_pin.default_pins({"plugins": []})
 
 
-def test_cli_opens_pr_with_git_mocked(tmp_path, monkeypatch):
-    import yaml
+PULLS = "/repos/BC-SECURITY/Empire-Sponsors/pulls"
 
-    monkeypatch.setenv("GITHUB_TOKEN_CORE", "t")
-    (tmp_path / "old.yaml").write_text(yaml.safe_dump(_registry({"b": "1.0.1"})))
-    (tmp_path / "new.yaml").write_text(yaml.safe_dump(_registry({"b": "1.1.0"})))
-    calls = []
 
-    def run(args, *, cwd=None, env=None):
-        calls.append(args)
-        if args[3] == "show":
-            if "origin/bot/bundle-pin" in args[4]:
-                raise subprocess.CalledProcessError(128, args)
-            return CONFIG
-        if "worktree" in args and "add" in args:
-            tree = Path(args[args.index("add") + 3])
-            cfg = tree / core_pin.CONFIG_PATH
+def _config_with(ref):
+    return CONFIG.replace('ref: str = "1.4.0"', f'ref: str = "{ref}"')
+
+
+class FakeGit:
+    """Stands in for ``core_pin._run``; records every call."""
+
+    def __init__(self, v8="1.4.0", branch=None, fetch_error=None):
+        self.v8, self.branch, self.fetch_error = v8, branch, fetch_error
+        self.calls = []  # (args, env, check)
+        self.tree = None
+
+    def __call__(self, args, *, cwd=None, env=None, check=True):
+        self.calls.append((args, env, check))
+        sub = args[3]
+        if sub == "fetch":
+            if self.fetch_error and self.fetch_error[0] in args[-1]:
+                raise subprocess.CalledProcessError(
+                    128, args, stderr=self.fetch_error[1]
+                )
+            if args[-1].endswith("bot/bundle-pin") and self.branch is None:
+                raise subprocess.CalledProcessError(
+                    128, args, stderr="fatal: couldn't find remote ref bot/bundle-pin"
+                )
+        elif sub == "show":
+            return _config_with(self.branch if "bundle-pin" in args[4] else self.v8)
+        elif sub == "worktree" and args[4] == "add":
+            self.tree = Path(args[args.index("add") + 3])
+            cfg = self.tree / core_pin.CONFIG_PATH
             cfg.parent.mkdir(parents=True)
             cfg.write_text(CONFIG)
-            (tree / "CHANGELOG.md").write_text((FIX / "CHANGELOG_v8.md").read_text())
+            (self.tree / "CHANGELOG.md").write_text(
+                (FIX / "CHANGELOG_v8.md").read_text()
+            )
         return ""
 
-    api = FakeGhApi(
-        {
-            ("GET", "/repos/BC-SECURITY/Empire-Sponsors/pulls"): [],
-            ("POST", "/repos/BC-SECURITY/Empire-Sponsors/pulls"): {"number": 9},
-        }
-    )
-    argv = [
-        "--ref", "1.4.1", "--sha256", NEW_SHA, "--empire", "/clone",
-        "--old-registry", str(tmp_path / "old.yaml"),
-        "--new-registry", str(tmp_path / "new.yaml"), "--run-url", "https://run",
+    def named(self, *words):
+        return [c for c in self.calls if all(w in c[0] for w in words)]
+
+
+@pytest.fixture
+def cli(tmp_path, monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN_CORE", "SECRET-TOKEN")
+    (tmp_path / "old.yaml").write_text(yaml.safe_dump(_registry({"b": "1.0.1"})))
+    (tmp_path / "new.yaml").write_text(yaml.safe_dump(_registry({"b": "1.1.0"})))
+
+    def argv(ref="1.4.1", sha=NEW_SHA):
+        return [
+            "--ref", ref, "--sha256", sha, "--empire", "/clone",
+            "--old-registry", str(tmp_path / "old.yaml"),
+            "--new-registry", str(tmp_path / "new.yaml"),
+            "--run-url", "https://run",
+        ]  # fmt: skip
+
+    return argv
+
+
+def _api(prs=(), mergeable=True):
+    responses = {("GET", PULLS): list(prs), ("POST", PULLS): {"number": 9}}
+    for pr in prs:
+        responses[("GET", f"{PULLS}/{pr['number']}")] = {**pr, "mergeable": mergeable}
+        responses[("PATCH", f"{PULLS}/{pr['number']}")] = {}
+    return FakeGhApi(responses)
+
+
+def _methods(api):
+    return [m for m, _, _ in api.calls if m in ("POST", "PATCH")]
+
+
+def test_cli_opens_pr(cli):
+    git, api = FakeGit(), _api()
+    assert core_pin.main(cli(), api=api, run=git) == 0
+    post = next(c for c in api.calls if c[0] == "POST")
+    assert post[2]["head"] == "bot/bundle-pin"
+    assert post[2]["base"] == "v8"
+    assert git.named("push")
+    assert git.named("commit")[0][0][-2:] == ["-m", "Pin bundle-1.4.1"]
+
+
+def test_cli_refuses_lower_ref(cli, capsys):
+    git, api = FakeGit(branch="1.4.2"), _api([{"number": 3}])
+    assert core_pin.main(cli(), api=api, run=git) == 1
+    assert not git.named("push")
+    assert not _methods(api)
+    assert "refusing" in capsys.readouterr().err
+
+
+def test_cli_noop_with_open_pr(cli):
+    git, api = FakeGit(branch="1.4.1"), _api([{"number": 3}], mergeable=True)
+    assert core_pin.main(cli(), api=api, run=git) == 0
+    assert not git.named("push")
+    assert not _methods(api)
+
+
+def test_cli_noop_without_pr_opens_one(cli):
+    git, api = FakeGit(branch="1.4.1"), _api([])
+    assert core_pin.main(cli(), api=api, run=git) == 0
+    assert _methods(api) == ["POST"]
+    assert git.named("push")
+
+
+def test_cli_rebuilds_unmergeable(cli):
+    git, api = FakeGit(branch="1.4.1"), _api([{"number": 3}], mergeable=False)
+    assert core_pin.main(cli(), api=api, run=git) == 0
+    assert git.named("push")
+    assert _methods(api) == ["PATCH"]
+
+
+def test_cli_update_patches_existing_pr(cli):
+    git, api = FakeGit(branch="1.4.1"), _api([{"number": 3}])
+    assert core_pin.main(cli("1.4.2"), api=api, run=git) == 0
+    assert git.named("push")
+    assert _methods(api) == ["PATCH"]
+
+
+def test_cli_fetches_before_reading_refs(cli):
+    git = FakeGit()
+    core_pin.main(cli(), api=_api(), run=git)
+    kinds = [c[0][3] for c in git.calls]
+    assert kinds.index("fetch") < kinds.index("show")
+    fetched = [c[0][-1] for c in git.named("fetch")]
+    assert fetched == [
+        "+refs/heads/v8:refs/remotes/origin/v8",
+        "+refs/heads/bot/bundle-pin:refs/remotes/origin/bot/bundle-pin",
+    ]
+
+
+def test_cli_fetch_failure_is_loud(cli):
+    git = FakeGit(fetch_error=("bundle-pin", "fatal: unable to access"))
+    with pytest.raises(subprocess.CalledProcessError):
+        core_pin.main(cli(), api=_api(), run=git)
+    assert not git.named("push")
+    git = FakeGit(fetch_error=("v8", "couldn't find remote ref v8"))
+    with pytest.raises(subprocess.CalledProcessError):
+        core_pin.main(cli(), api=_api(), run=git)
+
+
+def test_cli_token_not_in_argv(cli):
+    import base64
+
+    git = FakeGit()
+    core_pin.main(cli(), api=_api(), run=git)
+    cred = base64.b64encode(b"x-access-token:SECRET-TOKEN").decode()
+    for args, _, _ in git.calls:
+        assert not any("SECRET-TOKEN" in a or cred in a for a in args)
+    env = git.named("push")[0][1]
+    assert env["GIT_CONFIG_VALUE_0"] == ""  # resets a persisted extraheader
+    assert cred in env["GIT_CONFIG_VALUE_1"]
+
+
+def test_cli_force_push_refspec_exact(cli):
+    git = FakeGit()
+    core_pin.main(cli(), api=_api(), run=git)
+    pushes = git.named("push")
+    assert len(pushes) == 1
+    assert pushes[0][0][-4:] == [
+        "push", "--force", "origin", "bot/bundle-pin:bot/bundle-pin",
     ]  # fmt: skip
-    assert core_pin.main(argv, api=api, run=run) == 0
-    post = [c for c in api.calls if c[0] == "POST"][0]
-    assert post[2]["head"] == "bot/bundle-pin" and post[2]["base"] == "v8"
-    assert any("push" in c and "--force" in c for c in calls)
-    assert any(c[-2:] == ["-m", "Pin bundle-1.4.1"] for c in calls)
-    assert not any(m == "PATCH" for m, _, _ in api.calls)
+
+
+def test_cli_removes_worktree_when_rewrite_fails(cli, monkeypatch):
+    def boom(*a):
+        raise ValueError("boom")
+
+    monkeypatch.setattr(core_pin, "rewrite_config", boom)
+    git, api = FakeGit(), _api()
+    with pytest.raises(ValueError, match="boom"):
+        core_pin.main(cli(), api=api, run=git)
+    removal = git.named("worktree", "remove")
+    assert len(removal) == 1
+    assert removal[0][2] is False  # check=False cannot mask the original error
+    assert not git.named("push")
+    assert not _methods(api)
+
+
+@pytest.mark.parametrize(
+    ("flag", "value"),
+    [
+        ("--ref", "1.4"),
+        ("--ref", "v1.4.1"),
+        ("--sha256", "AB" * 32),
+        ("--sha256", "ab"),
+    ],
+)
+def test_cli_validates_ref_and_sha(cli, flag, value):
+    argv = cli()
+    argv[argv.index(flag) + 1] = value
+    with pytest.raises(SystemExit):
+        core_pin.main(argv, api=_api(), run=FakeGit())
