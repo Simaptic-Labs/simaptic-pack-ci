@@ -13,8 +13,9 @@ Checks, all run so every problem is listed:
    ``filter_v2_registry`` drops nothing (its error log is captured).
 2. Form: every entry is ``tar_url`` under ``https://api.github.com/repos/
    BC-SECURITY/``, with no ``git_url`` and no ``subdirectory``. A pack carries
-   ``plugin_api: 1`` and ``contents: [modules]``; a metapackage (an entry with
-   ``dependencies``) lists no contents and only exact pins with no ``registry``.
+   ``plugin_api: 1`` and ``contents: [modules]`` (and may list ``dependencies``
+   with no ``registry``); a metapackage (``dependencies`` and no ``contents``)
+   lists only exact pins with no ``registry``.
 3. Immutability: no base plugin or version is removed or changed, and no plugin
    or version name repeats.
 4. Export dry run: ``marketplace export --plugin <changed> --relative`` against
@@ -137,7 +138,8 @@ def check_form(head: dict, *, local: bool) -> list[str]:
         if v.get("plugin_api") != 1:
             problems.append(f"{label} needs plugin_api: 1")
         deps = v.get("dependencies") or []
-        if deps:
+        is_content_pack = v.get("contents") == ["modules"]
+        if deps and not is_content_pack:
             if v.get("contents"):
                 problems.append(f"{label} is a metapackage: contents must be empty")
             for dep in deps:
@@ -147,7 +149,15 @@ def check_form(head: dict, *, local: bool) -> list[str]:
                     problems.append(f"{label} dependency {dep!r} is not an exact pin")
                 elif dep.get("registry"):
                     problems.append(f"{label} dependency {dep['name']} sets registry")
-        elif v.get("contents") != ["modules"]:
+        elif deps:
+            # A content pack may depend on other plugins (any version range) but
+            # only within this registry.
+            for dep in deps:
+                if not isinstance(dep, dict) or not dep.get("name"):
+                    problems.append(f"{label} dependency {dep!r} has no name")
+                elif dep.get("registry"):
+                    problems.append(f"{label} dependency {dep['name']} sets registry")
+        elif not is_content_pack:
             problems.append(f"{label} needs contents: [modules]")
     return problems
 

@@ -64,14 +64,21 @@ def add_entry(registry: dict, config: dict, asset_url: str, sha256: str) -> dict
         "sha256": sha256,
         "plugin_api": config.get("plugin_api", 1),
     }
-    if config.get("dependencies") and not config.get("modules_dir"):
+    dependencies = config.get("dependencies")
+    if dependencies and not config.get("modules_dir"):
         # A metapackage (empire-default): core recognises it by an entry that
         # lists no modules/parsers/main in `contents` and exact-pin
         # dependencies (plugin_registry_service._listed_metapackage), so the key
         # is omitted and the dependencies are copied exactly from plugin.yaml.
-        new["dependencies"] = copy.deepcopy(config["dependencies"])
+        new["dependencies"] = copy.deepcopy(dependencies)
     else:
         new["contents"] = ["modules"]
+        if dependencies:
+            # A content pack's dependencies must reach the entry too: core
+            # refuses a staged plugin whose plugin.yaml lists dependencies the
+            # entry lacks, and the resolver installs from the entry. `contents`
+            # lists modules, so it is never taken for a metapackage.
+            new["dependencies"] = copy.deepcopy(dependencies)
     versions.append(new)
     return registry
 
