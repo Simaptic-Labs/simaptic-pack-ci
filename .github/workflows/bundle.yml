@@ -1,32 +1,60 @@
 name: Bundle cut
-# Run by hand (spec R6). Cuts the module bundle for an Empire release candidate and
-# verifies it; it never publishes. The release `bundle-<ref>` on
-# BC-SECURITY/empire-module-bundle is created by the owner (S3) from the
-# uploaded workflow artifact, and a published ref is never rebuilt.
-# Credentials (R3): a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner BC-SECURITY).
-# One minted, read-only installation token clones Empire, the registry, the default
-# set and every selected pack over HTTPS (command-scoped, nothing persisted) and is
-# also exported as EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN so Empire can read the
-# private release assets during the cut. The git clone auth is scrubbed before any
-# pack code runs; the read-only marketplace token stays, as before. GITHUB_TOKEN is
-# never used cross-repo.
+# Run by hand (spec R6) or dispatched by reconcile. Cuts the module bundle for an
+# Empire release candidate and verifies it. With `publish` it then creates the
+# release `bundle-<ref>` on BC-SECURITY/empire-module-bundle (bundle/publish.py:
+# three assets, a published ref is never rebuilt, handoff.yaml is never uploaded)
+# and opens the rolling core pin PR (bundle/core_pin.py; a bot never merges it).
+# `core-pin-only` skips the cut and publish and pins an already published ref.
+# When the newest empire-default does not pin the selection (cut.py exit 2) the
+# cut dispatches empire-default-sponsors bump.yml and stops cleanly.
+# Credentials (R3): a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner BC-SECURITY),
+# one least-privilege installation token per job and purpose, never GITHUB_TOKEN
+# cross-repo. In the cut, one minted, read-only token clones Empire, the registry,
+# the default set and every selected pack over HTTPS (command-scoped, nothing
+# persisted) and is also exported as EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN so
+# Empire can read the private release assets during the cut. The git clone auth is
+# scrubbed before any pack code runs; the read-only marketplace token stays, as
+# before. The release-origin token (read only: contents, pull requests, actions) is
+# minted after the scrub and handed to cut.py alone, which strips it from the
+# environment of the pack code it runs. The publish token writes empire-module-bundle
+# only; the core token writes Empire-Sponsors only; the bump dispatch token holds
+# actions:write on empire-default-sponsors only. Publish and core pin never run
+# pack code.
 on:
   workflow_dispatch:
     inputs:
       empire-ref:
         description: Empire-Sponsors release candidate (branch or tag)
         required: true
+        default: v8
       registry-ref:
         description: Empire-Plugin-Registry-Sponsors 8.x commit
         required: true
       current-ref:
-        description: empire-default version core pins now (stops with "pins unchanged")
+        description: >-
+          empire-default version core pins now (stops with "pins unchanged"); empty
+          reads it from ModuleBundleConfig.ref at empire-ref
         required: false
+      publish:
+        description: Publish the bundle release and open the core pin PR
+        type: boolean
+        default: false
+      core-pin-only:
+        description: >-
+          Skip the cut and pin this already published bundle ref (X.Y.Z) in core
+        required: false
+        default: ''
+concurrency:
+  group: bundle-cut
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
   cut:
+    if: inputs.core-pin-only == ''
     runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
     steps:
       - name: Check out empire-pack-ci
         uses: actions/checkout@v7
@@ -54,6 +82,23 @@ jobs:
         with:
           ref: ${{ inputs.empire-ref }}
           token: ${{ steps.app-token.outputs.token }}
+      - name: Derive the pinned ref when current-ref is empty
+        id: current
+        env:
+          CURRENT_REF: ${{ inputs.current-ref }}
+        run: |
+          python3 -m pip install pyyaml
+          if [ -z "$CURRENT_REF" ]; then
+            CURRENT_REF=$(python3 -I - <<'PY'
+          import sys
+          sys.path.insert(0, "ci/bundle")
+          import core_pin
+          path = "empire/" + core_pin.CONFIG_PATH
+          print(core_pin.config_ref(open(path).read()))
+          PY
+            )
+          fi
+          echo "current-ref=$CURRENT_REF" >> "$GITHUB_OUTPUT"
       - name: Clone the registry and the empire-default repository
         env:
           TOKEN: ${{ steps.app-token.outputs.token }}
@@ -73,7 +118,6 @@ jobs:
           echo "::add-mask::$b64"
           hdr="AUTHORIZATION: basic $b64"
           mkdir packs
-          python3 -m pip install pyyaml
           python3 - <<'PY' > selection.txt
           import sys, yaml
           sys.path.insert(0, "ci/bundle")
@@ -91,18 +135,207 @@ jobs:
           done < selection.txt
       - name: Scrub the clone credentials
         uses: ./ci/.github/actions/scrub-credentials
+      - name: Mint a read-only token for the release-origin check
+        id: origin-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          permission-contents: read
+          permission-pull-requests: read
+          permission-actions: read
       - name: Cut and verify the bundle
+        id: cut
         env:
-          CURRENT_REF: ${{ inputs.current-ref }}
+          CURRENT_REF: ${{ steps.current.outputs.current-ref }}
+          GITHUB_TOKEN_ORIGIN: ${{ steps.origin-token.outputs.token }}
         run: |
           args=()
           if [ -n "$CURRENT_REF" ]; then args+=(--current-ref "$CURRENT_REF"); fi
+          rc=0
           poetry -P empire run python ci/bundle/cut.py --empire empire \
             --registry registry/registry.yaml --default-set default/default-set.yaml \
-            --packs-dir packs --out bundle-out "${args[@]}"
-      - name: Keep the bundle for the owner to publish
+            --packs-dir packs --out bundle-out --check-origin "${args[@]}" || rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          case "$rc" in
+            0) ;;
+            2) echo "::notice::release needed; dispatching empire-default bump" ;;
+            3) echo "::notice::the bundle ref already exists; nothing to cut" ;;
+            *) exit "$rc" ;;
+          esac
+      - name: Mint a token to dispatch the empire-default bump
+        id: bump-token
+        if: steps.cut.outputs.rc == '2'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: empire-default-sponsors
+          permission-actions: write
+      - name: Dispatch the empire-default bump
+        if: steps.cut.outputs.rc == '2'
+        env:
+          GH_TOKEN: ${{ steps.bump-token.outputs.token }}
+        run: |
+          gh workflow run bump.yml --repo BC-SECURITY/empire-default-sponsors --ref main
+          echo "::notice::release needed; dispatched bump"
+      - name: Name the cut ref
+        id: ref
+        run: |
+          ref=""
+          if [ -d bundle-out ]; then ref=$(ls bundle-out | head -n1); fi
+          if [ -n "$ref" ] && ! printf '%s' "$ref" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::unexpected bundle ref directory: $ref"
+            exit 1
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - name: Keep the bundle for publish
         uses: actions/upload-artifact@v7
         with:
           name: module-bundle
           path: bundle-out/
           if-no-files-found: ignore
+  publish:
+    needs: cut
+    if: inputs.publish && inputs.core-pin-only == '' && needs.cut.outputs.ref !=
+      ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out empire-pack-ci
+        uses: actions/checkout@v7
+        with:
+          path: ci
+          persist-credentials: false
+      - name: Install Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Install pyyaml
+        run: python3 -m pip install pyyaml
+      - name: Download the cut bundle
+        uses: actions/download-artifact@v7
+        with:
+          name: module-bundle
+          path: bundle-out
+      - name: Mint a token that writes the bundle repository only
+        id: publish-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: empire-module-bundle
+          permission-contents: write
+      - name: Publish the bundle release
+        env:
+          REF: ${{ needs.cut.outputs.ref }}
+          GITHUB_TOKEN_PUBLISH: ${{ steps.publish-token.outputs.token }}
+        run: python3 ci/bundle/publish.py --out bundle-out --ref "$REF"
+  core-pin:
+    needs: [cut, publish]
+    if: >-
+      !cancelled() && (inputs.core-pin-only != '' || needs.publish.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out empire-pack-ci
+        uses: actions/checkout@v7
+        with:
+          path: ci
+          persist-credentials: false
+      - name: Install Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Install pyyaml
+        run: python3 -m pip install pyyaml
+      - name: Mint a token that writes Empire-Sponsors only
+        id: core-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: Empire-Sponsors
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Mint a token that reads the bundle repository only
+        id: bundle-read-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: empire-module-bundle
+          permission-contents: read
+      - name: Download the cut bundle
+        if: inputs.core-pin-only == ''
+        uses: actions/download-artifact@v7
+        with:
+          name: module-bundle
+          path: bundle-out
+      - name: Resolve the ref and the registry digest
+        id: pin
+        env:
+          PIN_ONLY: ${{ inputs.core-pin-only }}
+          CUT_REF: ${{ needs.cut.outputs.ref }}
+          GH_TOKEN: ${{ steps.bundle-read-token.outputs.token }}
+        run: |
+          if [ -n "$PIN_ONLY" ]; then
+            ref="$PIN_ONLY"
+            printf '%s' "$ref" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+              || { echo "::error::core-pin-only must be X.Y.Z"; exit 1; }
+            gh release download "bundle-$ref" --repo BC-SECURITY/empire-module-bundle \
+              --pattern registry.yaml.sha256 --dir sha
+            sha=$(awk '{print $1; exit}' sha/registry.yaml.sha256)
+          else
+            ref="$CUT_REF"
+            sha=$(python3 -I -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["sha256"])' \
+              "bundle-out/$ref/handoff.yaml")
+          fi
+          printf '%s' "$sha" | grep -Eq '^[0-9a-f]{64}$' \
+            || { echo "::error::no valid registry sha256 for bundle-$ref"; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+      - name: Clone Empire-Sponsors v8 with its history
+        env:
+          TOKEN: ${{ steps.core-token.outputs.token }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$b64"
+          git -c http.extraheader="AUTHORIZATION: basic $b64" clone --branch v8 \
+            https://github.com/BC-SECURITY/Empire-Sponsors.git empire
+      - name: Fetch the registries of the pinned and the new bundle
+        env:
+          GH_TOKEN: ${{ steps.bundle-read-token.outputs.token }}
+          NEW_REF: ${{ steps.pin.outputs.ref }}
+          NEW_SHA: ${{ steps.pin.outputs.sha256 }}
+        run: |
+          old_ref=$(python3 -I - <<'PY'
+          import sys
+          sys.path.insert(0, "ci/bundle")
+          import core_pin
+          print(core_pin.config_ref(open("empire/" + core_pin.CONFIG_PATH).read()))
+          PY
+          )
+          printf '%s' "$old_ref" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+            || { echo "::error::v8 pins an unexpected bundle ref: $old_ref"; exit 1; }
+          for pair in "old:$old_ref" "new:$NEW_REF"; do
+            dir=${pair%%:*}; ref=${pair#*:}
+            gh release download "bundle-$ref" --repo BC-SECURITY/empire-module-bundle \
+              --pattern "empire-module-bundle-$ref.tar.gz" --dir "$dir"
+            tar -xzf "$dir/empire-module-bundle-$ref.tar.gz" -C "$dir" registry.yaml
+          done
+          echo "$NEW_SHA  new/registry.yaml" | sha256sum --check --strict
+      - name: Open or update the core pin PR
+        env:
+          GITHUB_TOKEN_CORE: ${{ steps.core-token.outputs.token }}
+          REF: ${{ steps.pin.outputs.ref }}
+          SHA256: ${{ steps.pin.outputs.sha256 }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          python3 ci/bundle/core_pin.py --ref "$REF" --sha256 "$SHA256" \
+            --empire empire --old-registry old/registry.yaml \
+            --new-registry new/registry.yaml --run-url "$RUN_URL"
