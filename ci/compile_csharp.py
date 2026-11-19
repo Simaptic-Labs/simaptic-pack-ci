@@ -365,7 +365,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     repo, engine = args.pack_dir.resolve(), args.engine.resolve()
     source_root = repo / "pack/module_source/csharp"
-    hide_bundled(engine, pack_libraries(repo))
+    libraries = pack_libraries(repo)  # before build_prebuilt adds prebuilt/
+    hide_bundled(engine, libraries)
     modules = modules_to_compile(repo, release=args.release)
     problems = []
     for module_id, raw in modules:
@@ -373,6 +374,7 @@ def main(argv: list[str] | None = None) -> int:
         if error is not None:
             problems.append(f"{module_id}: compile failed: {_summary(error)}")
             print(f"--- {module_id}\n{error}", file=sys.stderr)
+    compiled = len(modules) - len(problems)
     provenance: list[str] = []
     if args.prebuilt_manifest:
         problems += build_prebuilt(repo, engine, args.prebuilt_manifest, provenance)
@@ -384,8 +386,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         args.manifest.write_text(
             f"engine: {engine.parent.name}\nabi: {abi}\n"
-            f"modules compiled: {len(modules) - len(problems)}\n"
-            f"bundled libraries hidden: {', '.join(pack_libraries(repo)) or 'none'}\n"
+            f"modules compiled: {compiled}\n"
+            f"bundled libraries hidden: {', '.join(libraries) or 'none'}\n"
             + "".join(f"{line}\n" for line in provenance)
         )
     return report(problems)

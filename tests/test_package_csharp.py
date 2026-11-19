@@ -134,3 +134,30 @@ def test_tracked_dll_rejected(tmp_path):
 def test_no_binaries_clean(tmp_path):
     repo = _git_repo(tmp_path, {"pack/module_source/csharp/Lib/Code.cs": b"class C {}"})
     assert package.check_no_binaries(repo) == []
+
+
+def _prebuilt_module(path="csharp/prebuilt/RunCoff.exe"):
+    return {"name": "Run", "language": "csharp", "csharp": {"Prebuilt": path}}
+
+
+def test_prebuilt_present():
+    archive = _archive(
+        {
+            "modules/csharp/Run.yaml": _yaml(_prebuilt_module()),
+            "module_source/csharp/prebuilt/RunCoff.exe": b"MZ",
+        }
+    )
+    assert package.check_csharp_prebuilt(archive) == []
+
+
+def test_prebuilt_absent_names_path():
+    archive = _archive({"modules/csharp/Run.yaml": _yaml(_prebuilt_module())})
+    problems = package.check_csharp_prebuilt(archive)
+    assert len(problems) == 1
+    assert "module_source/csharp/prebuilt/RunCoff.exe" in problems[0]
+    assert "modules/csharp/Run.yaml" in problems[0]
+
+
+def test_module_without_prebuilt_is_fine():
+    archive = _archive({"modules/csharp/Mod.yaml": _yaml(_module())})
+    assert package.check_csharp_prebuilt(archive) == []
