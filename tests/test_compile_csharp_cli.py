@@ -51,7 +51,9 @@ def _module(name, *, code="class P {}", libs=("Lib\\",), custom=False):
         "csharp": {
             "Code": code,
             "CompatibleDotNetVersions": ["Net40", "Net35"],
-            "ReferenceSourceLibraries": [{"Name": "L", "Location": loc} for loc in libs],
+            "ReferenceSourceLibraries": [
+                {"Name": "L", "Location": loc} for loc in libs
+            ],
         },
     }
     if custom:
@@ -73,12 +75,18 @@ def _pack(tmp_path, modules: dict[str, dict]):
 
 def _calls(engine):
     log = engine / "calls.jsonl"
-    return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    return (
+        [json.loads(line) for line in log.read_text().splitlines()]
+        if log.exists()
+        else []
+    )
 
 
 def test_each_library_module_compiled_with_source_root(tmp_path):
     engine = _engine(tmp_path)
-    repo = _pack(tmp_path, {"a/Alpha": _module("Alpha"), "a/Inline": _module("Inline", libs=())})
+    repo = _pack(
+        tmp_path, {"a/Alpha": _module("Alpha"), "a/Inline": _module("Inline", libs=())}
+    )
     assert compile_csharp.main([str(repo), "--engine", str(engine)]) == 0
     calls = _calls(engine)
     assert len(calls) == 2
@@ -106,7 +114,10 @@ def test_release_only_skipped_without_flag(tmp_path):
     engine = _engine(tmp_path)
     repo = _pack(
         tmp_path,
-        {"situational_awareness/SharpHound": _module("SharpHound"), "a/Alpha": _module("Alpha")},
+        {
+            "situational_awareness/SharpHound": _module("SharpHound"),
+            "a/Alpha": _module("Alpha"),
+        },
     )
     assert compile_csharp.main([str(repo), "--engine", str(engine)]) == 0
     assert len(_calls(engine)) == 1
@@ -159,8 +170,245 @@ def test_compile_mode_matches_empire():
         _module("Lib"),
         _module("Inline", libs=()),
         _module("Custom", custom=True),
-        {**_module("Override"), "csharp": {**_module("Override")["csharp"], "CompileMode": "engine_per_task"}},
+        {
+            **_module("Override"),
+            "csharp": {
+                **_module("Override")["csharp"],
+                "CompileMode": "engine_per_task",
+            },
+        },
     ]
     for raw in cases:
         model = EmpireModule(id="x", authors=[], description="", options=[], **raw)
-        assert compile_csharp.compile_mode(raw) == derive_compile_mode(model), raw["name"]
+        assert compile_csharp.compile_mode(raw) == derive_compile_mode(model), raw[
+            "name"
+        ]
+
+
+# --- csharp.Prebuilt and the beacon object ---------------------------------
+
+import base64  # noqa: E402
+import hashlib  # noqa: E402
+import struct  # noqa: E402
+import subprocess  # noqa: E402
+
+import pytest  # noqa: E402
+
+BEACON = ROOT / "tests/fixtures/beacon"
+COMMITTED = (BEACON / "committed.o").read_bytes()
+LITERAL = '                byte[] beacon_data = Decode("{}");\n'
+
+
+def _coff(machine=0x8664, symbols=()):
+    """A minimal COFF: header + symbol table (+ string table) for (name, section, storage class)."""
+    table, strings = b"", b""
+    for name, section, storage in symbols:
+        raw = name.encode()
+        if len(raw) <= 8:  # noqa: PLR2004
+            field = raw.ljust(8, b"\0")
+        else:
+            field = struct.pack("<II", 0, 4 + len(strings))
+            strings += raw + b"\0"
+        table += field + struct.pack("<IhHBB", 0, section, 0, storage, 0)
+    return (
+        struct.pack("<HHIIIHH", machine, 0, 0, 20, len(symbols), 0, 0)
+        + table
+        + struct.pack("<I", 4 + len(strings))
+        + strings
+    )
+
+
+def test_coff_info_reads_machine_and_externals():
+    machine, externals = compile_csharp.coff_info(COMMITTED)
+    assert machine == 0x8664  # noqa: PLR2004
+    assert "BeaconDataParse" in externals
+    assert all(isinstance(n, str) for n in externals)
+
+
+def test_coff_info_long_names_and_filters():
+    data = _coff(
+        symbols=[
+            ("short", 1, 2),
+            ("a_much_longer_symbol_name", 1, 2),
+            ("undefined_ext", 0, 2),
+            ("static_one", 1, 3),
+        ]
+    )
+    assert compile_csharp.coff_info(data) == (
+        0x8664,
+        {"short", "a_much_longer_symbol_name"},
+    )
+
+
+def test_check_beacon_object_flags_wrong_machine():
+    problems = compile_csharp.check_beacon_object(
+        _coff(machine=0x14C, symbols=[("f", 1, 2)]), _coff(symbols=[("f", 1, 2)])
+    )
+    assert any("0x14c" in p.lower() for p in problems)
+
+
+def test_check_beacon_object_flags_symbol_diff():
+    rebuilt = _coff(symbols=[("keep", 1, 2), ("extra_sym", 1, 2)])
+    committed = _coff(symbols=[("keep", 1, 2), ("gone_sym", 1, 2)])
+    problems = compile_csharp.check_beacon_object(rebuilt, committed)
+    text = " ".join(problems)
+    assert "extra_sym" in text
+    assert "gone_sym" in text
+
+
+def test_check_beacon_object_accepts_byte_diff():
+    a = _coff(symbols=[("f", 1, 2)])
+    b = a + b"\0\0"  # same header and symbols, different bytes
+    assert a != b
+    assert compile_csharp.check_beacon_object(a, b) == []
+    assert (
+        compile_csharp.check_beacon_object(
+            (BEACON / "rebuilt.o").read_bytes(), COMMITTED
+        )
+        == []
+    )
+
+
+def test_embed_beacon_replaces_literal():
+    src = "class A {\n" + LITERAL.format("OLD") + "}\n"
+    out = compile_csharp.embed_beacon(src, b"\x01\x02\x03")
+    assert LITERAL.format(base64.b64encode(b"\x01\x02\x03").decode()) in out
+    assert "OLD" not in out
+    assert out.startswith("class A {\n")
+
+
+def test_embed_beacon_no_match_raises():
+    with pytest.raises(ValueError, match="beacon_data"):
+        compile_csharp.embed_beacon("class A {}", b"x")
+
+
+def _prebuilt_pack(tmp_path, *, coff=True):
+    """A pack whose RunCoff-like module declares csharp.Prebuilt."""
+    module = _module("Run", libs=("CS_COFFLoader\\CoffLoader\\",) if coff else ())
+    module["csharp"]["Prebuilt"] = "csharp/prebuilt/RunCoff.exe"
+    repo = _pack(tmp_path, {"code_execution/RunCoff": module})
+    loader = repo / "pack/module_source/csharp/CS_COFFLoader"
+    (loader / "CoffLoader").mkdir(parents=True)
+    (loader / "beacon_object/src").mkdir(parents=True)
+    (loader / "beacon_object/include").mkdir(parents=True)
+    (loader / "beacon_object/src/beacon_compatibility.c").write_text("//")
+    program = loader / "CoffLoader/Program.cs"
+    program.write_text(
+        "class P {\n" + LITERAL.format(base64.b64encode(COMMITTED).decode()) + "}\n"
+    )
+    return repo, program
+
+
+def _fake_run(monkeypatch, engine_exe_calls):
+    """Route gcc to a fake that writes the rebuilt object; engine calls to the stub."""
+    real = subprocess.run
+    seen = {"gcc": [], "embedded": []}
+
+    def run(args, **kw):
+        if args[0] == "x86_64-w64-mingw32-gcc":
+            out = Path(args[args.index("-o") + 1])
+            seen["gcc"].append((args, kw.get("cwd")))
+            out.write_bytes((BEACON / "rebuilt.o").read_bytes())
+            return subprocess.CompletedProcess(args, 0, "", "")
+        root = Path(args[args.index("--source-root") + 1])
+        prog = root / "CS_COFFLoader/CoffLoader/Program.cs"
+        if prog.is_file():
+            seen["embedded"].append(prog.read_text())
+        return real(args, **kw)
+
+    monkeypatch.setattr(compile_csharp.subprocess, "run", run)
+    return seen
+
+
+def test_build_prebuilt_writes_empty_manifest_without_prebuilt(tmp_path):
+    engine = _engine(tmp_path)
+    repo = _pack(tmp_path, {"a/Alpha": _module("Alpha")})
+    manifest = tmp_path / "prebuilt.manifest"
+    assert compile_csharp.build_prebuilt(repo, engine, manifest) == []
+    assert manifest.read_text() == ""
+    assert not (repo / "pack/module_source/csharp/prebuilt").exists()
+
+
+def test_build_prebuilt_builds_exe_and_lists_it(tmp_path, monkeypatch):
+    engine = _engine(tmp_path)
+    repo, _ = _prebuilt_pack(tmp_path)
+    manifest = tmp_path / "prebuilt.manifest"
+    seen = _fake_run(monkeypatch, None)
+    assert compile_csharp.build_prebuilt(repo, engine, manifest) == []
+    exe = repo / "pack/module_source/csharp/prebuilt/RunCoff.exe"
+    assert exe.read_bytes() == b"MZ"
+    assert manifest.read_text().splitlines() == [
+        "pack/module_source/csharp/prebuilt/RunCoff.exe"
+    ]
+    assert len(seen["gcc"]) == 1
+    assert "beacon_object/src/beacon_compatibility.c" in seen["gcc"][0][0]
+    # The engine saw the rebuilt object embedded in the temp copy.
+    assert (
+        base64.b64encode((BEACON / "rebuilt.o").read_bytes()).decode()
+        in seen["embedded"][0]
+    )
+
+
+def test_build_prebuilt_never_edits_tracked_program_cs(tmp_path, monkeypatch):
+    engine = _engine(tmp_path)
+    repo, program = _prebuilt_pack(tmp_path)
+    before = program.read_bytes()
+    seen = _fake_run(monkeypatch, None)
+    # Make the rebuilt object differ so a stray in-place edit would show.
+    rebuilt = BEACON / "rebuilt.o"
+    monkeypatch.setattr(
+        compile_csharp,
+        "embed_beacon",
+        lambda src, obj: src.replace("class P", "class EDITED"),
+    )
+    compile_csharp.build_prebuilt(repo, engine, tmp_path / "m")
+    assert program.read_bytes() == before
+    assert any("EDITED" in text for text in seen["embedded"])
+    assert rebuilt.is_file()
+
+
+def test_build_prebuilt_reports_symbol_mismatch(tmp_path, monkeypatch):
+    engine = _engine(tmp_path)
+    repo, program = _prebuilt_pack(tmp_path)
+    other = _coff(symbols=[("not_in_blob", 1, 2)])
+    program.write_text(
+        "class P {\n" + LITERAL.format(base64.b64encode(other).decode()) + "}\n"
+    )
+    _fake_run(monkeypatch, None)
+    problems = compile_csharp.build_prebuilt(repo, engine, tmp_path / "m")
+    assert any("not_in_blob" in p for p in problems)
+
+
+def test_compiler_yaml_strips_prebuilt():
+    raw = _module("X")
+    raw["csharp"]["Prebuilt"] = "csharp/prebuilt/X.exe"
+    assert "Prebuilt" not in compile_csharp.compiler_yaml(raw)
+
+
+def test_main_prebuilt_manifest_flag(tmp_path, monkeypatch):
+    engine = _engine(tmp_path)
+    repo, _ = _prebuilt_pack(tmp_path)
+    _fake_run(monkeypatch, None)
+    pre, eng = tmp_path / "pre.manifest", tmp_path / "engine.manifest"
+    assert (
+        compile_csharp.main(
+            [
+                str(repo),
+                "--engine",
+                str(engine),
+                "--prebuilt-manifest",
+                str(pre),
+                "--manifest",
+                str(eng),
+            ]
+        )
+        == 0
+    )
+    assert pre.read_text().strip() == "pack/module_source/csharp/prebuilt/RunCoff.exe"
+    text = eng.read_text()
+    sha = hashlib.sha256(b"MZ").hexdigest()
+    assert (
+        f"prebuilt: pack/module_source/csharp/prebuilt/RunCoff.exe sha256={sha}" in text
+    )
+    beacon_sha = hashlib.sha256((BEACON / "rebuilt.o").read_bytes()).hexdigest()
+    assert f"beacon_compatibility.o sha256={beacon_sha}" in text

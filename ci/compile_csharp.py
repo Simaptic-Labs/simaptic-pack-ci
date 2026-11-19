@@ -20,7 +20,10 @@ Ported from Empire core's ``empire/test/test_compile_csharp.py`` (PR 5c).
 
 import argparse
 import base64
+import hashlib
+import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -40,9 +43,14 @@ def compiler_yaml(raw: dict) -> str:
     """The engine YAML for a module, as Empire's ModuleService._load_module
     builds it."""
     dict_yaml = dict(raw.get("csharp") or {})
-    dict_yaml.pop("CompileMode", None)  # Empire strips it before the engine
+    for server_only in ("CompileMode", "Prebuilt"):
+        dict_yaml.pop(server_only, None)  # Empire strips these before the engine
     dict_yaml.update(
-        {"Name": raw.get("name", ""), "Language": raw.get("language", ""), "TokenTask": False}
+        {
+            "Name": raw.get("name", ""),
+            "Language": raw.get("language", ""),
+            "TokenTask": False,
+        }
     )
     dict_yaml["ReferenceSourceLibraries"] = [
         {
@@ -56,7 +64,9 @@ def compiler_yaml(raw: dict) -> str:
         }
         for lib in dict_yaml.get("ReferenceSourceLibraries") or []
     ]
-    return yaml.safe_dump([dict_yaml], sort_keys=False, default_flow_style=False, allow_unicode=True)
+    return yaml.safe_dump(
+        [dict_yaml], sort_keys=False, default_flow_style=False, allow_unicode=True
+    )
 
 
 def compile_mode(raw: dict) -> str:
@@ -101,27 +111,226 @@ def hide_bundled(engine: Path, libs: list[str]) -> None:
         shutil.rmtree(bundled / lib, ignore_errors=True)
 
 
-def compile_one(engine: Path, raw: dict, source_root: Path) -> str | None:
-    """Compile one module; None on success, else the engine's error output."""
+def compile_one(
+    engine: Path, raw: dict, source_root: Path, out: Path | None = None
+) -> str | None:
+    """Compile one module; None on success, else the engine's error output.
+
+    The output is discarded unless ``out`` is given, in which case it is kept there.
+    """
     csharp = raw.get("csharp") or {}
     versions = csharp.get("CompatibleDotNetVersions") or []
     if not versions:
         return "no CompatibleDotNetVersions"
     with tempfile.TemporaryDirectory() as tmp:
-        out = Path(tmp) / "module.exe"
+        target = out if out is not None else Path(tmp) / "module.exe"
+        target.parent.mkdir(parents=True, exist_ok=True)
         args = [
             "./EmpireCompiler",
-            "--output", str(out),
-            "--dotnet-version", str(versions[0]).lower(),
-            "--yaml", base64.b64encode(compiler_yaml(raw).encode()).decode(),
-            "--source-root", str(source_root),
+            "--output",
+            str(target),
+            "--dotnet-version",
+            str(versions[0]).lower(),
+            "--yaml",
+            base64.b64encode(compiler_yaml(raw).encode()).decode(),
+            "--source-root",
+            str(source_root),
         ]
         if csharp.get("MergeReferences"):
             args.append("--merge-references")
-        result = subprocess.run(args, cwd=engine, capture_output=True, text=True, check=False)
-        if result.returncode or not out.is_file():
-            return (result.stderr or result.stdout or f"exit {result.returncode}").strip()
+        result = subprocess.run(
+            args, cwd=engine, capture_output=True, text=True, check=False
+        )
+        if result.returncode or not target.is_file():
+            return (
+                result.stderr or result.stdout or f"exit {result.returncode}"
+            ).strip()
     return None
+
+
+AMD64 = 0x8664
+IMAGE_SYM_CLASS_EXTERNAL = 2
+COFF_HEADER = struct.Struct(
+    "<HHIIIHH"
+)  # machine, sections, time, symtab ptr, nsyms, opt size, flags
+COFF_SYMBOL = struct.Struct(
+    "<8sIhHBB"
+)  # name, value, section, type, storage class, aux count
+BEACON_LITERAL = re.compile(r'(\s+byte\[\] beacon_data = Decode\(")[^"]*("\);)')
+COFF_LOADER = "CS_COFFLoader"
+BEACON_SOURCE = "beacon_object/src/beacon_compatibility.c"
+BEACON_INCLUDE = "beacon_object/include"
+
+
+def coff_info(data: bytes) -> tuple[int, set[str]]:
+    """The machine field and the names of the defined external symbols of a COFF object."""
+    machine, _, _, symtab, count, _, _ = COFF_HEADER.unpack_from(data)
+    strtab = symtab + count * COFF_SYMBOL.size
+    names: set[str] = set()
+    index = 0
+    while index < count:
+        name, _, section, _, storage, aux = COFF_SYMBOL.unpack_from(
+            data, symtab + index * COFF_SYMBOL.size
+        )
+        if storage == IMAGE_SYM_CLASS_EXTERNAL and section > 0:
+            if name[:4] == b"\0\0\0\0":
+                offset = strtab + struct.unpack("<I", name[4:])[0]
+                name = data[offset : data.index(b"\0", offset)]
+            names.add(name.rstrip(b"\0").decode("ascii", "replace"))
+        index += 1 + aux
+    return machine, names
+
+
+def check_beacon_object(rebuilt: bytes, committed: bytes) -> list[str]:
+    """Problems with the rebuilt beacon object against the committed blob.
+
+    It must be AMD64 and define the same external symbols; byte differences
+    alone are fine (a different compiler emits different bytes).
+    """
+    problems = []
+    machine, symbols = coff_info(rebuilt)
+    if machine != AMD64:
+        problems.append(
+            f"beacon_compatibility.o: machine {machine:#x}, expected {AMD64:#x} (AMD64)"
+        )
+    _, expected = coff_info(committed)
+    if symbols != expected:
+        added, missing = sorted(symbols - expected), sorted(expected - symbols)
+        problems.append(
+            f"beacon_compatibility.o: defined symbols differ from the committed blob "
+            f"(added: {', '.join(added) or 'none'}; missing: {', '.join(missing) or 'none'})"
+        )
+    return problems
+
+
+def embed_beacon(program_cs: str, obj: bytes) -> str:
+    """``program_cs`` with the beacon_data base64 literal replaced by ``obj``.
+
+    The same replacement as the pack's Scripts/embed_blob.py, done here so CI
+    never executes pack code.
+    """
+    match = BEACON_LITERAL.search(program_cs)
+    if not match:
+        raise ValueError(
+            'no `byte[] beacon_data = Decode("...");` literal in Program.cs'
+        )
+    encoded = base64.b64encode(obj).decode("ascii")
+    return (
+        program_cs[: match.start()]
+        + match.group(1)
+        + encoded
+        + match.group(2)
+        + program_cs[match.end() :]
+    )
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _rebuild_beacon(loader: Path) -> tuple[bytes | None, str]:
+    """Compile the beacon object with MinGW inside ``loader``; (bytes, "") or (None, error)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "beacon_compatibility.o"
+        args = [
+            "x86_64-w64-mingw32-gcc",
+            "-c",
+            "-Os",
+            "-I",
+            BEACON_INCLUDE,
+            BEACON_SOURCE,
+            "-o",
+            str(out),
+        ]
+        try:
+            result = subprocess.run(
+                args, cwd=loader, capture_output=True, text=True, check=False
+            )
+        except OSError as exc:
+            return None, str(exc)
+        if result.returncode or not out.is_file():
+            return None, (
+                result.stderr or result.stdout or f"exit {result.returncode}"
+            ).strip()
+        return out.read_bytes(), ""
+
+
+def _embed_rebuilt_beacon(temp_root: Path, log: list[str]) -> list[str]:
+    """Rebuild the beacon object, check it, and embed it into the TEMP copy's Program.cs."""
+    loader = temp_root / COFF_LOADER
+    program = loader / "CoffLoader/Program.cs"
+    rebuilt, error = _rebuild_beacon(loader)
+    if rebuilt is None:
+        return [f"beacon_compatibility.o: build failed: {_summary(error)}"]
+    source = program.read_text(encoding="utf-8-sig")
+    committed = BEACON_LITERAL.search(source)
+    if committed is None:
+        return [f"{COFF_LOADER}/CoffLoader/Program.cs: no beacon_data literal"]
+    blob = base64.b64decode(
+        re.search(r'Decode\("([^"]*)"', committed.group(0)).group(1)
+    )
+    problems = check_beacon_object(rebuilt, blob)
+    if problems:
+        return problems
+    if rebuilt != blob:
+        print(
+            "notice: rebuilt beacon_compatibility.o differs byte-wise from the committed blob; "
+            "same machine and external symbols",
+            file=sys.stderr,
+        )
+    program.write_text(embed_beacon(source, rebuilt), encoding="utf-8")
+    log.append(f"beacon_compatibility.o sha256={_sha256(rebuilt)}")
+    return []
+
+
+def build_prebuilt(
+    repo: Path, engine: Path, manifest: Path, log: list[str] | None = None
+) -> list[str]:
+    """Build each module's ``csharp.Prebuilt`` artifact into ``pack/module_source/``.
+
+    Writes one ``pack/``-relative path per built file to ``manifest`` (always,
+    empty when no module declares one) and returns the problems. Provenance
+    lines for the engine manifest are appended to ``log``.
+    """
+    log = log if log is not None else []
+    base = repo / "pack/module_source"
+    source_root = base / "csharp"
+    problems: list[str] = []
+    built: list[str] = []
+    for path in sorted((repo / "pack/modules/csharp").rglob("*.yaml")):
+        raw = yaml.safe_load(path.read_text()) or {}
+        prebuilt = (raw.get("csharp") or {}).get("Prebuilt")
+        if not prebuilt:
+            continue
+        label = (
+            path.relative_to(repo / "pack/modules/csharp").with_suffix("").as_posix()
+        )
+        if not prebuilt.startswith("csharp/prebuilt/") or ".." in Path(prebuilt).parts:
+            problems.append(
+                f"{label}: Prebuilt {prebuilt!r} must be under csharp/prebuilt/"
+            )
+            continue
+        with tempfile.TemporaryDirectory() as tmp:
+            temp_root = Path(tmp) / "csharp"
+            shutil.copytree(source_root, temp_root)
+            libs = raw["csharp"].get("ReferenceSourceLibraries") or []
+            if any(
+                str(lib.get("Location", "")).startswith(COFF_LOADER) for lib in libs
+            ):
+                found = _embed_rebuilt_beacon(temp_root, log)
+                if found:
+                    problems.extend(f"{label}: {p}" for p in found)
+                    continue
+            out = base / prebuilt
+            error = compile_one(engine, raw, temp_root, out)
+        if error is not None:
+            problems.append(f"{label}: prebuilt compile failed: {_summary(error)}")
+            print(f"--- {label}\n{error}", file=sys.stderr)
+            continue
+        built.append(out.relative_to(repo).as_posix())
+        log.append(f"prebuilt: {built[-1]} sha256={_sha256(out.read_bytes())}")
+    manifest.write_text("".join(f"{b}\n" for b in built))
+    return problems
 
 
 def _summary(error: str) -> str:
@@ -136,9 +345,23 @@ def _summary(error: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("pack_dir", type=Path)
-    parser.add_argument("--engine", type=Path, required=True, help="EmpireCompiler dir (changed in place)")
-    parser.add_argument("--release", action="store_true", help="also compile the release-only modules")
-    parser.add_argument("--manifest", type=Path, help="write the build provenance record here")
+    parser.add_argument(
+        "--engine",
+        type=Path,
+        required=True,
+        help="EmpireCompiler dir (changed in place)",
+    )
+    parser.add_argument(
+        "--release", action="store_true", help="also compile the release-only modules"
+    )
+    parser.add_argument(
+        "--prebuilt-manifest",
+        type=Path,
+        help="build csharp.Prebuilt artifacts; list them here",
+    )
+    parser.add_argument(
+        "--manifest", type=Path, help="write the build provenance record here"
+    )
     args = parser.parse_args(argv)
     repo, engine = args.pack_dir.resolve(), args.engine.resolve()
     source_root = repo / "pack/module_source/csharp"
@@ -150,12 +373,20 @@ def main(argv: list[str] | None = None) -> int:
         if error is not None:
             problems.append(f"{module_id}: compile failed: {_summary(error)}")
             print(f"--- {module_id}\n{error}", file=sys.stderr)
+    provenance: list[str] = []
+    if args.prebuilt_manifest:
+        problems += build_prebuilt(repo, engine, args.prebuilt_manifest, provenance)
     if args.manifest:
-        abi = (engine / "Data/abi").read_text().strip() if (engine / "Data/abi").is_file() else "0"
+        abi = (
+            (engine / "Data/abi").read_text().strip()
+            if (engine / "Data/abi").is_file()
+            else "0"
+        )
         args.manifest.write_text(
             f"engine: {engine.parent.name}\nabi: {abi}\n"
             f"modules compiled: {len(modules) - len(problems)}\n"
             f"bundled libraries hidden: {', '.join(pack_libraries(repo)) or 'none'}\n"
+            + "".join(f"{line}\n" for line in provenance)
         )
     return report(problems)
 
