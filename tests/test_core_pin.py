@@ -239,6 +239,7 @@ class FakeGit:
         self.v8, self.branch, self.fetch_error = v8, branch, fetch_error
         self.calls = []  # (args, env, check)
         self.tree = None
+        self.staged = {}  # path -> text at `git add`, before the tree is removed
 
     def __call__(self, args, *, cwd=None, env=None, check=True):
         self.calls.append((args, env, check))
@@ -262,6 +263,8 @@ class FakeGit:
             (self.tree / "CHANGELOG.md").write_text(
                 (FIX / "CHANGELOG_v8.md").read_text()
             )
+        elif sub == "add":
+            self.staged = {p: (self.tree / p).read_text() for p in args[4:]}
         return ""
 
     def named(self, *words):
@@ -342,6 +345,25 @@ def test_cli_rebuilds_unmergeable(cli):
     assert core_pin.main(cli(), api=api, run=git) == 0
     assert git.named("push")
     assert _methods(api) == ["PATCH"]
+    # Rebuilt from current v8, never stacked on the conflicted branch.
+    (add,) = git.named("worktree", "add")
+    assert add[0][-1] == f"origin/{core_pin.BASE}"
+    # Both files are rewritten and staged, and the PR body is refreshed.
+    config = git.staged[core_pin.CONFIG_PATH]
+    assert 'ref: str = "1.4.1"' in config
+    assert f'sha256: str = "{NEW_SHA}"' in config
+    log = git.staged[core_pin.CHANGELOG_PATH]
+    assert "-   The default module bundle is now `bundle-1.4.1`" in log
+    patch = [c for c in api.calls if c[0] == "PATCH"][0][2]
+    assert patch["title"] == "Pin bundle-1.4.1"
+    assert "b" in patch["body"] and "1.1.0" in patch["body"]
+
+
+def test_cli_finds_the_pin_pr_by_head_branch(cli):
+    git, api = FakeGit(branch="1.4.1"), _api([{"number": 3}])
+    core_pin.main(cli("1.4.2"), api=api, run=git)
+    lookup = [c for c in api.calls if c[:2] == ("GET", PULLS)]
+    assert lookup[0][2] == {"head": "BC-SECURITY:bot/bundle-pin", "state": "open"}
 
 
 def test_cli_update_patches_existing_pr(cli):
