@@ -630,7 +630,7 @@ def cut(args) -> int:
     selection = select_newest(
         registry,
         load_yaml(args.default_set),
-        lambda text: print(f"warning: {text}", file=sys.stderr),
+        lambda text: print(f"::warning::{text}", file=sys.stderr),
     )
     print(f"select: {len(selection)} packs")
     action, ref = decide(registry, selection, args.current_ref)

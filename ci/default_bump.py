@@ -282,7 +282,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "routine":
             held = select(registry, dset, default_pins(plugin)).held
             for text_ in held.values():
-                print(f"warning: {text_}", file=sys.stderr)
+                print(f"::warning::{text_}", file=sys.stderr)
             result = routine_bump(plugin, log, registry, dset, json.loads(args.links))
             if result is None:
                 print("unchanged")

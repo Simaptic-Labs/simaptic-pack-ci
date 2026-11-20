@@ -174,7 +174,7 @@ def test_held_pack_warning_reaches_stderr(tmp_path, capsys):
     registry["plugins"][0]["versions"].append(bad)
     run_cut(tmp_path, registry, "--current-ref", "1.1.0")  # unchanged: stops
     assert (
-        "warning: pack-a held at 1.1.0: pack-b >=2 unsatisfied"
+        "::warning::pack-a held at 1.1.0: pack-b >=2 unsatisfied"
         in capsys.readouterr().err
     )
 

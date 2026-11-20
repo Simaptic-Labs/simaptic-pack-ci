@@ -233,7 +233,8 @@ def test_routine_prints_held_warning(tmp_path, capsys):
     repo, regfile = _repo(tmp_path, registry)
     args = ["routine", "--repo", str(repo), "--registry", str(regfile)]
     default_bump.main(args)
-    assert "warning: " in capsys.readouterr().err
+    # A workflow command, so GitHub shows it as an annotation on the run.
+    assert "::warning::" in capsys.readouterr().err
 
 
 def test_apply_major_refuses_other_major(tmp_path, capsys):
