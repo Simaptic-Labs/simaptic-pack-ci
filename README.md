@@ -21,7 +21,7 @@ their own workflows. The registry repository pins it in `EMPIRE_PACK_CI_SHA`.
 | `.github/actions/` | composite actions: `poetry`, `empire`, `scrub-credentials` |
 | `ci/` | scripts the pack jobs run: `validate`, `drift`, `generate`, `metadata`, `package`, `publish_entry`, `run_all` |
 | `bundle/` | `cut.py` and helpers that build and verify the offline module bundle |
-| `registry-ci/` | `check.py` and the `workflow.yml` copied into the registry repository |
+| `registry-ci/` | `check.py` and the `workflow.yml` copied into the registry repository; the bot-merge `gate.py`, `reconcile.py` and their workflow templates for the registry's `main` |
 | `template/` | files rendered or copied into every pack repository |
 | `tools/` | `port-from-core`, `sync_shared.py`, `lag_report.py` |
 | `tests/` | the test suite (`python -m pytest tests/ -q`) |

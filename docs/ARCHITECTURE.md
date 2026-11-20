@@ -37,7 +37,7 @@ pushes to `main`) and `release.yml` (`v*` tags, with `release: true`). Input
 | `metadata` | Runs `ci/metadata.py`: version and changelog checks against the registry; on a release the version must also be newer than the registry and match the tag. |
 | `csharp-build` | When `build-csharp: true`. Downloads the Empire-Compiler release that `empire-ref`'s `config.yaml` pins, deletes the engine's bundled copy of each library the pack ships (`hide_bundled`), then compiles every library-backed C# module against `pack/module_source/csharp` with `ci/compile_csharp.py` (`--release` on tags). |
 | `package` | Release only. Builds the deterministic tarball with `ci/package.py`, checks it against `git archive`, and uploads it to a private release. |
-| `publish` | Release only. Adds the registry entry with `ci/publish_entry.py`, pushes a `pack/<name>-<version>` branch and opens a PR on `8.x`. Nothing is merged automatically. |
+| `publish` | Release only. Adds the registry entry with `ci/publish_entry.py`, pushes a `pack/<name>-<version>` branch and opens a PR on `8.x`. The registry gate merges it once its checks pass (see `registry-ci/gate.py`). |
 
 Helper scripts and actions are checked out at the pinned SHA, so a pack's CI is
 exactly the pinned commit. Dependabot and the sync PRs bump the pin in each pack.
@@ -67,8 +67,9 @@ has nothing to delete.
 
 - `shared-sync.yml`: when `shared-sources.yaml` changes on `main`, opens a sync PR in each pack the manifest lists.
 - `nightly-drift.yml`: reports packs whose lock lags the manifest head.
-- `bundle.yml`: manual bundle cut; verifies the bundle and never publishes.
+- `bundle.yml`: bundle cut, dispatched by reconcile or by hand; cuts and verifies the bundle and, with `publish`, publishes `bundle-<ref>` and opens the core pin PR.
 - `registry-ci/workflow.yml`: copied into the registry repository; checks registry PRs.
+- `registry-ci/gate.workflow.yml` and `registry-ci/reconcile.workflow.yml`: copied to the registry's `main`; the gate bot-merges App-authored registry PRs, and reconcile drives the bump, release, bundle and core pin from current state.
 
 ## Pack template
 

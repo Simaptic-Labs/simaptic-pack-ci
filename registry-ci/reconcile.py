@@ -1,0 +1,299 @@
+"""State-based reconcile: what is out of step between registry, packs and core.
+
+    reconcile.py --bot-login <login> [--dispatch]
+
+Runs from the registry's default branch. Gathers the state with read-only
+calls, prints the actions as JSON and, with ``--dispatch``, performs them as
+``workflow_dispatch`` calls. The first applicable step of bump, release,
+bundle and core pin is emitted (each depends on the one before it), plus one
+``regate`` per stale bot PR. It fails closed: any read error exits 1 before
+anything is dispatched. A selection error (``default-set.yaml`` names a pack the
+registry cannot satisfy) stops the chain but not the regates, and exits 1. An
+open ``bot/bundle-pin`` PR that GitHub reports unmergeable gets core-pin
+dispatched again (core_pin.py rebuilds it). Tokens: ``GITHUB_TOKEN_READ`` and,
+for ``--dispatch``, ``GITHUB_TOKEN_DISPATCH``.
+"""
+
+import argparse
+import base64
+import json
+import os
+import re
+import sys
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+for sub in ("ci", "bundle"):
+    sys.path.insert(0, str(HERE.parent / sub))
+
+import cut  # noqa: E402
+import yaml  # noqa: E402
+from ci_common import CIError, version_key  # noqa: E402
+from core_pin import BASE as CORE_BASE  # noqa: E402
+from core_pin import BRANCH as PIN_BRANCH  # noqa: E402
+from core_pin import CONFIG_PATH, config_ref  # noqa: E402
+from core_pin import CORE_REPO as CORE  # noqa: E402
+from default_bump import default_pins  # noqa: E402
+from gh_api import GhApi, GhApiError  # noqa: E402
+from publish import PUBLISHED_FILES  # noqa: E402
+from selection import select  # noqa: E402
+
+REGISTRY = "BC-SECURITY/Empire-Plugin-Registry-Sponsors"
+DEFAULT_REPO = "BC-SECURITY/empire-default"
+PACK_CI = "BC-SECURITY/empire-pack-ci"
+BUNDLES = "BC-SECURITY/empire-module-bundle"
+NOT_FOUND = 404
+STALE = timedelta(hours=2)
+READ_ENV = "GITHUB_TOKEN_READ"
+DISPATCH_ENV = "GITHUB_TOKEN_DISPATCH"
+_BUNDLE_TAG = re.compile(r"bundle-(\d+\.\d+\.\d+)")
+
+
+@dataclass
+class State:
+    registry: dict
+    default_set: dict
+    default_main_pins: dict[str, str]
+    default_main_version: str
+    major_prs: dict[str, str]
+    open_registry_prs: list[tuple[int, str, datetime]]
+    bundles: dict[str, set[str]]
+    v8_ref: str
+    bundle_pin_ref: str | None
+    # The open bot/bundle-pin PR's ``mergeable``: None when there is no PR or
+    # GitHub has not computed it yet (neither is a reason to rebuild).
+    bundle_pin_mergeable: bool | None = None
+
+
+@dataclass(frozen=True)
+class Action:
+    kind: str
+    arg: str = ""
+
+
+def _bump_needed(state: State) -> bool:
+    selection = select(state.registry, state.default_set, state.default_main_pins)
+    if any(state.default_main_pins.get(n) != v for n, v in selection.pins.items()):
+        return True
+    if any(n not in selection.pins for n in state.default_main_pins):
+        return True  # a pack left default-set.yaml: the bump drops its pin
+    return any(
+        f"bot/major-{pack}-{version_key(version)[0]}" not in state.major_prs
+        for pack, version in selection.majors.items()
+    )
+
+
+def _complete(state: State) -> list[str]:
+    return [
+        ref
+        for ref, names in state.bundles.items()
+        if set(PUBLISHED_FILES(ref)) <= names
+    ]
+
+
+def _notice(message: str) -> None:
+    print(f"notice: {message}", file=sys.stderr)
+
+
+def _chain(state: State) -> list[Action]:
+    """The one step of bump, release-default, bundle, core-pin that applies."""
+    latest = cut.latest_default(state.registry)
+    if latest is None:
+        _notice(f"no {cut.DEFAULT_PACK} in the registry's 8.x")
+    main_version = state.default_main_version
+    if _bump_needed(state):
+        return [Action("bump")]
+    if latest is None or version_key(main_version) > version_key(latest[0]):
+        release_pr = f"pack/{cut.DEFAULT_PACK}-{main_version}"
+        if any(head == release_pr for _, head, _ in state.open_registry_prs):
+            return []
+        return [Action("release-default")]
+    if version_key(main_version) < version_key(latest[0]):
+        _notice(
+            f"{cut.DEFAULT_PACK} main is {main_version}, behind the registry's "
+            f"{latest[0]}; not releasing"
+        )
+    if not set(PUBLISHED_FILES(latest[0])) <= state.bundles.get(latest[0], set()):
+        return [Action("bundle", latest[0])]
+    complete = _complete(state)
+    newest = max(complete, key=version_key) if complete else None
+    if newest is None or version_key(newest) <= version_key(state.v8_ref):
+        _notice(f"v8 pins {state.v8_ref}, at or above every complete bundle")
+        return []
+    if newest == state.bundle_pin_ref and state.bundle_pin_mergeable is not False:
+        return []
+    return [Action("core-pin", newest)]
+
+
+def decide(
+    state: State, now: datetime, errors: list[str] | None = None
+) -> list[Action]:
+    """The actions; a chain error is appended to ``errors`` (the regates still
+    go out, and ``main`` exits 1)."""
+    try:
+        actions = _chain(state)
+    except (ValueError, CIError, KeyError, TypeError) as e:
+        _notice(f"{e}; skipping bump/release/bundle/core-pin")
+        if errors is not None:
+            errors.append(str(e))
+        actions = []
+    return actions + [
+        Action("regate", str(number))
+        for number, _, created in state.open_registry_prs
+        if now - created > STALE
+    ]
+
+
+def _contents(api, repo: str, path: str, ref: str) -> str:
+    body = api.get(f"/repos/{repo}/contents/{path}?ref={ref}")
+    if not isinstance(body, dict) or not body.get("content"):
+        raise ValueError(f"{repo}/{path}@{ref}: contents response has no content")
+    return base64.b64decode(body["content"]).decode()
+
+
+def _core_ref(api, ref: str) -> str | None:
+    try:
+        return config_ref(_contents(api, CORE, CONFIG_PATH, ref))
+    except GhApiError as e:
+        if e.status == NOT_FOUND and ref == PIN_BRANCH:
+            return None
+        raise
+
+
+def _pin_pr_mergeable(api) -> bool | None:
+    """``mergeable`` of the open ``bot/bundle-pin`` PR on core (None: no PR)."""
+    prs = api.get_all(
+        f"/repos/{CORE}/pulls",
+        {"head": f"BC-SECURITY:{PIN_BRANCH}", "state": "open"},
+    )
+    if not prs:
+        return None
+    return api.get(f"/repos/{CORE}/pulls/{prs[0]['number']}").get("mergeable")
+
+
+def _major_prs(api) -> dict[str, str]:
+    out = {}
+    for pr in api.get_all(f"/repos/{DEFAULT_REPO}/pulls", {"state": "all"}):
+        head = pr["head"]["ref"]
+        if head.startswith("bot/major-"):
+            out[head] = (
+                "merged"
+                if pr.get("merged_at")
+                else "closed"
+                if pr.get("state") == "closed"
+                else "open"
+            )
+    return out
+
+
+def _bot_prs(api, bot_login: str) -> list[tuple[int, str, datetime]]:
+    prs = api.get_all(f"/repos/{REGISTRY}/pulls", {"state": "open", "base": "8.x"})
+    return [
+        (pr["number"], pr["head"]["ref"], datetime.fromisoformat(pr["created_at"]))
+        for pr in prs
+        if pr["user"]["login"] == bot_login and pr["head"]["ref"].startswith("pack/")
+    ]
+
+
+def _bundles(api) -> dict[str, set[str]]:
+    out = {}
+    for rel in api.get_all(f"/repos/{BUNDLES}/releases"):
+        match = _BUNDLE_TAG.fullmatch(rel.get("tag_name") or "")
+        if match and not rel.get("draft"):
+            # An upload that broke leaves the asset listed in state "starter":
+            # it is not published, so the bundle stays incomplete.
+            out[match.group(1)] = {
+                a["name"]
+                for a in rel.get("assets") or []
+                if a.get("state", "uploaded") == "uploaded"
+            }
+    return out
+
+
+def gather(api, bot_login: str) -> tuple[State, str]:
+    """The state and the registry's ``8.x`` HEAD sha."""
+    sha = api.get(f"/repos/{REGISTRY}/commits/8.x")["sha"]
+    plugin = yaml.safe_load(_contents(api, DEFAULT_REPO, "pack/plugin.yaml", "main"))
+    pin_ref = _core_ref(api, PIN_BRANCH)
+    state = State(
+        registry=yaml.safe_load(_contents(api, REGISTRY, "registry.yaml", sha)),
+        default_set=yaml.safe_load(
+            _contents(api, DEFAULT_REPO, "default-set.yaml", "main")
+        ),
+        default_main_pins=default_pins(plugin),
+        default_main_version=str(plugin["version"]),
+        major_prs=_major_prs(api),
+        open_registry_prs=_bot_prs(api, bot_login),
+        bundles=_bundles(api),
+        v8_ref=_core_ref(api, CORE_BASE),
+        bundle_pin_ref=pin_ref,
+        bundle_pin_mergeable=None if pin_ref is None else _pin_pr_mergeable(api),
+    )
+    return state, sha
+
+
+def _dispatch(api, action: Action, sha: str) -> None:
+    def post(repo: str, workflow: str, body: dict) -> None:
+        api.post(f"/repos/{repo}/actions/workflows/{workflow}/dispatches", body)
+
+    ref = {"ref": "main"}
+    if action.kind == "bump":
+        post(DEFAULT_REPO, "bump.yml", ref)
+    elif action.kind == "release-default":
+        post(DEFAULT_REPO, "release.yml", ref)
+    elif action.kind == "bundle":
+        inputs = {"registry-ref": sha, "empire-ref": CORE_BASE, "publish": "true"}
+        post(PACK_CI, "bundle.yml", {**ref, "inputs": inputs})
+    elif action.kind == "core-pin":
+        inputs = {"registry-ref": sha, "core-pin-only": action.arg}
+        post(PACK_CI, "bundle.yml", {**ref, "inputs": inputs})
+    elif action.kind == "regate":
+        post(REGISTRY, "gate.yml", {**ref, "inputs": {"pr": action.arg}})
+    else:
+        raise ValueError(f"unknown action {action.kind!r}")
+
+
+def main(
+    argv: list[str] | None = None, *, read_api=None, dispatch_api=None, now=None
+) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--bot-login", required=True)
+    ap.add_argument("--dispatch", action="store_true")
+    args = ap.parse_args(argv)
+    if read_api is None:
+        token = os.environ.get(READ_ENV, "")
+        if not token:
+            print(f"{READ_ENV} is not set", file=sys.stderr)
+            return 2
+        read_api = GhApi(token)
+    if args.dispatch and dispatch_api is None:
+        token = os.environ.get(DISPATCH_ENV, "")
+        if not token:
+            print(f"{DISPATCH_ENV} is not set", file=sys.stderr)
+            return 2
+        dispatch_api = GhApi(token)
+    errors: list[str] = []
+    try:
+        state, sha = gather(read_api, args.bot_login)
+        actions = decide(state, now or datetime.now(UTC), errors)
+    except Exception as e:  # fail closed: nothing is dispatched on any read problem
+        print(f"reconcile failed: {e}", file=sys.stderr)
+        return 1
+    print(json.dumps([asdict(a) for a in actions]))
+    failed = bool(errors)
+    if args.dispatch:
+        for action in actions:
+            try:
+                _dispatch(dispatch_api, action, sha)
+            except GhApiError as e:
+                print(f"dispatch {action.kind} failed: {e}", file=sys.stderr)
+                failed = True
+    for e in errors:
+        print(f"reconcile: chain stopped: {e}", file=sys.stderr)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

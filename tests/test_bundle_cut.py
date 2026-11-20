@@ -151,6 +151,34 @@ def test_changed_selection_names_the_release_needed(tmp_path, capsys):
     assert not (tmp_path / "out").exists()
 
 
+def test_decide_release_names_minor_bump():
+    registry = registry_doc()
+    registry["plugins"][1]["versions"].append(entry("b", "1.1.0"))  # minor move
+    action, ref = cut.decide(
+        registry, cut.select_newest(registry, {"packs": ["pack-a", "pack-b"]}), None
+    )
+    assert (action, ref) == ("release", "1.2.0")  # from 1.1.0
+
+
+def test_select_stays_in_the_pinned_major():
+    registry = registry_doc()
+    registry["plugins"][1]["versions"].append(entry("b", "2.0.0"))
+    selection = cut.select_newest(registry, {"packs": ["pack-a", "pack-b"]})
+    assert selection == {"pack-a": "1.1.0", "pack-b": "1.0.0"}
+
+
+def test_held_pack_warning_reaches_stderr(tmp_path, capsys):
+    registry = registry_doc()
+    bad = entry("a", "1.2.0")
+    bad["dependencies"] = [{"name": "pack-b", "version": ">=2"}]
+    registry["plugins"][0]["versions"].append(bad)
+    run_cut(tmp_path, registry, "--current-ref", "1.1.0")  # unchanged: stops
+    assert (
+        "::warning::pack-a held at 1.1.0: pack-b >=2 unsatisfied"
+        in capsys.readouterr().err
+    )
+
+
 def test_a_ref_is_never_rebuilt(tmp_path, capsys):
     out = tmp_path / "out"
     (out / "1.1.0").mkdir(parents=True)
@@ -173,10 +201,26 @@ def test_urls_must_be_api_assets_unless_rehearsing():
         cut.check_urls(trimmed, local=True)
 
 
+def test_throwaway_env_drops_the_origin_token_keeps_the_marketplace_one(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv(cut.ORIGIN_TOKEN_ENV, "secret")
+    monkeypatch.setenv(cut.TOKEN_ENV, "market")
+    env = cut.throwaway_env(tmp_path / "xdg")
+    assert cut.ORIGIN_TOKEN_ENV not in env
+    assert env[cut.TOKEN_ENV] == "market"
+
+
 def test_gate_runs_pack_code_without_the_token(tmp_path, monkeypatch):
     (tmp_path / "empire/test").mkdir(parents=True)
     (tmp_path / cut.GENERATION_TEST).write_text("")
-    for name in (cut.TOKEN_ENV, "GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK"):
+    for name in (
+        cut.TOKEN_ENV,
+        cut.ORIGIN_TOKEN_ENV,
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "SSH_AUTH_SOCK",
+    ):
         monkeypatch.setenv(name, "secret")
     seen = {}
 
@@ -189,6 +233,7 @@ def test_gate_runs_pack_code_without_the_token(tmp_path, monkeypatch):
     for name in ("GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK"):
         assert name not in seen["env"]
     assert cut.TOKEN_ENV not in seen["env"]
+    assert cut.ORIGIN_TOKEN_ENV not in seen["env"]
     assert seen["env"]["DATABASE_USE"] == "sqlite"
     assert [c for c in seen["command"] if c.startswith("--pack")] == [
         f"--pack={tmp_path / 'a'}",
@@ -302,6 +347,205 @@ def test_release_needed_and_unchanged_stop_before_fetching(tmp_path, monkeypatch
     moved = registry_doc()
     moved["plugins"][1]["versions"].append(entry("b", "1.0.1"))
     assert run(moved) == cut.EXIT_RELEASE_NEEDED
+
+
+PAST_ORIGIN = 77
+
+
+def _tagged_clones(tmp_path):
+    """packs/empire-pack-<name> clones with the selection's tags; name -> sha."""
+    shas = {}
+    for name, version in (("pack-a", "1.1.0"), ("pack-b", "1.0.0")):
+        repo = tmp_path / "packs" / f"empire-pack-{name}"
+        repo.mkdir(parents=True)
+        git(repo, "init", "-q")
+        git(repo, "commit", "-q", "--allow-empty", "-m", name)
+        git(repo, "tag", f"v{version}")
+        shas[name] = git(repo, "rev-parse", "HEAD")
+    return shas
+
+
+def _origin_run(
+    tmp_path, monkeypatch, check, *extra, token="tok", pins=None, tags=None
+):
+    """Runs the cut up to the origin check against tagged local clones.
+
+    ``pins`` (clone shas -> {name: (version, repo, sha)}) writes a
+    ``--pins-file``; without it the cut resolves tags through ``tag_commit``
+    (``tags`` or the clones' SHAs)."""
+    if token is None:
+        monkeypatch.delenv("GITHUB_TOKEN_ORIGIN", raising=False)
+    else:
+        monkeypatch.setenv("GITHUB_TOKEN_ORIGIN", token)
+    monkeypatch.setattr(cut, "check_origin", check)
+    shas = _tagged_clones(tmp_path)
+    resolved = []
+
+    def tag_commit(api, repo, tag):
+        resolved.append((repo, tag))
+        name = {"BC-SECURITY/a": "pack-a", "BC-SECURITY/b": "pack-b"}[repo]
+        return (tags or shas)[name]
+
+    monkeypatch.setattr(cut, "tag_commit", tag_commit)
+    fetched = []
+    monkeypatch.setattr(cut, "fetch_packs", lambda *a, **k: fetched.append(1) or {})
+
+    def past_origin(*a, **k):
+        raise cut.Stop("past the origin check", PAST_ORIGIN)
+
+    monkeypatch.setattr(cut, "export", past_origin)
+    if pins is not None:
+        pins_file = tmp_path / "pins.txt"
+        pins_file.write_text(
+            "".join(f"{n} {v} {r} {s}\n" for n, (v, r, s) in pins(shas).items())
+        )
+        extra = (*extra, "--pins-file", str(pins_file))
+    rc = run_cut(
+        tmp_path, registry_doc(), "--current-ref", "1.0.0", "--check-origin",
+        "--packs-dir", str(tmp_path / "packs"), *extra,
+    )  # fmt: skip
+    return rc, fetched, shas, resolved
+
+
+def _pins(shas, **over):
+    pins = {
+        "pack-a": ("1.1.0", "BC-SECURITY/a", shas["pack-a"]),
+        "pack-b": ("1.0.0", "BC-SECURITY/b", shas["pack-b"]),
+    }
+    pins.update(over)
+    return pins
+
+
+def test_check_origin_failure_stops_before_fetch(tmp_path, monkeypatch, capsys):
+    def check(api, repo, pack, version, exemptions, **kw):
+        return [f"{pack} {version}: not a PR merge"] if pack == "pack-b" else []
+
+    rc, fetched, _, _ = _origin_run(tmp_path, monkeypatch, check)
+    assert rc == cut.EXIT_FAILED
+    assert fetched == []
+    assert "pack-b 1.0.0: not a PR merge" in capsys.readouterr().err
+
+
+def test_check_origin_runs_per_selected_pack(tmp_path, monkeypatch):
+    calls = []
+
+    def check(api, repo, pack, version, exemptions, **kw):
+        calls.append((repo, pack, version))
+        return []
+
+    rc, _, _, _ = _origin_run(tmp_path, monkeypatch, check)
+    assert rc == PAST_ORIGIN
+    assert sorted(calls) == [
+        ("BC-SECURITY/a", "pack-a", "1.1.0"),
+        ("BC-SECURITY/b", "pack-b", "1.0.0"),
+    ]
+
+
+def test_check_origin_needs_the_token(tmp_path, monkeypatch, capsys):
+    def check(*a, **k):
+        raise AssertionError("no token, no check")
+
+    rc, fetched, _, _ = _origin_run(tmp_path, monkeypatch, check, token=None)
+    assert rc == cut.EXIT_FAILED
+    assert "GITHUB_TOKEN_ORIGIN" in capsys.readouterr().err
+    assert fetched == []
+
+
+def test_check_origin_gets_the_cloned_sha_from_the_pins_file(tmp_path, monkeypatch):
+    seen = []
+
+    def check(api, repo, pack, version, exemptions, **kw):
+        seen.append((pack, kw.get("commit")))
+        return []
+
+    rc, _, shas, resolved = _origin_run(tmp_path, monkeypatch, check, pins=_pins)
+    assert rc == PAST_ORIGIN
+    assert resolved == []  # the pins file is the one resolution
+    assert sorted(seen) == [("pack-a", shas["pack-a"]), ("pack-b", shas["pack-b"])]
+
+
+def test_check_origin_resolves_once_and_passes_the_cloned_sha(tmp_path, monkeypatch):
+    seen = []
+
+    def check(api, repo, pack, version, exemptions, **kw):
+        seen.append((pack, kw.get("commit")))
+        return []
+
+    rc, _, shas, resolved = _origin_run(tmp_path, monkeypatch, check)
+    assert rc == PAST_ORIGIN
+    assert sorted(resolved) == [
+        ("BC-SECURITY/a", "v1.1.0"),
+        ("BC-SECURITY/b", "v1.0.0"),
+    ]
+    # The SHA check_origin verifies is the SHA the local clone's tag names.
+    assert sorted(seen) == [("pack-a", shas["pack-a"]), ("pack-b", shas["pack-b"])]
+    for name, sha in shas.items():
+        clone = tmp_path / "packs" / f"empire-pack-{name}"
+        version = "1.1.0" if name == "pack-a" else "1.0.0"
+        assert cut.local_tag_commit(clone, version) == sha
+
+
+def test_cloned_sha_differs_from_resolved_refused(tmp_path, monkeypatch, capsys):
+    def check(*a, **k):
+        raise AssertionError("a mismatched clone is never origin-checked")
+
+    rc, fetched, _, _ = _origin_run(
+        tmp_path, monkeypatch, check, tags={"pack-a": "f" * 40, "pack-b": "e" * 40}
+    )
+    assert rc == cut.EXIT_FAILED and fetched == []
+    err = capsys.readouterr().err
+    assert "not the pinned " + "f" * 40 in err
+
+
+def test_pins_file_mismatches_refused(tmp_path, monkeypatch, capsys):
+    def check(api, repo, pack, version, exemptions, **kw):
+        assert pack != "pack-b", "a mismatched pin is never origin-checked"
+        return []
+
+    def bad(shas):
+        return _pins(shas, **{"pack-b": ("1.0.0", "BC-SECURITY/zz", shas["pack-b"])})
+
+    rc, _, _, _ = _origin_run(tmp_path, monkeypatch, check, pins=bad)
+    assert rc == cut.EXIT_FAILED
+    assert "pinned repo BC-SECURITY/zz" in capsys.readouterr().err
+
+
+def test_pins_file_sha_not_the_clone_refused(tmp_path, monkeypatch, capsys):
+    def check(api, repo, pack, version, exemptions, **kw):
+        assert pack != "pack-a", "a mismatched pin is never origin-checked"
+        return []
+
+    def moved(shas):
+        return _pins(shas, **{"pack-a": ("1.1.0", "BC-SECURITY/a", "d" * 40)})
+
+    rc, _, _, _ = _origin_run(tmp_path, monkeypatch, check, pins=moved)
+    assert rc == cut.EXIT_FAILED
+    assert "the clone's v1.1.0 is" in capsys.readouterr().err
+
+
+def test_pins_file_must_match_the_selection(tmp_path, monkeypatch, capsys):
+    def check(*a, **k):
+        raise AssertionError("not reached")
+
+    def stale(shas):
+        return _pins(shas, **{"pack-a": ("1.0.0", "BC-SECURITY/a", shas["pack-a"])})
+
+    rc, _, _, _ = _origin_run(tmp_path, monkeypatch, check, pins=stale)
+    assert rc == cut.EXIT_FAILED
+    assert "do not match the selection" in capsys.readouterr().err
+
+
+def test_resolve_pins_uses_the_tar_url_repo(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        cut, "tag_commit", lambda api, repo, tag: calls.append((repo, tag)) or "c" * 40
+    )
+    out = cut.resolve_pins(registry_doc(), {"pack-a": "1.1.0"}, api=None)
+    assert out == [("pack-a", "1.1.0", "BC-SECURITY/a", "c" * 40)]
+    assert calls == [("BC-SECURITY/a", "v1.1.0")]
+    monkeypatch.setattr(cut, "tag_commit", lambda *a: "--upload-pack=x")
+    with pytest.raises(ValueError):
+        cut.resolve_pins(registry_doc(), {"pack-a": "1.1.0"}, api=None)
 
 
 def make_export(tmp_path: Path) -> Path:
@@ -493,7 +737,8 @@ def test_end_to_end_local_rehearsal(tmp_path, pack_repo):
     git(default, "tag", "v1.0.0")
     registry = tmp_path / "registry.yaml"
     assert local_registry.main(
-        ["--repos", str(repos), "--assets", str(tmp_path / "assets"), "--registry", str(registry)]
+        ["--repos", str(repos), "--assets", str(tmp_path / "assets"),
+         "--registry", str(registry)]
     ) == 0  # fmt: skip
     default_set = tmp_path / "default-set.yaml"
     default_set.write_text(yaml.safe_dump({"packs": ["ci-fixture"]}))
