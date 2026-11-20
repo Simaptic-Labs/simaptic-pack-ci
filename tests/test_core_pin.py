@@ -123,33 +123,105 @@ def test_changelog_line():
     )
 
 
-def _registry(pins, repo="BC-SECURITY/pack"):
+def _export_registry(pins, default="1.0.0"):
+    """A bundle registry.yaml in ``marketplace export --relative`` shape.
+
+    Mirrors core's ``plugin_export._export_version``/``export_registry``
+    (origin/v8): ``schema_version: 2``, each plugin keeps its catalog keys and
+    ``versions`` is a *list* of ``{name, tar_url, sha256, plugin_api?, contents?,
+    dependencies?}`` whose ``tar_url`` is relative (``plugins/<stamp>/<file>``).
+    """
+    stamp = "plugins/20261119T000000000000Z"
     plugins = [
         {
             "name": "empire-default",
-            "versions": {
-                "1.0.0": {
+            "description": "The default module set",
+            "versions": [
+                {
+                    "name": "0.9.0",
+                    "tar_url": f"{stamp}/empire-default-0.9.0.tar.gz",
+                    "sha256": "11" * 32,
+                    "plugin_api": 1,
+                    "dependencies": [{"name": "b", "version": "==0.0.1"}],
+                },
+                {
+                    "name": default,
+                    "tar_url": f"{stamp}/empire-default-{default}.tar.gz",
+                    "sha256": "22" * 32,
+                    "plugin_api": 1,
                     "dependencies": [
                         {"name": n, "version": f"=={v}"} for n, v in pins.items()
-                    ]
-                }
-            },
+                    ],
+                },
+            ],
         }
     ]
     for n, v in pins.items():
-        url = f"https://api.github.com/repos/{repo}-{n}/releases/assets/1"
-        plugins.append({"name": n, "versions": {v: {"tar_url": url}}})
-    return {"plugins": plugins}
+        plugins.append(
+            {
+                "name": n,
+                "versions": [
+                    {
+                        "name": v,
+                        "tar_url": f"{stamp}/{n}-{v}.tar.gz",
+                        "sha256": "33" * 32,
+                        "plugin_api": 1,
+                        "contents": ["modules"],
+                    }
+                ],
+            }
+        )
+    return {"schema_version": 2, "plugins": plugins}
 
 
-def test_default_pins_and_links():
-    reg = _registry({"b": "1.1.0"})
-    assert core_pin.default_pins(reg) == {"b": "1.1.0"}
-    assert core_pin.release_links(reg, {"b": "1.1.0"}) == {
+def _published_registry(pins, repo="BC-SECURITY/pack"):
+    """The 8.x registry: the same list shape with release-asset API tar_urls."""
+    return {
+        "schema_version": 2,
+        "plugins": [
+            {
+                "name": n,
+                "versions": [
+                    {
+                        "name": v,
+                        "tar_url": f"https://api.github.com/repos/{repo}-{n}"
+                        "/releases/assets/1",
+                        "sha256": "33" * 32,
+                    }
+                ],
+            }
+            for n, v in pins.items()
+        ],
+    }
+
+
+def test_default_pins_reads_newest_entry_of_export_list():
+    reg = _export_registry({"b": "1.1.0", "c": "2.0.0"})
+    assert core_pin.default_pins(reg) == {"b": "1.1.0", "c": "2.0.0"}
+    with pytest.raises(ValueError, match="no empire-default"):
+        core_pin.default_pins({"plugins": []})
+
+
+def test_default_pins_non_exact_pin_is_a_clear_error():
+    reg = _export_registry({"b": "1.1.0"})
+    reg["plugins"][0]["versions"][1]["dependencies"][0]["version"] = ">=1.1.0"
+    with pytest.raises(ValueError, match="not an exact"):
+        core_pin.default_pins(reg)
+
+
+def test_release_links_come_from_published_registry():
+    pins = {"b": "1.1.0", "gone": "9.9.9"}
+    assert core_pin.release_links(_published_registry({"b": "1.1.0"}), pins) == {
         "b": "https://github.com/BC-SECURITY/pack-b/releases/tag/v1.1.0"
     }
-    with pytest.raises(ValueError):
-        core_pin.default_pins({"plugins": []})
+    # The bundle's relative tar_urls name no repository: never a link.
+    assert core_pin.release_links(_export_registry({"b": "1.1.0"}), pins) == {}
+
+
+def test_changelog_line_without_changes_has_no_dangling_colon():
+    assert core_pin.changelog_line(OLD, OLD, "1.4.1") == (
+        "The default module bundle is now `bundle-1.4.1`."
+    )
 
 
 PULLS = "/repos/BC-SECURITY/Empire-Sponsors/pulls"
@@ -198,14 +270,18 @@ class FakeGit:
 @pytest.fixture
 def cli(tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_TOKEN_CORE", "SECRET-TOKEN")
-    (tmp_path / "old.yaml").write_text(yaml.safe_dump(_registry({"b": "1.0.1"})))
-    (tmp_path / "new.yaml").write_text(yaml.safe_dump(_registry({"b": "1.1.0"})))
+    (tmp_path / "old.yaml").write_text(yaml.safe_dump(_export_registry({"b": "1.0.1"})))
+    (tmp_path / "new.yaml").write_text(yaml.safe_dump(_export_registry({"b": "1.1.0"})))
+    (tmp_path / "links.yaml").write_text(
+        yaml.safe_dump(_published_registry({"b": "1.1.0"}))
+    )
 
     def argv(ref="1.4.1", sha=NEW_SHA):
         return [
             "--ref", ref, "--sha256", sha, "--empire", "/clone",
             "--old-registry", str(tmp_path / "old.yaml"),
             "--new-registry", str(tmp_path / "new.yaml"),
+            "--links-registry", str(tmp_path / "links.yaml"),
             "--run-url", "https://run",
         ]  # fmt: skip
 
@@ -230,6 +306,10 @@ def test_cli_opens_pr(cli):
     post = next(c for c in api.calls if c[0] == "POST")
     assert post[2]["head"] == "bot/bundle-pin"
     assert post[2]["base"] == "v8"
+    assert (
+        "b 1.0.1 → 1.1.0 ([release]"
+        "(https://github.com/BC-SECURITY/pack-b/releases/tag/v1.1.0))"
+    ) in post[2]["body"]
     assert git.named("push")
     assert git.named("commit")[0][0][-2:] == ["-m", "Pin bundle-1.4.1"]
 

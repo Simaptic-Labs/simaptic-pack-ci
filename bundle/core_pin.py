@@ -2,7 +2,7 @@
 
     core_pin.py --ref <ref> --sha256 <hex> --empire <Empire-Sponsors clone>
         --old-registry <registry.yaml of v8's ref> --new-registry <new registry.yaml>
-        --run-url <url>
+        --links-registry <8.x registry.yaml> --run-url <url>
 
 Keeps branch ``bot/bundle-pin`` (from ``origin/v8``) and one PR against ``v8``.
 The PR is never merged by a bot. Token: ``GITHUB_TOKEN_CORE``. The git and PR
@@ -121,7 +121,8 @@ def _changes(old: dict[str, str], new: dict[str, str]) -> list[tuple[str, str, s
 
 def changelog_line(old_pins: dict, new_pins: dict, ref: str) -> str:
     moves = ", ".join(f"{n} {o} → {v}" for n, o, v in _changes(old_pins, new_pins))
-    return f"The default module bundle is now `bundle-{ref}`: {moves}."
+    head = f"The default module bundle is now `bundle-{ref}`"
+    return f"{head}: {moves}." if moves else f"{head}."
 
 
 def pr_body(
@@ -140,33 +141,52 @@ def pr_body(
     return "\n".join(lines) + "\n"
 
 
+def _versions(registry: dict, name: str) -> list[dict]:
+    """The ``versions`` list of plugin ``name`` (the exported schema 2 shape)."""
+    for plugin in registry.get("plugins") or []:
+        if isinstance(plugin, dict) and plugin.get("name") == name:
+            versions = plugin.get("versions") or []
+            if not isinstance(versions, list):
+                raise ValueError(f"{name}: versions is not a list")
+            return [v for v in versions if isinstance(v, dict)]
+    return []
+
+
 def default_pins(registry: dict) -> dict[str, str]:
     """``{pack: version}`` from the newest ``empire-default`` entry's exact pins."""
-    for plugin in registry.get("plugins") or []:
-        if plugin.get("name") != DEFAULT_PACK:
-            continue
-        versions = plugin.get("versions") or {}
-        if not versions:
-            break
-        entry = versions[max(versions, key=version_key)]
-        return {
-            d["name"]: EXACT_PIN.fullmatch(str(d.get("version"))).group(1)
-            for d in entry.get("dependencies") or []
-        }
-    raise ValueError(f"registry has no {DEFAULT_PACK} entry")
+    versions = _versions(registry, DEFAULT_PACK)
+    if not versions:
+        raise ValueError(f"registry has no {DEFAULT_PACK} entry")
+    entry = max(versions, key=lambda v: version_key(str(v.get("name"))))
+    pins = {}
+    for dep in entry.get("dependencies") or []:
+        spec = str(dep.get("version")) if isinstance(dep, dict) else ""
+        match = EXACT_PIN.fullmatch(spec)
+        if not match:
+            raise ValueError(
+                f"{DEFAULT_PACK} {entry.get('name')}: dependency {dep!r} is not an "
+                "exact ==X.Y.Z pin"
+            )
+        pins[dep["name"]] = match.group(1)
+    return pins
 
 
 def release_links(registry: dict, pins: dict[str, str]) -> dict[str, str]:
-    """pack -> release page of its pinned version, from the entry's ``tar_url``."""
+    """pack -> release page of its pinned version, from the entry's ``tar_url``.
+
+    ``registry`` must be the published registry (``8.x``): the bundle's own
+    registry.yaml has relative tar_urls that name no repository.
+    """
     links = {}
-    for plugin in registry.get("plugins") or []:
-        name = plugin.get("name")
-        version = pins.get(name)
-        entry = (plugin.get("versions") or {}).get(version) if version else None
-        if not entry:
+    for name, version in pins.items():
+        entry = next(
+            (v for v in _versions(registry, name) if str(v.get("name")) == version),
+            None,
+        )
+        if entry is None:
             continue
         try:
-            repo = repo_from_tar_url(entry.get("tar_url", ""))
+            repo = repo_from_tar_url(str(entry.get("tar_url") or ""))
         except ValueError:
             continue
         links[name] = f"https://github.com/{repo}/releases/tag/v{version}"
@@ -276,7 +296,7 @@ def main(argv: list[str] | None = None, *, api=None, run=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--ref", required=True, type=_checked(REF_RE, "X.Y.Z"))
     ap.add_argument("--sha256", required=True, type=_checked(SHA_RE, "64 hex digits"))
-    for flag in ("empire", "old-registry", "new-registry", "run-url"):
+    for flag in ("empire", "old-registry", "new-registry", "links-registry", "run-url"):
         ap.add_argument(f"--{flag}", required=True)
     args = ap.parse_args(argv)
     run = run or _run
@@ -310,6 +330,7 @@ def main(argv: list[str] | None = None, *, api=None, run=None) -> int:
 
     old_registry = yaml.safe_load(Path(args.old_registry).read_text())
     new_registry = yaml.safe_load(Path(args.new_registry).read_text())
+    links_registry = yaml.safe_load(Path(args.links_registry).read_text())
     old_pins, new_pins = default_pins(old_registry), default_pins(new_registry)
     line = changelog_line(old_pins, new_pins, args.ref)
     body = pr_body(
@@ -317,7 +338,7 @@ def main(argv: list[str] | None = None, *, api=None, run=None) -> int:
         new_pins,
         args.run_url,
         args.sha256,
-        release_links(new_registry, new_pins),
+        release_links(links_registry, new_pins),
     )
     title = f"Pin bundle-{args.ref}"
     _build_branch(run, args.empire, args.ref, (args.sha256, line), token)
