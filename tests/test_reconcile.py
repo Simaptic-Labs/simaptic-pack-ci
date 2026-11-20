@@ -89,6 +89,10 @@ def test_selection_differs_dispatches_bump():
     assert kinds(s) == [("bump", "")]
 
 
+def test_pack_removed_from_default_set_dispatches_bump():
+    assert kinds(state(default_set={"packs": ["alpha"]})) == [("bump", "")]
+
+
 def test_unopened_major_dispatches_bump():
     s = state(registry=make_registry(alpha=("1.0.0", "2.0.0"), defaults=["1.0.0"]))
     assert kinds(s) == [("bump", "")]

@@ -242,3 +242,38 @@ def test_apply_major_refuses_other_major(tmp_path, capsys):
     assert default_bump.main([*args, "--pack", "alpha", "--major", "2"]) == 1
     assert "not 2" in capsys.readouterr().err
     assert "==1.0.0" in (repo / "pack" / "plugin.yaml").read_text()
+
+
+def test_routine_removed_pack_dropped(tmp_path, capsys):
+    registry = reg(alpha=["1.0.0"], beta=["1.0.0"])
+    p = plugin(alpha="1.0.0", beta="1.0.0")
+    new, log, version = default_bump.routine_bump(
+        p, CHANGELOG, registry, {"packs": ["alpha"]}, {}
+    )
+    assert version == "1.5.0"  # a removal is a minor change
+    assert pins_of(new) == {"alpha": "==1.0.0"}
+    assert "- `beta` removed.\n" in log
+    # CLI: the textual rewrite drops only beta's block and passes the self-check.
+    repo, regfile = _repo(tmp_path, registry)
+    (repo / "default-set.yaml").write_text(yaml.safe_dump({"packs": ["alpha"]}))
+    args = ["routine", "--repo", str(repo), "--registry", str(regfile)]
+    assert default_bump.main(args) == 0
+    assert capsys.readouterr().out.strip() == "version=1.5.0"
+    text = (repo / "pack" / "plugin.yaml").read_text()
+    assert text == (
+        PLUGIN_TEXT.replace("version: 1.4.0", "version: 1.5.0").replace(
+            "  - name: beta\n    version: ==1.0.0\n", ""
+        )
+    )
+    assert "- `beta` removed.\n" in (repo / "CHANGELOG.md").read_text()
+    # Settled: the next run is unchanged (no daily loop).
+    assert default_bump.main(args) == 0
+    assert capsys.readouterr().out.strip() == "unchanged"
+
+
+def test_render_plugin_drops_middle_dependency_block():
+    text = PLUGIN_TEXT + "  - name: gamma\n    version: ==2.0.0\nextra: kept\n"
+    new = yaml.safe_load(text)
+    new["dependencies"] = [d for d in new["dependencies"] if d["name"] != "beta"]
+    out = default_bump.render_plugin(text, new)
+    assert out == text.replace("  - name: beta\n    version: ==1.0.0\n", "")

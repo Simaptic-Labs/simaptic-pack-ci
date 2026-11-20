@@ -151,6 +151,38 @@ def test_bump_version_patch_minor_major_and_added_pack():
     assert selection.bump_version("1.4.2", old, {"a": "2.0.0", "b": "1.3.0"}) == "2.0.0"
 
 
+def test_bump_version_removed_pack_is_minor():
+    old = {"a": "1.0.0", "b": "1.0.0"}
+    assert selection.bump_version("1.4.2", old, {"a": "1.0.0"}) == "1.5.0"
+    # A removal alongside a patch move is still a minor; a major still wins.
+    assert selection.bump_version("1.4.2", old, {"a": "1.0.1"}) == "1.5.0"
+    assert selection.bump_version("1.4.2", old, {"a": "2.0.0"}) == "2.0.0"
+
+
+def test_new_pack_with_no_satisfiable_version_is_held_with_warning():
+    registry = reg(
+        csharp_core=[ver("1.1.0")],
+        fresh=[
+            ver("1.0.0", [("csharp-core", ">=2")]),
+            ver("1.1.0", [("csharp-core", ">=3")]),
+        ],
+    )
+    sel = selection.select(
+        registry, dset("csharp-core", "fresh"), {"csharp-core": "1.1.0"}
+    )
+    assert sel.pins["fresh"] == "1.0.0"
+    assert sel.held["fresh"] == (
+        "fresh (new) at its oldest version 1.0.0, no version has its "
+        "dependencies met: csharp-core >=2 unsatisfied"
+    )
+    # A new pack that steps down to a satisfiable version is not held.
+    registry["plugins"][1]["versions"][0] = ver("1.0.0")
+    sel = selection.select(
+        registry, dset("csharp-core", "fresh"), {"csharp-core": "1.1.0"}
+    )
+    assert sel.pins["fresh"] == "1.0.0" and "fresh" not in sel.held
+
+
 def test_bump_version_unchanged_raises():
     pins = {"a": "1.0.0"}
     with pytest.raises(ValueError, match="unchanged"):

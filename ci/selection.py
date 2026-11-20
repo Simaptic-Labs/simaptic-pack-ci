@@ -125,17 +125,20 @@ def select(
             else:
                 stuck.add(name)
     pins = chosen()
-    held = {
-        name: (
-            f"{name} held at {pins[name]}: "
-            + ", ".join(rejected[name])
-            + " unsatisfied"
-        )
-        for name in names
-        if name in rejected
-        and name in current_pins
-        and pins[name] == current_pins[name]
-    }
+    held = {}
+    for name in names:
+        if name not in rejected:
+            continue
+        unmet = ", ".join(rejected[name]) + " unsatisfied"
+        if name in current_pins and pins[name] == current_pins[name]:
+            held[name] = f"{name} held at {pins[name]}: {unmet}"
+        elif name not in current_pins and name in stuck:
+            # A new pack none of whose versions has its dependencies met: it
+            # ends at its oldest version, which must not pass unreported.
+            held[name] = (
+                f"{name} (new) at its oldest version {pins[name]}, no version "
+                f"has its dependencies met: {unmet}"
+            )
     return Selection(pins=pins, held=held, majors=majors)
 
 
@@ -143,7 +146,8 @@ def bump_version(
     current: str, old_pins: dict[str, str], new_pins: dict[str, str]
 ) -> str:
     """The next ``empire-default`` version: a changed major pin gives a major
-    bump, a changed minor or an added pack a minor bump, anything else a patch."""
+    bump, a changed minor or an added or removed pack a minor bump, anything
+    else a patch."""
     if old_pins == new_pins:
         raise ValueError("pins unchanged: nothing to release")
     major, minor, patch = version_key(current)
@@ -151,8 +155,14 @@ def bump_version(
     if any(version_key(old_pins[n])[0] != version_key(new_pins[n])[0] for n in changed):
         return f"{major + 1}.0.0"
     added = any(n not in old_pins for n in new_pins)
-    if added or any(
-        version_key(old_pins[n])[:2] != version_key(new_pins[n])[:2] for n in changed
+    removed = any(n not in new_pins for n in old_pins)
+    if (
+        added
+        or removed
+        or any(
+            version_key(old_pins[n])[:2] != version_key(new_pins[n])[:2]
+            for n in changed
+        )
     ):
         return f"{major}.{minor + 1}.0"
     return f"{major}.{minor}.{patch + 1}"

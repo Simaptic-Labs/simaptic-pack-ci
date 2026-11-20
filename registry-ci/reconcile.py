@@ -78,6 +78,8 @@ def _bump_needed(state: State) -> bool:
     selection = select(state.registry, state.default_set, state.default_main_pins)
     if any(state.default_main_pins.get(n) != v for n, v in selection.pins.items()):
         return True
+    if any(n not in selection.pins for n in state.default_main_pins):
+        return True  # a pack left default-set.yaml: the bump drops its pin
     return any(
         f"bot/major-{pack}-{version_key(version)[0]}" not in state.major_prs
         for pack, version in selection.majors.items()

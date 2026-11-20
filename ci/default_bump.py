@@ -11,8 +11,10 @@ write ``pack/plugin.yaml`` and ``CHANGELOG.md`` under ``--repo`` and print
 ``version=<v>``; the routine prints ``unchanged`` when nothing moves. A major
 pin is only ever applied on a human-merged PR, never by the routine.
 
-``plugin.yaml`` is edited textually (the ``version:`` line and the pin
-``version:`` values), so quoting, key order and comments stay as written.
+``plugin.yaml`` is edited textually (the ``version:`` line, the pin
+``version:`` values, appended pins and the blocks of removed pins), so quoting,
+key order and comments stay as written. The routine drops the pin of a pack
+that is no longer in ``default-set.yaml``.
 """
 
 import argparse
@@ -52,12 +54,21 @@ def default_pins(plugin: dict) -> dict[str, str]:
     return pins
 
 
-def _with_pins(plugin: dict, new_pins: dict[str, str], version: str) -> dict:
+def _with_pins(
+    plugin: dict,
+    new_pins: dict[str, str],
+    version: str,
+    removed: frozenset = frozenset(),
+) -> dict:
     """Copy of ``plugin`` at ``version`` with ``new_pins`` applied in place.
-    A pack with no dependency entry yet is appended."""
+    A pack with no dependency entry yet is appended; ``removed`` packs' entries
+    are dropped."""
     out = copy.deepcopy(plugin)
     out["version"] = version
-    deps = out.setdefault("dependencies", [])
+    out["dependencies"] = [
+        d for d in out.get("dependencies") or [] if d.get("name") not in removed
+    ]
+    deps = out["dependencies"]
     known = {d["name"]: d for d in deps}
     for name, pin in new_pins.items():
         if name in known:
@@ -84,6 +95,9 @@ def _changelog(
         else:
             text = f"`{name}` added at `=={pin}`"
         bullets.append(f"- {text}{link}.\n")
+    for name in old_pins:
+        if name not in new_pins:
+            bullets.append(f"- `{name}` removed.\n")
     section = f"## [{version}]\n\n### Changed\n\n{''.join(bullets)}\n"
     match = _SECTION.search(changelog)
     if not match:
@@ -103,11 +117,12 @@ def routine_bump(
     old_pins = default_pins(plugin)
     selection = select(registry, default_set, old_pins)
     new_pins = selection.pins
-    if all(old_pins.get(n) == v for n, v in new_pins.items()):
+    removed = frozenset(n for n in old_pins if n not in new_pins)
+    if not removed and all(old_pins.get(n) == v for n, v in new_pins.items()):
         return None
-    version = bump_version(plugin["version"], old_pins, {**old_pins, **new_pins})
+    version = bump_version(plugin["version"], old_pins, new_pins)
     return (
-        _with_pins(plugin, new_pins, version),
+        _with_pins(plugin, new_pins, version, removed),
         _changelog(changelog, version, old_pins, new_pins, links),
         version,
     )
@@ -165,23 +180,52 @@ def _append_dependency(lines: list[str], dep: dict) -> None:
     ]
 
 
+def _dependency_line(lines: list[str], name: str) -> int | None:
+    return next(
+        (
+            i
+            for i, ln in enumerate(lines)
+            if re.fullmatch(rf"\s*- name: {re.escape(name)}\s*", ln)
+        ),
+        None,
+    )
+
+
+def _drop_dependency(lines: list[str], name: str) -> None:
+    """Remove ``name``'s list item: its ``- name:`` line and the lines indented
+    under it, up to the next item or the end of the list."""
+    idx = _dependency_line(lines, name)
+    if idx is None:
+        raise CIError(f"plugin.yaml: no dependency {name} to remove")
+    dash = len(lines[idx]) - len(lines[idx].lstrip())
+    end = idx + 1
+    while end < len(lines):
+        ln = lines[end]
+        indent = len(ln) - len(ln.lstrip())
+        if ln.strip() and (indent <= dash or not ln[:1].isspace()):
+            break
+        end += 1
+    while end > idx + 1 and not lines[end - 1].strip():
+        end -= 1
+    del lines[idx:end]
+
+
 def render_plugin(text: str, new: dict) -> str:
     """``text`` with only the ``version:`` values of ``new`` swapped in: the
-    top-level version and each dependency's pin."""
+    top-level version and each dependency's pin. A dependency ``new`` no longer
+    has is removed, a new one appended."""
     lines = text.splitlines(keepends=True)
+    kept = {d.get("name") for d in new.get("dependencies") or []}
+    old = yaml.safe_load(text) or {}
+    for dep in old.get("dependencies") or []:
+        if dep.get("name") not in kept:
+            _drop_dependency(lines, dep["name"])
     top = [i for i, ln in enumerate(lines) if ln.startswith("version:")]
     if len(top) != 1:
         raise CIError("plugin.yaml: top-level version: not found exactly once")
     lines[top[0]] = f"version: {new['version']}\n"
     for dep in new.get("dependencies") or []:
-        idx = next(
-            (
-                i
-                for i, ln in enumerate(lines)
-                if re.fullmatch(rf"\s*- name: {re.escape(dep['name'])}\s*", ln)
-            ),
-            None,
-        )
+        idx = _dependency_line(lines, dep["name"])
         if idx is None:
             _append_dependency(lines, dep)
             continue
