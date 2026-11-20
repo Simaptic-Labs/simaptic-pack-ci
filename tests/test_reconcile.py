@@ -232,6 +232,7 @@ def cli_api(registry, *, v8="1.0.0", branch="1.0.0", releases=None, prs=None):
         ("GET_ALL", "/repos/BC-SECURITY/empire-module-bundle/releases"): releases,
         ("GET", f"{CFG}?ref=bot/bundle-pin"): b64(config(branch)),
         ("GET", f"{CFG}?ref=v8"): b64(config(v8)),
+        ("GET_ALL", f"{CORE}/pulls"): [],
     }
     return FakeGhApi(r), r, branch
 
@@ -370,10 +371,64 @@ def test_cli_query_params(capsys):
     assert params[f"{REG}/pulls"] == {"state": "open", "base": "8.x"}
 
 
-def test_selection_error_still_regates():
+def test_selection_error_still_regates(capsys):
     prs = [(3, "pack/gamma-1.0.0", NOW - timedelta(hours=3))]
     s = state(default_set={"packs": ["alpha", "beta", "gamma"]}, open_registry_prs=prs)
-    assert kinds(s) == [("regate", "3")]
+    errors = []
+    assert [(a.kind, a.arg) for a in decide(s, NOW, errors)] == [("regate", "3")]
+    assert errors and "gamma" in errors[0]
+    # The CLI dispatches the regate, then exits 1 (the chain did not run).
+    stale = {
+        "number": 3,
+        "created_at": "2026-11-19T08:00:00Z",
+        "head": {"ref": "pack/gamma-1.0.0"},
+        "user": {"login": BOT},
+    }
+    api, _, _ = cli_api(make_registry(defaults=["1.0.0"]), prs=[stale])
+    api.responses[("GET", f"{DEF}/contents/default-set.yaml?ref=main")] = b64(
+        yaml.safe_dump({"packs": ["alpha", "beta", "gamma"]})
+    )
+    gate = f"{REG}/actions/workflows/gate.yml/dispatches"
+    api.responses[("POST", gate)] = None
+    assert run(api, ["--dispatch"]) == 1
+    assert post_map(api) == {gate: {"ref": "main", "inputs": {"pr": "3"}}}
+    assert "chain stopped" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("mergeable", "expected"),
+    [(False, [("core-pin", "1.1.0")]), (None, []), (True, [])],
+)
+def test_conflicted_bundle_pin_rebuilt(mergeable, expected):
+    s = state(
+        registry=make_registry(defaults=["1.0.0", "1.1.0"]),
+        bundles={"1.0.0": files("1.0.0"), "1.1.0": files("1.1.0")},
+        bundle_pin_ref="1.1.0",
+        bundle_pin_mergeable=mergeable,
+    )
+    assert kinds(s) == expected
+
+
+def test_cli_reads_bundle_pin_pr_mergeable(capsys):
+    registry = make_registry(defaults=["1.0.0", "1.1.0"])
+    rel = [release("1.0.0", files("1.0.0")), release("1.1.0", files("1.1.0"))]
+    api, _, _ = cli_api(registry, branch="1.1.0", releases=rel)
+    api.responses[("GET_ALL", f"{CORE}/pulls")] = [{"number": 12}]
+    api.responses[("GET", f"{CORE}/pulls/12")] = {"number": 12, "mergeable": False}
+    assert run(api) == 0
+    assert json.loads(capsys.readouterr().out) == [{"kind": "core-pin", "arg": "1.1.0"}]
+    query = next(c[2] for c in api.calls if c[1] == f"{CORE}/pulls")
+    assert query == {"head": "BC-SECURITY:bot/bundle-pin", "state": "open"}
+    api.responses[("GET", f"{CORE}/pulls/12")] = {"number": 12, "mergeable": None}
+    assert run(api) == 0
+    assert json.loads(capsys.readouterr().out) == []
+
+
+def test_cli_no_pin_branch_skips_pr_lookup(capsys):
+    api, _, _ = cli_api(make_registry(defaults=["1.0.0"]))
+    api.responses[("GET", f"{CFG}?ref=bot/bundle-pin")] = GhApiError(404, "x")
+    assert run(api) == 0
+    assert not [c for c in api.calls if c[1] == f"{CORE}/pulls"]
 
 
 def test_dispatch_failure_continues(capsys):
