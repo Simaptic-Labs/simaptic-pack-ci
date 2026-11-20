@@ -269,7 +269,7 @@ def test_packs_yaml_defaults_to_committed_snapshot(world):
     core, base, packs, ci, _ = world
     snapshot = ROOT / "packs.yaml"
     assert snapshot.is_file()
-    assert len(yaml.safe_load(snapshot.read_text())["packs"]) == 21
+    assert len(yaml.safe_load(snapshot.read_text())["packs"]) == 27
     seen = {}
     real = port_core.run
 

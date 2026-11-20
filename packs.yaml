@@ -117,6 +117,33 @@ packs:
     roots:
       - bof/situational_awareness
     extra_sources: {}
+  # Source-only packs below: their modules were never in core, so `roots` is
+  # empty and `port-from-core` never maps a core commit to them. They are
+  # listed so this file stays an inventory of every released pack.
+  - name: bof-espressocake
+    description: EspressoCake BOF modules
+    roots: []
+    extra_sources: {}
+  - name: bof-poolparty
+    description: PoolParty thread-pool BOFs (SafeBreach Labs)
+    roots: []
+    extra_sources: {}
+  - name: bof-trustedsec-remote-ops
+    description: TrustedSec Remote Operations BOFs
+    roots: []
+    extra_sources: {}
+  - name: bof-yaxser
+    description: Yaxser BOF modules (CobaltStrike-BOF)
+    roots: []
+    extra_sources: {}
+  - name: csharp-ccob
+    description: CCob C# modules
+    roots: []
+    extra_sources: {}
+  - name: csharp-sharp-suite
+    description: FuzzySecurity Sharp-Suite C# modules
+    roots: []
+    extra_sources: {}
 unreferenced:
   - code_execution/Invoke-Assembly.ps1
   - code_execution/Invoke-Bof.ps1
