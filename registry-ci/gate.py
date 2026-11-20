@@ -1,17 +1,24 @@
 """Registry bot-merge gate: decides whether the bot squash-merges a registry PR.
 
     gate.py --pr <n> --bot-login <login> --exempt <release-origin-exempt.yaml>
-        [--ci-conclusion <c> --ci-head-sha <sha>]
+        [--ci-conclusion <c> --ci-head-sha <sha>] [--result-file <path>]
 
-Runs from the registry's default branch and reads ``8.x`` and the PR head as
-data (the contents API), never as code. It fails closed: any exception or
-unexpected shape is a problem, and a problem means no merge. Tokens:
+Runs from the registry's default branch and reads ``8.x``, the PR head and
+their merge-base as data (the contents API), never as code. What the PR adds,
+changes or removes is measured against the merge-base, so a PR whose branch is
+merely behind ``8.x`` is not read as removing what merged since; an added
+version already on current ``8.x`` and an unmergeable PR are refused, and
+``empire-default`` pins are checked against current ``8.x``. It fails closed:
+any exception or unexpected shape is a problem, and a problem means no merge.
+``--result-file`` receives ``{"state", "description", "sha"}`` for the
+``registry-gate`` commit status (success, failure, or error on a crash). Tokens:
 ``GITHUB_TOKEN_ORIGIN`` (read, origin and clones) and ``GITHUB_TOKEN_MERGE``
 (write, read only when merging).
 """
 
 import argparse
 import base64
+import json
 import os
 import re
 import subprocess
@@ -45,6 +52,7 @@ SHA40 = re.compile(r"[0-9a-f]{40}")
 CI_WORKFLOW_PATH = ".github/workflows/registry-ci.yml"
 MERGE_TOKEN_ENV = "GITHUB_TOKEN_MERGE"  # noqa: S105 - the env var's name
 EXACT = "=="
+STATUS_MAX = 140  # GitHub truncates a commit status description at 140 chars
 
 Check = Callable[[str, str, dict], list[str]]
 
@@ -61,6 +69,7 @@ class PrFacts:
     ci_head_sha: str
     head_repo: str
     statuses: list[str]
+    mergeable: bool | None = True
 
 
 def added_versions(base: dict, head: dict) -> list[tuple[str, str, dict]]:
@@ -150,16 +159,27 @@ def _version_problems(
     )
 
 
-def gate_problems(
+def gate_problems(  # noqa: PLR0913
     facts: PrFacts,
     base: dict,
     head: dict,
     bot_login: str,
     origin: Check,
     asset: Check,
+    current: dict | None = None,
 ) -> list[str]:
-    """Every reason not to merge; empty means merge."""
+    """Every reason not to merge; empty means merge.
+
+    ``base`` is the registry at the merge-base of ``8.x`` and the PR head (what
+    the PR changed is ``base`` -> ``head``); ``current`` is ``8.x`` now (default
+    ``base``), against which added versions must be new and pins must resolve.
+    """
+    current = base if current is None else current
     problems = []
+    if facts.mergeable is None:
+        problems.append("mergeability unknown (GitHub has not computed it yet)")
+    elif facts.mergeable is not True:
+        problems.append(f"PR is not mergeable into {BASE_REF}")
     if facts.author != bot_login or not facts.head_ref.startswith("pack/"):
         problems.append(
             f"author {facts.author!r} on {facts.head_ref!r}: need {bot_login} on pack/*"
@@ -180,13 +200,16 @@ def gate_problems(
     try:
         problems += _immutability(base, head)
         added = added_versions(base, head)
-        base_index = _index(base)
+        now_index = _index(current)
     except Exception as e:  # noqa: BLE001 - unexpected shape fails closed
         return [*problems, f"registry has an unexpected shape: {e!r}"]
     if not added:
         problems.append("PR adds no version")
     for pack, version, entry in added:
-        found = _version_problems(pack, version, entry, base_index, origin, asset)
+        if version in now_index.get(pack, {}):
+            problems.append(f"{pack} {version}: already on {BASE_REF}")
+            continue
+        found = _version_problems(pack, version, entry, now_index, origin, asset)
         problems += [f"{pack} {version}: {p}" for p in found]
     return problems
 
@@ -321,11 +344,21 @@ def gather_facts(api, number: int, ci: tuple[str, str] | None) -> PrFacts:
         statuses=[f["status"] for f in files],
         ci_conclusion=conclusion,
         ci_head_sha=ci_sha,
+        mergeable=pr.get("mergeable"),
     )
 
 
-def decide(args) -> tuple[list[str], PrFacts | None]:
-    """All problems, fail-closed: any exception becomes one."""
+def _merge_base(api, head_sha: str) -> str:
+    """The merge-base commit of ``8.x`` and the PR head (compare API)."""
+    cmp = api.get(f"/repos/{REGISTRY}/compare/{BASE_REF}...{head_sha}")
+    sha = ((cmp or {}).get("merge_base_commit") or {}).get("sha")
+    _require_sha(sha)
+    return sha
+
+
+def decide(args) -> tuple[list[str], PrFacts | None, bool]:
+    """(problems, facts, crashed), fail-closed: any exception becomes a problem
+    and sets ``crashed`` (an error, not a refusal on the merits)."""
     facts = None
     try:
         api = _origin_api()
@@ -335,12 +368,29 @@ def decide(args) -> tuple[list[str], PrFacts | None]:
             else None
         )
         facts = gather_facts(api, args.pr, ci)
-        base = _registry_at(api, BASE_REF)
+        current = _registry_at(api, BASE_REF)
+        base = _registry_at(api, _merge_base(api, facts.head_sha))
         head = _registry_at(api, facts.head_sha)
         origin, asset = _make_checks(api, load_exemptions(Path(args.exempt)))
-        return gate_problems(facts, base, head, args.bot_login, origin, asset), facts
+        problems = gate_problems(
+            facts, base, head, args.bot_login, origin, asset, current=current
+        )
+        return problems, facts, False
     except Exception as e:  # noqa: BLE001 - fail closed
-        return [f"gate failed: {type(e).__name__}: {e}"], facts
+        return [f"gate failed: {type(e).__name__}: {e}"], facts, True
+
+
+def _status_text(text: str) -> str:
+    flat = " ".join(str(text).split())
+    return flat if len(flat) <= STATUS_MAX else flat[: STATUS_MAX - 1] + "…"
+
+
+def write_result(path: str | None, state: str, description: str, sha: str) -> None:
+    """The ``registry-gate`` commit status the workflow posts on the PR head."""
+    if not path:
+        return
+    body = {"state": state, "description": _status_text(description), "sha": sha}
+    Path(path).write_text(json.dumps(body) + "\n")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -350,11 +400,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--exempt", required=True)
     ap.add_argument("--ci-conclusion")
     ap.add_argument("--ci-head-sha")
+    ap.add_argument("--result-file")
     args = ap.parse_args(argv)
-    problems, facts = decide(args)
+    problems, facts, crashed = decide(args)
+    sha = facts.head_sha if facts else ""
     if problems or facts is None:
         for p in problems:
             print(f"refuse: {p}", file=sys.stderr)
+        state = "error" if crashed or facts is None else "failure"
+        first = problems[0] if problems else "no pull request facts"
+        write_result(args.result_file, state, first, sha)
         return 1
     try:
         _merge_api().put(
@@ -363,8 +418,10 @@ def main(argv: list[str] | None = None) -> int:
         )
     except Exception as e:  # noqa: BLE001
         print(f"refuse: merge failed: {e}", file=sys.stderr)
+        write_result(args.result_file, "error", f"merge failed: {e}", sha)
         return 1
     print(f"merged PR #{facts.number} at {facts.head_sha}")
+    write_result(args.result_file, "success", f"merged at {facts.head_sha}", sha)
     return 0
 
 

@@ -24,10 +24,10 @@ BOT = "empire-ci[bot]"
 REG = "BC-SECURITY/Empire-Plugin-Registry-Sponsors"
 
 
-def _entry(version, **extra):
+def _entry(version, repo="pk", **extra):
     return {
         "name": version,
-        "tar_url": "https://api.github.com/repos/BC-SECURITY/pk/releases/assets/"
+        "tar_url": f"https://api.github.com/repos/BC-SECURITY/{repo}/releases/assets/"
         + version.replace(".", ""),
         "sha256": "ab" * 32,
         "plugin_api": 1,
@@ -92,13 +92,67 @@ class Probe:
         return list(self.result)
 
 
-def run(f=None, base=BASE, head=HEAD, origin=None, asset=None):
+def run(f=None, base=BASE, head=HEAD, origin=None, asset=None, current=None):
     origin = origin or Probe()
     asset = asset or Probe()
-    return gate.gate_problems(f or facts(), base, head, BOT, origin, asset), (
-        origin,
-        asset,
+    problems = gate.gate_problems(
+        f or facts(), base, head, BOT, origin, asset, current=current
     )
+    return problems, (origin, asset)
+
+
+# --- behind-8.x PRs (Ruling 15): diff against the merge-base ------------------
+
+DEF_V1 = {"empire-default": [_default("1.0.0", pk="1.0.0")]}
+# S: the 8.x commit both bot PRs branched from.
+S = _reg(pk=[_entry("1.0.0")], qk=[_entry("1.0.0", repo="qk")], **DEF_V1)
+# PR A (merged since): S + pk 1.1.0.  PR B (behind): S + qk 1.1.0.
+AFTER_A = _reg(
+    pk=[_entry("1.0.0"), _entry("1.1.0")], qk=[_entry("1.0.0", repo="qk")], **DEF_V1
+)
+B_HEAD = _reg(
+    pk=[_entry("1.0.0")],
+    qk=[_entry("1.0.0", repo="qk"), _entry("1.1.0", repo="qk")],
+    **DEF_V1,
+)
+
+
+def test_behind_branch_pr_with_disjoint_addition_merges():
+    f = facts(head_ref="pack/qk-1.1.0")
+    problems, (origin, asset) = run(f, base=S, head=B_HEAD, current=AFTER_A)
+    assert problems == []
+    assert origin.calls == asset.calls == [("qk", "1.1.0")]
+    # Against current 8.x instead of the merge-base, B would "remove" A's version.
+    stale, _ = run(f, base=AFTER_A, head=B_HEAD)
+    assert any("removes pk 1.1.0" in p for p in stale)
+
+
+def test_added_version_already_on_8x_refused():
+    # PR B adds pk 1.1.0 too, from S; A already merged pk 1.1.0 into 8.x.
+    problems, (origin, _) = run(base=S, head=AFTER_A, current=AFTER_A)
+    assert any("pk 1.1.0: already on 8.x" in p for p in problems)
+    assert origin.calls == []
+
+
+def test_unmergeable_refused():
+    problems, _ = run(facts(mergeable=False))
+    assert any("not mergeable" in p for p in problems)
+
+
+def test_mergeable_unknown_refused():
+    problems, _ = run(facts(mergeable=None))
+    assert any("mergeability unknown" in p for p in problems)
+
+
+def test_empire_default_pins_checked_against_current_8x():
+    head = copy.deepcopy(S)
+    head["plugins"][2]["versions"].append(_default("1.1.0", pk="1.1.0"))
+    f = facts(head_ref="pack/empire-default-1.1.0")
+    # pk 1.1.0 merged after the branch point: the pin resolves on current 8.x.
+    problems, _ = run(f, base=S, head=head, current=AFTER_A)
+    assert problems == []
+    problems, _ = run(f, base=S, head=head, current=S)
+    assert any("pin pk 1.1.0 is not in 8.x" in p for p in problems)
 
 
 def test_bot_pr_with_good_version_merges():
@@ -311,7 +365,11 @@ class CliApi(FakeGhApi):
     pass
 
 
-def _cli_api(head=HEAD, base=BASE, author=BOT, over=None):
+MB = "m" * 40
+MB_SHA = "e" * 40
+
+
+def _cli_api(head=HEAD, base=BASE, author=BOT, over=None, current=None, mergeable=True):
     import yaml
 
     pr = f"/repos/{REG}/pulls/7"
@@ -324,16 +382,20 @@ def _cli_api(head=HEAD, base=BASE, author=BOT, over=None):
                 "repo": {"full_name": REG},
             },
             "base": {"ref": "8.x"},
+            "mergeable": mergeable,
         },
         ("GET_ALL", f"{pr}/files"): [
             {"filename": "registry.yaml", "status": "modified"}
         ],
         ("GET", f"/repos/{REG}/contents/registry.yaml"): None,
         ("PUT", f"{pr}/merge"): {"merged": True},
+        ("GET", f"/repos/{REG}/compare/8.x...{'a' * 40}"): {
+            "merge_base_commit": {"sha": MB_SHA}
+        },
     }
     r.update(over or {})
     api = FakeGhApi(r)
-    docs = {"8.x": base, "a" * 40: head}
+    docs = {"8.x": base if current is None else current, MB_SHA: base, "a" * 40: head}
     orig = api.get
 
     def get(path, params=None):
@@ -520,3 +582,83 @@ def test_non_hex_sha_refused(monkeypatch):
     origin, asset = gate._make_checks(FakeGhApi(), [], run=lambda *x, **k: "")
     with pytest.raises(ValueError):
         origin("pk", "1.1.0", _entry("1.1.0"))
+
+
+def test_cli_diffs_against_the_merge_base(monkeypatch, tmp_path):
+    api = _cli_api(head=B_HEAD, base=S, current=AFTER_A)
+    rc, merged = _cli(monkeypatch, tmp_path, api)
+    assert rc == 0 and merged == [1]
+    refs = [c[2]["ref"] for c in api.calls if c[1].endswith("/contents/registry.yaml")]
+    assert refs == ["8.x", MB_SHA, "a" * 40]
+
+
+def test_cli_bad_merge_base_fails_closed(monkeypatch, tmp_path):
+    compare = ("GET", f"/repos/{REG}/compare/8.x...{'a' * 40}")
+    api = _cli_api(over={compare: {"merge_base_commit": {"sha": "--x"}}})
+    rc, merged = _cli(monkeypatch, tmp_path, api)
+    assert rc == 1 and merged == []
+
+
+# --- --result-file: the registry-gate commit status (Ruling 16) ---------------
+
+
+def _result(tmp_path):
+    import json
+
+    return json.loads((tmp_path / "result.json").read_text())
+
+
+def test_result_file_success(monkeypatch, tmp_path):
+    out = ["--result-file", str(tmp_path / "result.json")]
+    rc, _ = _cli(monkeypatch, tmp_path, _cli_api(), extra=out)
+    assert rc == 0
+    assert _result(tmp_path) == {
+        "state": "success",
+        "description": f"merged at {'a' * 40}",
+        "sha": "a" * 40,
+    }
+
+
+def test_result_file_failure_names_first_problem(monkeypatch, tmp_path):
+    out = ["--result-file", str(tmp_path / "result.json")]
+    rc, merged = _cli(
+        monkeypatch, tmp_path, _cli_api(mergeable=None), origin=Probe(["no PR"]),
+        extra=out,
+    )  # fmt: skip
+    assert rc == 1 and merged == []
+    got = _result(tmp_path)
+    assert got["state"] == "failure" and got["sha"] == "a" * 40
+    assert got["description"].startswith("mergeability unknown")
+
+
+def test_result_file_description_truncated_to_140(monkeypatch, tmp_path):
+    out = ["--result-file", str(tmp_path / "result.json")]
+    long = "x" * 300 + "\nsecond line"
+    _cli(monkeypatch, tmp_path, _cli_api(), origin=Probe([long]), extra=out)
+    desc = _result(tmp_path)["description"]
+    assert len(desc) == 140 and "\n" not in desc and desc.startswith("pk 1.1.0: xxx")
+
+
+def test_result_file_error_on_crash(monkeypatch, tmp_path):
+    out = ["--result-file", str(tmp_path / "result.json")]
+    api = _cli_api(over={("GET", f"/repos/{REG}/pulls/7"): RuntimeError("down")})
+    rc, _ = _cli(monkeypatch, tmp_path, api, extra=out)
+    assert rc == 1
+    got = _result(tmp_path)
+    assert got["state"] == "error" and got["sha"] == ""
+    assert "down" in got["description"]
+    # A crash after the facts are known still names the head it was about.
+    compare = ("GET", f"/repos/{REG}/compare/8.x...{'a' * 40}")
+    api = _cli_api(over={compare: RuntimeError("compare down")})
+    rc, _ = _cli(monkeypatch, tmp_path, api, extra=out)
+    got = _result(tmp_path)
+    assert rc == 1 and got["state"] == "error" and got["sha"] == "a" * 40
+
+
+def test_result_file_merge_failure_is_error(monkeypatch, tmp_path):
+    out = ["--result-file", str(tmp_path / "result.json")]
+    api = _cli_api(over={("PUT", f"/repos/{REG}/pulls/7/merge"): RuntimeError("409")})
+    rc, _ = _cli(monkeypatch, tmp_path, api, extra=out)
+    assert rc == 1
+    assert _result(tmp_path)["state"] == "error"
+    assert "merge failed" in _result(tmp_path)["description"]

@@ -11,8 +11,11 @@ name: Registry gate
 # is read-only and owner-wide (contents, pull-requests, actions read) so the gate
 # can query and fetch any pack repo. The merge token (contents and pull-requests
 # write on the registry only) is minted in its own step immediately before the
-# gate step. GITHUB_TOKEN is only used for same-repo reads. Fork PRs are refused
-# by the gate.
+# gate step. GITHUB_TOKEN is only used for same-repo reads and for the
+# `registry-gate` commit status on the PR head (success when merged, failure with
+# the first problem when refused, error on a crash): runs from workflow_run are
+# not attached to the PR, so that status is the PR's red or green check. Fork PRs
+# are refused by the gate.
 on:
   workflow_run:
     workflows: ['Registry CI']
@@ -25,6 +28,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  statuses: write
 env:
   EMPIRE_PACK_CI_SHA: 'd34ea1e2bb822a1657af9bdf28ab9d6ff190509d'
 concurrency:
@@ -81,12 +85,15 @@ jobs:
           case "$pr" in
             *[!0-9]*) echo "::error::pull request number is not numeric"; exit 1 ;;
           esac
-          base=$(gh api "repos/$REPO/pulls/$pr" --jq '.base.ref')
+          info=$(gh api "repos/$REPO/pulls/$pr" --jq '"\(.base.ref) \(.head.sha)"')
+          base=${info%% *}
+          head=${info#* }
           if [ "$base" != "8.x" ]; then
             echo "::notice::PR #$pr targets $base, not 8.x; skipping."
             exit 0
           fi
           echo "pr=$pr" >> "$GITHUB_OUTPUT"
+          echo "head-sha=$head" >> "$GITHUB_OUTPUT"
       - name: Mint the read-only origin token
         if: steps.pr.outputs.pr != ''
         id: origin-token
@@ -138,8 +145,37 @@ jobs:
           CI_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -eu
-          args=(--pr "$PR" --bot-login "$BOT_LOGIN" --exempt ci/release-origin-exempt.yaml)
+          args=(--pr "$PR" --bot-login "$BOT_LOGIN" --exempt ci/release-origin-exempt.yaml
+            --result-file gate-result.json)
           if [ "$EVENT_NAME" = workflow_run ]; then
             args+=(--ci-conclusion "$CI_CONCLUSION" --ci-head-sha "$CI_HEAD_SHA")
           fi
           python ci/registry-ci/gate.py "${args[@]}"
+      - name: Post the registry-gate status on the PR head
+        if: always() && steps.pr.outputs.pr != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_HEAD_SHA: ${{ steps.pr.outputs.head-sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
+        run: |
+          set -eu
+          state=error
+          desc="the gate crashed before deciding"
+          sha=""
+          if [ -s gate-result.json ]; then
+            state=$(jq -r '.state' gate-result.json)
+            desc=$(jq -r '.description' gate-result.json)
+            sha=$(jq -r '.sha // ""' gate-result.json)
+          fi
+          case "$state" in
+            success|failure|error) ;;
+            *) state=error ;;
+          esac
+          sha=${sha:-$PR_HEAD_SHA}
+          printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$' \
+            || { echo "::error::no PR head SHA to post the status on"; exit 1; }
+          gh api "repos/$REPO/statuses/$sha" -f state="$state" \
+            -f context=registry-gate -f description="${desc:0:140}" \
+            -f target_url="$RUN_URL" > /dev/null
