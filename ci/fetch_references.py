@@ -45,6 +45,16 @@ def _module_raws(repo: Path) -> list[tuple[str, dict]]:
     return loaded
 
 
+def _symlink_between(base: Path, dest: Path) -> Path | None:
+    """The first existing symlink on the path from ``base`` down to ``dest``."""
+    current = base
+    for part in dest.relative_to(base).parts:
+        current = current / part
+        if current.is_symlink():
+            return current
+    return None
+
+
 def fetch(repo: Path, get: Callable[[str], bytes]) -> tuple[list[str], list[str]]:
     """Return (written repo-relative paths, problems); write nothing on problems."""
     repo = Path(repo)
@@ -53,6 +63,17 @@ def fetch(repo: Path, get: Callable[[str], bytes]) -> tuple[list[str], list[str]
         modules = _module_raws(repo)
     except CIError as e:
         return [], [str(e)]
+    parts = str(source_dir).replace("\\", "/").split("/")
+    if (
+        not isinstance(source_dir, str)
+        or source_dir.startswith(("/", "\\"))
+        or ".." in parts
+        or source_dir[1:2] == ":"
+    ):
+        return [], [
+            f"plugin.yaml module_source_dir {source_dir!r} must be a relative path "
+            "with no '..'"
+        ]
     problems = []
     for label, raw in modules:
         problems += references.reference_problems(label, raw)
@@ -60,7 +81,10 @@ def fetch(repo: Path, get: Callable[[str], bytes]) -> tuple[list[str], list[str]
     if problems:
         return [], problems
 
-    root = (repo / "pack" / source_dir / "references").resolve()
+    pack = repo / "pack"
+    root = pack / source_dir / "references"
+    if not root.resolve().is_relative_to(pack.resolve()):
+        return [], [f"{root} resolves outside the pack"]
     wanted: dict[str, dict] = {}
     for label, raw in modules:
         for entry in references.pinned_references(raw):
@@ -71,8 +95,12 @@ def fetch(repo: Path, get: Callable[[str], bytes]) -> tuple[list[str], list[str]
     downloads: dict[str, bytes] = {}
     pending: list[tuple[Path, bytes]] = []
     for location, entry in wanted.items():
-        dest = (root / location).resolve()
-        if not dest.is_relative_to(root):
+        dest = root / location
+        link = _symlink_between(pack, dest)
+        if link is not None:
+            problems.append(f"{link} is a symlink; refusing to write through it")
+            continue
+        if not dest.resolve().is_relative_to(root.resolve()):
             problems.append(f"{location!r} escapes {root}")
             continue
         nuget_id, version = entry["Source"]["NuGet"].split("@")
@@ -103,7 +131,7 @@ def fetch(repo: Path, get: Callable[[str], bytes]) -> tuple[list[str], list[str]
     for dest, data in pending:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
-        written.append(dest.relative_to(repo.resolve()).as_posix())
+        written.append(dest.relative_to(repo).as_posix())
     return written, []
 
 

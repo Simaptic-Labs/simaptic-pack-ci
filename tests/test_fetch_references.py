@@ -6,6 +6,7 @@ import sys
 import zipfile
 from pathlib import Path
 
+import pytest
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ci"))
@@ -136,3 +137,35 @@ def test_main_reports_problems_exit_1(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(fetch_references, "http_get", Getter(nupkg()))
     assert fetch_references.main([str(repo), "--manifest", str(tmp_path / "m")]) == 1
     assert "error:" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("bad", ["../../..", "/tmp/x", "a/../../b"])
+def test_fetch_rejects_escaping_module_source_dir(tmp_path, bad):
+    repo = make_repo(tmp_path / "repo", entry())
+    (repo / "pack/plugin.yaml").write_text(f"name: P\nmodule_source_dir: {bad}\n")
+    get = Getter(nupkg())
+    written, problems = fetch_references.fetch(repo, get)
+    assert written == [] and any("module_source_dir" in p for p in problems)
+    assert get.urls == []
+
+
+def test_fetch_rejects_symlinked_references_dir(tmp_path):
+    repo = make_repo(tmp_path / "repo", entry())
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    src = repo / "pack/module_source"
+    src.mkdir()
+    (src / "references").symlink_to(outside)
+    written, problems = fetch_references.fetch(repo, Getter(nupkg()))
+    assert written == [] and any("symlink" in p for p in problems)
+    assert list(outside.iterdir()) == []
+
+
+def test_fetch_rejects_symlinked_module_source_dir(tmp_path):
+    repo = make_repo(tmp_path / "repo", entry())
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (repo / "pack/module_source").symlink_to(outside)
+    written, problems = fetch_references.fetch(repo, Getter(nupkg()))
+    assert written == [] and problems
+    assert list(outside.iterdir()) == []
