@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "ci"))
 
 import yaml  # noqa: E402
-from ci_common import version_key  # noqa: E402
+from ci_common import SHA256, VERSION, version_key  # noqa: E402
 from gh_api import GhApi  # noqa: E402
 from release_origin import repo_from_tar_url  # noqa: E402
 
@@ -193,10 +193,6 @@ def release_links(registry: dict, pins: dict[str, str]) -> dict[str, str]:
     return links
 
 
-REF_RE = re.compile(r"\d+\.\d+\.\d+")
-SHA_RE = re.compile(r"[0-9a-f]{64}")
-
-
 def _checked(pattern: re.Pattern, what: str):
     def check(value: str) -> str:
         if not pattern.fullmatch(value):
@@ -251,7 +247,7 @@ def _find_pr(api) -> dict | None:
     return api.get(f"/repos/{CORE_REPO}/pulls/{prs[0]['number']}") if prs else None
 
 
-def _build_branch(run, empire: str, ref: str, files: tuple[str, str], token: str):
+def _build_branch(run, empire: str, ref: str, sha256: str, line: str, token: str):
     with tempfile.TemporaryDirectory() as tmp:
         tree = str(Path(tmp) / "tree")
         git = ["git", "-C", tree]
@@ -270,9 +266,9 @@ def _build_branch(run, empire: str, ref: str, files: tuple[str, str], token: str
         )
         try:
             cfg = Path(tree) / CONFIG_PATH
-            cfg.write_text(rewrite_config(cfg.read_text(), ref, files[0]))
+            cfg.write_text(rewrite_config(cfg.read_text(), ref, sha256))
             log = Path(tree) / CHANGELOG_PATH
-            log.write_text(add_changelog_line(log.read_text(), files[1]))
+            log.write_text(add_changelog_line(log.read_text(), line))
             run([*git, "add", CONFIG_PATH, CHANGELOG_PATH])
             ident = [
                 "-c",
@@ -294,8 +290,8 @@ def _build_branch(run, empire: str, ref: str, files: tuple[str, str], token: str
 
 def main(argv: list[str] | None = None, *, api=None, run=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--ref", required=True, type=_checked(REF_RE, "X.Y.Z"))
-    ap.add_argument("--sha256", required=True, type=_checked(SHA_RE, "64 hex digits"))
+    ap.add_argument("--ref", required=True, type=_checked(VERSION, "X.Y.Z"))
+    ap.add_argument("--sha256", required=True, type=_checked(SHA256, "64 hex digits"))
     for flag in ("empire", "old-registry", "new-registry", "links-registry", "run-url"):
         ap.add_argument(f"--{flag}", required=True)
     args = ap.parse_args(argv)
@@ -342,7 +338,7 @@ def main(argv: list[str] | None = None, *, api=None, run=None) -> int:
         release_links(links_registry, new_pins),
     )
     title = f"Pin bundle-{args.ref}"
-    _build_branch(run, args.empire, args.ref, (args.sha256, line), token)
+    _build_branch(run, args.empire, args.ref, args.sha256, line, token)
     if pr:
         api.patch(
             f"/repos/{CORE_REPO}/pulls/{pr['number']}", {"title": title, "body": body}

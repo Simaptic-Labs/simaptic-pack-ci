@@ -36,7 +36,6 @@ BUNDLE_PLUGIN = "empire-default"
 def failing_versions(
     api,
     registry: dict,
-    exemptions: list[Exemption] | None = None,
     *,
     errors: list[str] | None = None,
     wait_s: int = 1800,
@@ -58,9 +57,7 @@ def failing_versions(
             except ValueError as e:
                 errs.append(f"{pack} {version}: {e}")
                 continue
-            problems = check_origin(
-                api, repo, pack, version, exemptions or [], wait_s=wait_s
-            )
+            problems = check_origin(api, repo, pack, version, [], wait_s=wait_s)
             if not problems:
                 continue
             if len(problems) == 1 and NOT_PR_MERGE in problems[0]:

@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ci_common import CIError, load_yaml, report  # noqa: E402
+from ci_common import COMMIT, CIError, load_yaml, report  # noqa: E402
 from gh_api import GhApi, GhApiError  # noqa: E402
 
 CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
@@ -29,7 +29,6 @@ BC_ASSET = re.compile(
     r"https://api\.github\.com/repos/(BC-SECURITY/[A-Za-z0-9._-]+)/releases/assets/\d+"
 )
 NOT_PR_MERGE = "is not the merge of a PR into main"
-SHA40 = re.compile(r"[0-9a-f]{40}")
 
 
 @dataclass(frozen=True)
@@ -56,7 +55,7 @@ def load_exemptions(path: Path) -> list[Exemption]:
         commit = str(entry.get("commit") or "")
         if not pack or not version:
             raise ValueError(f"{path}: exemption {entry!r} needs pack and version")
-        if not SHA40.fullmatch(commit):
+        if not COMMIT.fullmatch(commit):
             raise ValueError(
                 f"{path}: {pack} {version}: commit {commit!r} is not 40 hex chars"
             )

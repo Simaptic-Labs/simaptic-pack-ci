@@ -20,7 +20,6 @@ import argparse
 import base64
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -35,6 +34,7 @@ sys.path.insert(0, str(HERE))
 import yaml  # noqa: E402
 from asset_check import check_asset  # noqa: E402
 from check import _index  # noqa: E402
+from ci_common import COMMIT  # noqa: E402
 from gh_api import GhApi  # noqa: E402
 from release_origin import (  # noqa: E402
     TOKEN_ENV,
@@ -48,7 +48,6 @@ REGISTRY = "BC-SECURITY/Empire-Plugin-Registry-Sponsors"
 BASE_REF = "8.x"
 DEFAULT_PACK = "empire-default"
 DEFAULT_REPO = "BC-SECURITY/empire-default"
-SHA40 = re.compile(r"[0-9a-f]{40}")
 CI_WORKFLOW_PATH = ".github/workflows/registry-ci.yml"
 MERGE_TOKEN_ENV = "GITHUB_TOKEN_MERGE"  # noqa: S105 - the env var's name
 EXACT = "=="
@@ -257,7 +256,7 @@ def _merge_api() -> GhApi:
 
 
 def _require_sha(sha: str) -> None:
-    if not SHA40.fullmatch(str(sha)):
+    if not COMMIT.fullmatch(str(sha)):
         raise ValueError(f"{sha!r} is not a 40-hex commit")
 
 
@@ -309,8 +308,8 @@ def _registry_at(api, ref: str) -> dict:
     return data
 
 
-def _ci_run(api, head_sha: str) -> tuple[str, str]:
-    """(conclusion, head_sha) of the newest Registry CI run for this head."""
+def _ci_run(api, head_sha: str) -> str:
+    """Conclusion of the newest Registry CI run for this head."""
     runs = api.get_all(
         f"/repos/{REGISTRY}/actions/runs",
         {"head_sha": head_sha, "event": "pull_request"},
@@ -325,16 +324,16 @@ def _ci_run(api, head_sha: str) -> tuple[str, str]:
         and r.get("head_sha") == head_sha
     ]
     if not runs:
-        return "none", head_sha
+        return "none"
     latest = max(runs, key=lambda r: r.get("created_at") or "")
-    return str(latest.get("conclusion")), head_sha
+    return str(latest.get("conclusion"))
 
 
 def gather_facts(api, number: int, ci: tuple[str, str] | None) -> PrFacts:
     pr = api.get(f"/repos/{REGISTRY}/pulls/{number}")
     files = api.get_all(f"/repos/{REGISTRY}/pulls/{number}/files")
     head_sha = pr["head"]["sha"]
-    conclusion, ci_sha = ci or _ci_run(api, head_sha)
+    conclusion, ci_sha = ci or (_ci_run(api, head_sha), head_sha)
     return PrFacts(
         number=number,
         author=pr["user"]["login"],

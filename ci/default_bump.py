@@ -117,9 +117,9 @@ def routine_bump(
     old_pins = default_pins(plugin)
     selection = select(registry, default_set, old_pins)
     new_pins = selection.pins
-    removed = frozenset(n for n in old_pins if n not in new_pins)
-    if not removed and all(old_pins.get(n) == v for n, v in new_pins.items()):
+    if new_pins == old_pins:
         return None
+    removed = frozenset(n for n in old_pins if n not in new_pins)
     version = bump_version(plugin["version"], old_pins, new_pins)
     return (
         _with_pins(plugin, new_pins, version, removed),
@@ -279,9 +279,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         repo, text, plugin, log, dset, registry = _load(args)
+        selection = select(registry, dset, default_pins(plugin))
         if args.cmd == "routine":
-            held = select(registry, dset, default_pins(plugin)).held
-            for text_ in held.values():
+            for text_ in selection.held.values():
                 print(f"::warning::{text_}", file=sys.stderr)
             result = routine_bump(plugin, log, registry, dset, json.loads(args.links))
             if result is None:
@@ -290,7 +290,6 @@ def main(argv: list[str] | None = None) -> int:
             _write(repo, text, result[0], result[1])
             print(f"version={result[2]}")
             return 0
-        selection = select(registry, dset, default_pins(plugin))
         if args.cmd == "majors":
             prs = major_prs(selection, json.loads(args.prs))
             print(json.dumps([asdict(p) for p in prs]))

@@ -255,5 +255,5 @@ def test_load_exemptions_rejects_bad_commit_and_duplicates(tmp_path):
 def test_shipped_exemption_list_loads():
     root = Path(__file__).resolve().parent.parent
     exemptions = ro.load_exemptions(root / "release-origin-exempt.yaml")
-    assert all(ro.SHA40.fullmatch(e.commit) for e in exemptions)
+    assert all(ro.COMMIT.fullmatch(e.commit) for e in exemptions)
     assert all(e.pack != "empire-default" for e in exemptions)

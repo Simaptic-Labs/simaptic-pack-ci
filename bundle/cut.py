@@ -59,7 +59,14 @@ sys.path.insert(0, str(HERE))
 
 import package as package_job  # noqa: E402
 import selection as selection_rule  # noqa: E402
-from ci_common import SHA256, VERSION, CIError, plugin_id, version_key  # noqa: E402
+from ci_common import (  # noqa: E402
+    COMMIT,
+    SHA256,
+    VERSION,
+    CIError,
+    plugin_id,
+    version_key,
+)
 from gh_api import GhApi  # noqa: E402
 from release_origin import TOKEN_ENV as ORIGIN_TOKEN_ENV  # noqa: E402
 from release_origin import (  # noqa: E402
@@ -84,7 +91,6 @@ GATE_STRIPPED = frozenset(
 )
 GENERATION_TEST = "empire/test/test_pack_generation.py"
 
-SHA40 = re.compile(r"[0-9a-f]{40}")
 
 EXIT_FAILED, EXIT_RELEASE_NEEDED, EXIT_EXISTS = 1, 2, 3
 
@@ -537,7 +543,7 @@ def resolve_pins(
     for name, version in selection.items():
         repo = _repo_of(plugins, name, version)
         sha = tag_commit(api, repo, f"v{version}")
-        if not SHA40.fullmatch(str(sha)):
+        if not COMMIT.fullmatch(str(sha)):
             raise ValueError(f"{name} {version}: tag resolved to {sha!r}")
         out.append((name, version, repo, sha))
     return out
@@ -552,7 +558,7 @@ def read_pins(path: Path) -> dict[str, tuple[str, str, str]]:
         raise Stop(f"{path}: {e}") from e
     for line in filter(str.strip, lines):
         fields = line.split()
-        if len(fields) != 4 or not SHA40.fullmatch(fields[3]) or fields[0] in pins:
+        if len(fields) != 4 or not COMMIT.fullmatch(fields[3]) or fields[0] in pins:
             raise Stop(f"{path}: bad pin line {line!r}")
         pins[fields[0]] = (fields[1], fields[2], fields[3])
     return pins

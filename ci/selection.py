@@ -81,9 +81,9 @@ def select(
     candidates: dict[str, list[str]] = {}  # newest first
     majors: dict[str, str] = {}
     for name in names:
-        if name not in plugins or not _versions(plugins[name]):
+        entries[name] = _versions(plugins.get(name, {}))
+        if not entries[name]:
             raise ValueError(f"{name}: no X.Y.Z version in the registry")
-        entries[name] = _versions(plugins[name])
         by_age = sorted(entries[name], key=version_key, reverse=True)
         pin = current_pins.get(name)
         if pin is None:

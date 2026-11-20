@@ -1,8 +1,6 @@
-"""Shared test fixtures."""
+"""Shared test helpers."""
 
 import copy
-
-import pytest
 
 
 class FakeGhApi:
@@ -51,8 +49,3 @@ class FakeGhApi:
 
     def download(self, url):
         return self._call("DOWNLOAD", url, None)
-
-
-@pytest.fixture
-def fake_gh():
-    return FakeGhApi()

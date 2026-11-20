@@ -14,8 +14,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
 sys.path.insert(0, str(ROOT / "bundle"))
 
-from conftest import FakeGhApi  # noqa: E402
 from gh_api import GhApiError  # noqa: E402
+
+from conftest import FakeGhApi  # noqa: E402
 
 
 def _load(name, path):

@@ -541,7 +541,7 @@ def _ci(runs):
 
 
 def test_ci_run_empty_is_none():
-    assert _ci([])[0] == "none"
+    assert _ci([]) == "none"
 
 
 def test_ci_run_newest_failed_wins():
@@ -549,7 +549,7 @@ def test_ci_run_newest_failed_wins():
         _run_rec(),
         _run_rec(conclusion="failure", created_at="2026-01-02T00:00:00Z"),
     ]
-    assert _ci(runs)[0] == "failure"
+    assert _ci(runs) == "failure"
 
 
 def test_ci_run_from_other_repo_or_path_ignored():
@@ -559,7 +559,7 @@ def test_ci_run_from_other_repo_or_path_ignored():
         _run_rec(head_sha="b" * 40, created_at="2027"),
         _run_rec(event="push", created_at="2027"),
     ]
-    assert _ci(runs)[0] == "none"
+    assert _ci(runs) == "none"
 
 
 def test_ci_run_asks_for_pull_request_runs_of_the_head():

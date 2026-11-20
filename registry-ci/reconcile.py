@@ -31,7 +31,10 @@ for sub in ("ci", "bundle"):
 import cut  # noqa: E402
 import yaml  # noqa: E402
 from ci_common import CIError, version_key  # noqa: E402
-from core_pin import config_ref  # noqa: E402
+from core_pin import BASE as CORE_BASE  # noqa: E402
+from core_pin import BRANCH as PIN_BRANCH  # noqa: E402
+from core_pin import CONFIG_PATH, config_ref  # noqa: E402
+from core_pin import CORE_REPO as CORE  # noqa: E402
 from default_bump import default_pins  # noqa: E402
 from gh_api import GhApi, GhApiError  # noqa: E402
 from publish import PUBLISHED_FILES  # noqa: E402
@@ -40,11 +43,7 @@ from selection import select  # noqa: E402
 REGISTRY = "BC-SECURITY/Empire-Plugin-Registry-Sponsors"
 DEFAULT_REPO = "BC-SECURITY/empire-default"
 PACK_CI = "BC-SECURITY/empire-pack-ci"
-CORE = "BC-SECURITY/Empire-Sponsors"
 BUNDLES = "BC-SECURITY/empire-module-bundle"
-CONFIG_PATH = "empire/server/core/config/config_manager.py"
-PIN_BRANCH = "bot/bundle-pin"
-CORE_BASE = "v8"
 NOT_FOUND = 404
 STALE = timedelta(hours=2)
 READ_ENV = "GITHUB_TOKEN_READ"
