@@ -23,7 +23,7 @@ on:
 permissions:
   contents: read
 env:
-  EMPIRE_PACK_CI_SHA: 'd34ea1e2bb822a1657af9bdf28ab9d6ff190509d'
+  EMPIRE_PACK_CI_SHA: '69f6ecb387a7db183501e289b91efe4081454754'
 concurrency:
   group: reconcile
   cancel-in-progress: false
