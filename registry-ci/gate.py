@@ -319,6 +319,7 @@ def _ci_run(api, head_sha: str) -> tuple[str, str]:
         r
         for r in runs
         if r.get("path") == CI_WORKFLOW_PATH
+        and r.get("event") == "pull_request"
         and (r.get("head_repository") or {}).get("full_name") == REGISTRY
         and r.get("head_sha") == head_sha
     ]

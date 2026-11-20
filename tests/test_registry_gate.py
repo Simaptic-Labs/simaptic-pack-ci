@@ -525,6 +525,7 @@ def test_clone_env_drops_merge_token(monkeypatch):
 def _run_rec(**kw):
     base = {
         "path": ".github/workflows/registry-ci.yml",
+        "event": "pull_request",
         "head_repository": {"full_name": REG},
         "head_sha": "a" * 40,
         "conclusion": "success",
@@ -555,8 +556,15 @@ def test_ci_run_from_other_repo_or_path_ignored():
         _run_rec(head_repository={"full_name": "evil/fork"}, created_at="2027"),
         _run_rec(path=".github/workflows/other.yml", created_at="2027"),
         _run_rec(head_sha="b" * 40, created_at="2027"),
+        _run_rec(event="push", created_at="2027"),
     ]
     assert _ci(runs)[0] == "none"
+
+
+def test_ci_run_asks_for_pull_request_runs_of_the_head():
+    api = FakeGhApi({("GET_ALL", f"/repos/{REG}/actions/runs"): []})
+    gate._ci_run(api, "a" * 40)
+    assert api.calls[0][2] == {"head_sha": "a" * 40, "event": "pull_request"}
 
 
 def test_tag_aba_move_refused(monkeypatch):
