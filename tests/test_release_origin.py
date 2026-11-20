@@ -207,6 +207,15 @@ def test_exempt_tag_moved_refuses():
     one(check(api(), [ro.Exemption(PACK, VERSION, OTHER)]), "tag moved")
 
 
+def test_check_origin_uses_given_commit():
+    # The tag now points at OTHER, but the pinned commit C is what is verified.
+    fake = api(ref={"object": {"type": "commit", "sha": OTHER}})
+    assert check(fake, commit=C) == []
+    assert not [c for c in fake.calls if "/git/ref/tags" in c[1]]
+    # An exemption for another commit does not apply to the pinned one.
+    one(check(api(), [ro.Exemption(PACK, VERSION, OTHER)], commit=C), "tag moved")
+
+
 def test_other_pack_exemption_ignored():
     one(check(api(pulls=[]), [ro.Exemption("other", VERSION, C)]), "not the merge")
 

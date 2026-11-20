@@ -72,6 +72,8 @@ def facts(**kw):
         files=["registry.yaml"],
         ci_conclusion="success",
         ci_head_sha="a" * 40,
+        head_repo=REG,
+        statuses=["modified"],
     )
     base.update(kw)
     return gate.PrFacts(**base)
@@ -406,11 +408,12 @@ def test_clone_env_is_command_scoped(monkeypatch):
     assert env["GIT_CONFIG_COUNT"] == "2"
 
 
-def _checks(monkeypatch, tags, calls):
+def _checks(monkeypatch, tags, calls, seen=None):
+    seen = [] if seen is None else seen
     monkeypatch.setenv("GITHUB_TOKEN_ORIGIN", "tok")
     seq = iter(tags)
     monkeypatch.setattr(gate, "tag_commit", lambda api, repo, tag: next(seq))
-    monkeypatch.setattr(gate, "check_origin", lambda *a: [])
+    monkeypatch.setattr(gate, "check_origin", lambda *a, **kw: seen.append(kw) or [])
 
     def fake_asset(entry, pack, version, repo, fetch):
         calls.append(("asset", pack, version))
@@ -492,3 +495,28 @@ def test_ci_run_from_other_repo_or_path_ignored():
         _run_rec(head_sha="b" * 40, created_at="2027"),
     ]
     assert _ci(runs)[0] == "none"
+
+
+def test_tag_aba_move_refused(monkeypatch):
+    """A -> B -> A: the tag sits on B only while ``check_origin`` would have
+    resolved it. The gate resolves only before and after, and hands ``check_origin``
+    the pinned commit, so B is never verified in place of A and nothing mixes."""
+    a, b = "a" * 40, "b" * 40
+    seen = []
+    # gate resolves A before, B is never seen by the gate, A again after.
+    origin, asset, git = _checks(monkeypatch, [a, a], [], seen)
+    assert origin("pk", "1.1.0", _entry("1.1.0")) == []
+    assert seen == [{"commit": a}]
+    asset("pk", "1.1.0", _entry("1.1.0"))
+    fetch = next(x for x, _ in git if "fetch" in x)
+    assert fetch[-1] == a
+    # A tag observed on B after the check (A -> B at the end) is refused.
+    origin2, _, _ = _checks(monkeypatch, [a, b], [])
+    assert any("moved" in p for p in origin2("pk", "1.1.0", _entry("1.1.0")))
+
+
+def test_non_hex_sha_refused(monkeypatch):
+    monkeypatch.setattr(gate, "tag_commit", lambda *x: "--upload-pack=evil")
+    origin, asset = gate._make_checks(FakeGhApi(), [], run=lambda *x, **k: "")
+    with pytest.raises(ValueError):
+        origin("pk", "1.1.0", _entry("1.1.0"))

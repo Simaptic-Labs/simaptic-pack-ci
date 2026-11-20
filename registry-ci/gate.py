@@ -13,11 +13,12 @@ unexpected shape is a problem, and a problem means no merge. Tokens:
 import argparse
 import base64
 import os
+import re
 import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -40,6 +41,7 @@ REGISTRY = "BC-SECURITY/Empire-Plugin-Registry-Sponsors"
 BASE_REF = "8.x"
 DEFAULT_PACK = "empire-default"
 DEFAULT_REPO = "BC-SECURITY/empire-default"
+SHA40 = re.compile(r"[0-9a-f]{40}")
 CI_WORKFLOW_PATH = ".github/workflows/registry-ci.yml"
 MERGE_TOKEN_ENV = "GITHUB_TOKEN_MERGE"  # noqa: S105 - the env var's name
 EXACT = "=="
@@ -57,8 +59,8 @@ class PrFacts:
     files: list[str]
     ci_conclusion: str
     ci_head_sha: str
-    head_repo: str = REGISTRY
-    statuses: list[str] = field(default_factory=lambda: ["modified"])
+    head_repo: str
+    statuses: list[str]
 
 
 def added_versions(base: dict, head: dict) -> list[tuple[str, str, dict]]:
@@ -230,6 +232,11 @@ def _merge_api() -> GhApi:
     return GhApi(token)
 
 
+def _require_sha(sha: str) -> None:
+    if not SHA40.fullmatch(str(sha)):
+        raise ValueError(f"{sha!r} is not a 40-hex commit")
+
+
 def _make_checks(api: GhApi, exemptions, run=_run) -> tuple[Check, Check]:
     """Origin and asset callbacks that share one tag-to-commit resolution.
 
@@ -243,7 +250,8 @@ def _make_checks(api: GhApi, exemptions, run=_run) -> tuple[Check, Check]:
     def origin(pack: str, version: str, entry: dict) -> list[str]:
         repo = repo_from_tar_url(str(entry["tar_url"]))
         sha = tag_commit(api, repo, f"v{version}")
-        problems = check_origin(api, repo, pack, version, exemptions)
+        _require_sha(sha)
+        problems = check_origin(api, repo, pack, version, exemptions, commit=sha)
         pinned[(pack, version)] = sha
         if tag_commit(api, repo, f"v{version}") != sha:
             problems.append(f"tag v{version} moved during check")
@@ -252,6 +260,7 @@ def _make_checks(api: GhApi, exemptions, run=_run) -> tuple[Check, Check]:
     def asset(pack: str, version: str, entry: dict) -> list[str]:
         repo = repo_from_tar_url(str(entry["tar_url"]))
         sha = pinned.get((pack, version)) or tag_commit(api, repo, f"v{version}")
+        _require_sha(sha)
         with tempfile.TemporaryDirectory(prefix="gate-") as tmp:
             dest = Path(tmp) / "pack"
             run(["git", "init", "--quiet", str(dest)], env=env)

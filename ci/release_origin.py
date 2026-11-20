@@ -99,17 +99,22 @@ def check_origin(
     version: str,
     exemptions: list[Exemption],
     *,
+    commit: str | None = None,
     wait_s: int = 1800,
     poll_s: int = 30,
     sleep=time.sleep,
     clock=time.monotonic,
 ) -> list[str]:
-    """Problems with ``pack`` ``version``'s release origin; ``[]`` = pass."""
+    """Problems with ``pack`` ``version``'s release origin; ``[]`` = pass.
+
+    ``commit`` pins the commit to verify (the tag is not resolved); without it
+    the tag ``v<version>`` is resolved once here.
+    """
     who = f"{pack} {version}"
-    commit = None
     endpoint = f"/repos/{repo}/git/ref/tags/v{version}"
     try:
-        commit = tag_commit(api, repo, f"v{version}")
+        if commit is None:
+            commit = tag_commit(api, repo, f"v{version}")
         for ex in exemptions:
             if (ex.pack, ex.version) == (pack, version):
                 if ex.commit == commit:
