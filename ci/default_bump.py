@@ -43,7 +43,7 @@ class MajorPr:
     branch: str
 
 
-def _pins(plugin: dict) -> dict[str, str]:
+def default_pins(plugin: dict) -> dict[str, str]:
     pins = {}
     for dep in plugin.get("dependencies") or []:
         match = _PIN.fullmatch(str(dep.get("version") or ""))
@@ -100,7 +100,7 @@ def routine_bump(
 ) -> tuple[dict, str, str] | None:
     """Move every default-set pin to the newest in-major version the
     dependencies allow. None when the pins do not change."""
-    old_pins = _pins(plugin)
+    old_pins = default_pins(plugin)
     selection = select(registry, default_set, old_pins)
     new_pins = selection.pins
     if all(old_pins.get(n) == v for n, v in new_pins.items()):
@@ -127,7 +127,7 @@ def major_prs(selection: Selection, prs: dict[str, str]) -> list[MajorPr]:
 
 
 def major_bump(plugin: dict, changelog: str, pr: MajorPr) -> tuple[dict, str, str]:
-    old_pins = _pins(plugin)
+    old_pins = default_pins(plugin)
     if pr.pack not in old_pins:
         raise CIError(f"{pr.pack} is not pinned by {plugin.get('name')}")
     new_pins = {**old_pins, pr.pack: pr.version}
@@ -236,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         repo, text, plugin, log, dset, registry = _load(args)
         if args.cmd == "routine":
-            held = select(registry, dset, _pins(plugin)).held
+            held = select(registry, dset, default_pins(plugin)).held
             for text_ in held.values():
                 print(f"warning: {text_}", file=sys.stderr)
             result = routine_bump(plugin, log, registry, dset, json.loads(args.links))
@@ -246,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
             _write(repo, text, result[0], result[1])
             print(f"version={result[2]}")
             return 0
-        selection = select(registry, dset, _pins(plugin))
+        selection = select(registry, dset, default_pins(plugin))
         if args.cmd == "majors":
             prs = major_prs(selection, json.loads(args.prs))
             print(json.dumps([asdict(p) for p in prs]))

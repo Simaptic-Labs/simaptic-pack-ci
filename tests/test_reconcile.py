@@ -333,3 +333,87 @@ def test_cli_major_pr_states(capsys):
     ]
     assert run(api) == 0
     assert json.loads(capsys.readouterr().out) == []
+
+
+def post_map(api):
+    return {c[1]: c[2] for c in api.calls if c[0] == "POST"}
+
+
+def test_cli_exact_post_bodies_release_and_core_pin(capsys):
+    api, _, _ = cli_api(make_registry(defaults=["1.0.0"]))
+    api.responses[("GET", f"{DEF}/contents/pack/plugin.yaml?ref=main")] = b64(
+        yaml.safe_dump({**PLUGIN, "version": "1.1.0"})
+    )
+    rel = f"{DEF}/actions/workflows/release.yml/dispatches"
+    api.responses[("POST", rel)] = None
+    assert run(api, ["--dispatch"]) == 0
+    assert post_map(api) == {rel: {"ref": "main"}}
+
+    registry = make_registry(defaults=["1.0.0", "1.1.0"])
+    rels = [release("1.0.0", files("1.0.0")), release("1.1.0", files("1.1.0"))]
+    api, _, _ = cli_api(registry, releases=rels)
+    api.responses[("GET", f"{CFG}?ref=bot/bundle-pin")] = GhApiError(404, "x")
+    wf = "/repos/BC-SECURITY/empire-pack-ci/actions/workflows/bundle.yml/dispatches"
+    api.responses[("POST", wf)] = None
+    assert run(api, ["--dispatch"]) == 0
+    assert post_map(api) == {
+        wf: {"ref": "main", "inputs": {"registry-ref": SHA, "core-pin-only": "1.1.0"}}
+    }
+
+
+def test_cli_query_params(capsys):
+    api, _, _ = cli_api(make_registry(defaults=["1.0.0"]))
+    api.responses[("GET", f"{CFG}?ref=bot/bundle-pin")] = GhApiError(404, "x")
+    assert run(api) == 0
+    params = {c[1]: c[2] for c in api.calls if c[0] == "GET_ALL"}
+    assert params[f"{DEF}/pulls"]["state"] == "all"
+    assert params[f"{REG}/pulls"] == {"state": "open", "base": "8.x"}
+
+
+def test_selection_error_still_regates():
+    prs = [(3, "pack/gamma-1.0.0", NOW - timedelta(hours=3))]
+    s = state(default_set={"packs": ["alpha", "beta", "gamma"]}, open_registry_prs=prs)
+    assert kinds(s) == [("regate", "3")]
+
+
+def test_dispatch_failure_continues(capsys):
+    prs = [
+        {
+            "number": n,
+            "created_at": "2026-11-19T08:00:00Z",
+            "head": {"ref": f"pack/alpha-1.0.{n}"},
+            "user": {"login": BOT},
+        }
+        for n in (1, 2)
+    ]
+    api, _, _ = cli_api(make_registry(defaults=["1.0.0"]), prs=prs)
+    api.responses[("GET", f"{CFG}?ref=bot/bundle-pin")] = GhApiError(404, "x")
+    gate = f"{REG}/actions/workflows/gate.yml/dispatches"
+    api.responses[("POST", gate)] = GhApiError(422, gate)
+    assert run(api, ["--dispatch"]) == 1
+    assert [c[2]["inputs"]["pr"] for c in api.calls if c[0] == "POST"] == ["1", "2"]
+
+
+def test_main_behind_registry_skips_release(capsys):
+    s = state(
+        registry=make_registry(defaults=["1.0.0", "1.2.0"]),
+        default_main_version="1.1.0",
+        bundles={"1.2.0": files("1.2.0")},
+    )
+    assert kinds(s) == [("core-pin", "1.2.0")]
+    assert "behind" in capsys.readouterr().err
+
+
+def test_v8_at_or_above_bundles_notice(capsys):
+    assert kinds(state(v8_ref="9.9.9")) == []
+    assert "at or above" in capsys.readouterr().err
+
+
+def test_empty_registry_content_is_named_error(capsys):
+    api, _, _ = cli_api(make_registry(defaults=["1.0.0"]))
+    api.responses[("GET", f"{REG}/contents/registry.yaml?ref={SHA}")] = {
+        "content": "",
+        "encoding": "none",
+    }
+    assert run(api, ["--dispatch"]) == 1
+    assert "registry.yaml" in capsys.readouterr().err
