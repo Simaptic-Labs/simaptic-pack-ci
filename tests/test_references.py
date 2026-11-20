@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ci"))
 
 import references  # noqa: E402
 
+
 SHA = "a" * 64
 NUGET = {
     "Name": "Foo",
@@ -78,6 +79,9 @@ def test_committed_requires_embedinterop():
 )
 def test_location_prefix_enforced(location):
     assert problems(module({**NUGET, "Location": location}))
+
+
+def test_committed_location_prefix_enforced():
     assert problems(module({**COMMITTED, "Location": "nuget/x/1/a.dll"}))
 
 
@@ -170,3 +174,35 @@ def test_tracked_nuget_dll_rejected(tmp_path):
     path = "pack/module_source/references/nuget/Foo/1.0.0/lib/Foo.dll"
     repo = _repo(tmp_path, {path: b"x"})
     assert references.tracked_dll_problems(repo, [("m", module(NUGET))])
+
+
+def test_location_backslash_rejected():
+    entry = {**NUGET, "Location": "nuget\\Foo\\1.0.0\\Foo.dll"}
+    assert any("\\" in p for p in problems(module(entry)))
+    assert problems(module({**NUGET, "Location": "nuget/Foo/1.0.0/a\\..\\b.dll"}))
+
+
+def test_location_uppercase_dll_extension_ok_or_rejected():
+    # chosen: the suffix rule accepts .DLL as a dll
+    entry = {**NUGET, "Location": "nuget/Foo/1.0.0/Foo.DLL"}
+    assert problems(module(entry)) == []
+
+
+def test_tracked_uppercase_dll_checked(tmp_path):
+    repo = _repo(tmp_path, {"pack/module_source/other/X.DLL": b"x"})
+    assert any("must live under" in p for p in references.tracked_dll_problems(repo, []))
+
+
+def test_check_references_non_default_module_source_dir(tmp_path):
+    import validate
+
+    repo = _repo(
+        tmp_path,
+        {
+            "pack/plugin.yaml": b"name: t\nmodule_source_dir: src_custom\n",
+            "pack/src_custom/references/com/Stray.dll": b"x",
+            "pack/modules/m.yaml": b"csharp:\n  CompatibleDotNetVersions: [Net48]\n",
+        },
+    )
+    found = validate.check_references(repo, repo / "pack/modules")
+    assert any("src_custom/references/com/Stray.dll" in p and "not the Location" in p for p in found)

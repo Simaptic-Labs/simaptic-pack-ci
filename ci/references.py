@@ -83,10 +83,12 @@ def _location_problems(label: str, entry: dict) -> list[str]:
     if not isinstance(location, str) or not location:
         return [f"{label}: Location is required"]
     path = location
+    if "\\" in path:
+        return [f"{label}: Location {location!r} must use '/' separators, not backslashes"]
     if path.startswith("/") or ".." in path.split("/") or re.match(r"^[A-Za-z]:", path):
         return [f"{label}: Location {location!r} must be relative with no '..'"]
     problems = []
-    if not path.endswith(".dll"):
+    if not path.lower().endswith(".dll"):
         problems.append(f"{label}: Location {location!r} must end with .dll")
     source = entry.get("Source")
     if isinstance(source, dict):
@@ -120,7 +122,7 @@ def reference_problems(module_id: str, raw: dict) -> list[str]:
         label = f"{module_id}: reference assembly {entry.get('Name')!r}"
         entry_problems = _entry_problems(label, entry)
         problems += entry_problems
-        if not entry_problems or entry.get("Source") is not None:
+        if entry.get("Source") is not None:
             problems += _location_problems(label, entry)
         if entry.get("Deploy") == "Merge" and csharp.get("MergeReferences") is not True:
             problems.append(f"{label}: Deploy: Merge requires csharp.MergeReferences: true")
@@ -161,7 +163,7 @@ def tracked_dll_problems(repo: Path, modules: list[tuple[str, dict]]) -> list[st
                 committed[f"pack/{source_dir}/references/{entry['Location']}"] = entry
     problems = []
     for path in tracked_files(repo):
-        if not path.endswith(".dll"):
+        if not path.lower().endswith(".dll"):
             continue
         if not path.startswith(com):
             problems.append(
