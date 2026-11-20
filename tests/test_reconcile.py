@@ -1,0 +1,335 @@
+"""Self-test of the state-based reconcile decision (``registry-ci/reconcile.py``).
+
+poetry -C <empire> run pytest tests/test_reconcile.py -v
+"""
+
+import base64
+import importlib.util
+import json
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "ci"))
+sys.path.insert(0, str(ROOT / "bundle"))
+sys.path.insert(0, str(ROOT / "registry-ci"))
+
+from gh_api import GhApiError  # noqa: E402
+
+from conftest import FakeGhApi  # noqa: E402
+
+spec = importlib.util.spec_from_file_location(
+    "reconcile", ROOT / "registry-ci/reconcile.py"
+)
+reconcile = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(reconcile)
+State, Action, decide = reconcile.State, reconcile.Action, reconcile.decide
+
+NOW = datetime(2026, 11, 19, 12, 0, tzinfo=UTC)
+DSET = {"packs": ["alpha", "beta"]}
+
+
+def _entry(version, **pins):
+    deps = [{"name": n, "version": f"=={v}"} for n, v in pins.items()]
+    return {"name": version, "dependencies": deps}
+
+
+def make_registry(alpha=("1.0.0",), beta=("1.0.0",), defaults=None):
+    plugins = [
+        {"name": "alpha", "versions": [_entry(v) for v in alpha]},
+        {"name": "beta", "versions": [_entry(v) for v in beta]},
+    ]
+    if defaults is not None:
+        plugins.append(
+            {
+                "name": "empire-default",
+                "versions": [_entry(v, alpha="1.0.0", beta="1.0.0") for v in defaults],
+            }
+        )
+    return {"plugins": plugins}
+
+
+def files(ref):
+    return {
+        f"empire-module-bundle-{ref}.tar.gz",
+        "registry.yaml.sha256",
+        "SHA256SUMS",
+    }
+
+
+def state(**kw):
+    base = {
+        "registry": make_registry(defaults=["1.0.0"]),
+        "default_set": DSET,
+        "default_main_pins": {"alpha": "1.0.0", "beta": "1.0.0"},
+        "default_main_version": "1.0.0",
+        "major_prs": {},
+        "open_registry_prs": [],
+        "bundles": {"1.0.0": files("1.0.0")},
+        "v8_ref": "1.0.0",
+        "bundle_pin_ref": None,
+    }
+    return State(**{**base, **kw})
+
+
+def kinds(s):
+    return [(a.kind, a.arg) for a in decide(s, NOW)]
+
+
+def test_quiet_state_does_nothing():
+    assert kinds(state()) == []
+
+
+def test_selection_differs_dispatches_bump():
+    s = state(registry=make_registry(alpha=("1.0.0", "1.0.1"), defaults=["1.0.0"]))
+    assert kinds(s) == [("bump", "")]
+
+
+def test_unopened_major_dispatches_bump():
+    s = state(registry=make_registry(alpha=("1.0.0", "2.0.0"), defaults=["1.0.0"]))
+    assert kinds(s) == [("bump", "")]
+
+
+@pytest.mark.parametrize("pr_state", ["open", "closed", "merged"])
+def test_declined_major_does_not_dispatch(pr_state):
+    s = state(
+        registry=make_registry(alpha=("1.0.0", "2.0.0"), defaults=["1.0.0"]),
+        major_prs={"bot/major-alpha-2": pr_state},
+    )
+    assert kinds(s) == []
+
+
+def test_main_version_not_in_registry_dispatches_release():
+    s = state(default_main_version="1.1.0")
+    assert kinds(s) == [("release-default", "")]
+
+
+def test_open_release_pr_suppresses_release():
+    prs = [(7, "pack/empire-default-1.1.0", NOW - timedelta(minutes=5))]
+    s = state(default_main_version="1.1.0", open_registry_prs=prs)
+    assert kinds(s) == []
+
+
+def test_incomplete_bundle_dispatches_bundle():
+    s = state(bundles={"1.0.0": files("1.0.0") - {"SHA256SUMS"}})
+    assert kinds(s) == [("bundle", "1.0.0")]
+
+
+def test_missing_bundle_dispatches_bundle_for_newest_default():
+    s = state(
+        registry=make_registry(defaults=["1.0.0", "1.1.0"]),
+        bundles={"1.0.0": files("1.0.0")},
+    )
+    assert kinds(s) == [("bundle", "1.1.0")]
+
+
+def test_complete_bundle_above_pin_dispatches_core_pin():
+    s = state(
+        registry=make_registry(defaults=["1.0.0", "1.1.0"]),
+        bundles={"1.0.0": files("1.0.0"), "1.1.0": files("1.1.0")},
+    )
+    assert kinds(s) == [("core-pin", "1.1.0")]
+
+
+def test_core_pin_already_on_branch_is_noop():
+    s = state(
+        registry=make_registry(defaults=["1.0.0", "1.1.0"]),
+        bundles={"1.0.0": files("1.0.0"), "1.1.0": files("1.1.0")},
+        bundle_pin_ref="1.1.0",
+    )
+    assert kinds(s) == []
+
+
+def test_stale_bot_pr_regated_fresh_one_not():
+    prs = [
+        (3, "pack/alpha-1.0.1", NOW - timedelta(hours=3)),
+        (4, "pack/beta-1.0.1", NOW - timedelta(minutes=30)),
+    ]
+    assert kinds(state(open_registry_prs=prs)) == [("regate", "3")]
+
+
+def test_two_quick_pack_versions_end_in_one_bump():
+    s = state(registry=make_registry(alpha=("1.0.0", "1.0.1", "1.0.2")))
+    assert kinds(s) == [("bump", "")]
+
+
+def test_no_empire_default_in_registry_no_crash():
+    s = state(registry=make_registry(), bundles={})
+    assert kinds(s) == [("release-default", "")]
+
+
+def test_v8_ahead_of_every_bundle_no_core_pin():
+    s = state(v8_ref="9.9.9", bundles={"1.0.0": files("1.0.0")})
+    assert kinds(s) == []
+
+
+def test_only_first_applicable_step_is_emitted_plus_regates():
+    prs = [(3, "pack/alpha-1.0.1", NOW - timedelta(hours=3))]
+    s = state(
+        registry=make_registry(alpha=("1.0.0", "1.0.1"), defaults=["1.0.0"]),
+        default_main_version="1.1.0",
+        bundles={},
+        open_registry_prs=prs,
+    )
+    assert kinds(s) == [("bump", ""), ("regate", "3")]
+
+
+# ---- CLI --------------------------------------------------------------------
+
+REG = "/repos/BC-SECURITY/Empire-Plugin-Registry-Sponsors"
+DEF = "/repos/BC-SECURITY/empire-default"
+CORE = "/repos/BC-SECURITY/Empire-Sponsors"
+CFG = f"{CORE}/contents/empire/server/core/config/config_manager.py"
+SHA = "c0ffee" * 6 + "abcd"
+BOT = "empire-ci[bot]"
+
+PLUGIN = {
+    "version": "1.0.0",
+    "dependencies": [
+        {"name": "alpha", "version": "==1.0.0"},
+        {"name": "beta", "version": "==1.0.0"},
+    ],
+}
+
+
+def b64(text):
+    return {"content": base64.b64encode(text.encode()).decode(), "encoding": "base64"}
+
+
+def config(ref):
+    return (
+        "class ModuleBundleConfig(BaseModel):\n"
+        f'    ref: str = "{ref}"\n'
+        '    sha256: str = ""\n'
+    )
+
+
+def release(ref, names):
+    return {
+        "tag_name": f"bundle-{ref}",
+        "draft": False,
+        "assets": [{"name": n} for n in names],
+    }
+
+
+def cli_api(registry, *, v8="1.0.0", branch="1.0.0", releases=None, prs=None):
+    releases = [release("1.0.0", files("1.0.0"))] if releases is None else releases
+    r = {
+        ("GET", f"{REG}/commits/8.x"): {"sha": SHA},
+        ("GET", f"{REG}/contents/registry.yaml?ref={SHA}"): b64(
+            yaml.safe_dump(registry)
+        ),
+        ("GET", f"{DEF}/contents/pack/plugin.yaml?ref=main"): b64(
+            yaml.safe_dump(PLUGIN)
+        ),
+        ("GET", f"{DEF}/contents/default-set.yaml?ref=main"): b64(yaml.safe_dump(DSET)),
+        ("GET_ALL", f"{DEF}/pulls"): [],
+        ("GET_ALL", f"{REG}/pulls"): prs or [],
+        ("GET_ALL", "/repos/BC-SECURITY/empire-module-bundle/releases"): releases,
+        ("GET", f"{CFG}?ref=bot/bundle-pin"): b64(config(branch)),
+        ("GET", f"{CFG}?ref=v8"): b64(config(v8)),
+    }
+    return FakeGhApi(r), r, branch
+
+
+def run(api, extra=()):
+    return reconcile.main(
+        ["--bot-login", BOT, *extra], read_api=api, dispatch_api=api, now=NOW
+    )
+
+
+def test_cli_prints_actions_and_dispatches_nothing_without_flag(capsys):
+    registry = make_registry(alpha=("1.0.0", "1.0.1"), defaults=["1.0.0"])
+    api, _, _ = cli_api(registry)
+    api.responses[("GET", f"{CFG}?ref=bot/bundle-pin")] = GhApiError(404, "x")
+    assert run(api) == 0
+    assert json.loads(capsys.readouterr().out) == [{"kind": "bump", "arg": ""}]
+    assert not [c for c in api.calls if c[0] == "POST"]
+
+
+def test_cli_dispatches_bump_with_canonical_repo(capsys):
+    registry = make_registry(alpha=("1.0.0", "1.0.1"), defaults=["1.0.0"])
+    api, _, _ = cli_api(registry)
+    api.responses[("POST", f"{DEF}/actions/workflows/bump.yml/dispatches")] = None
+    assert run(api, ["--dispatch"]) == 0
+    posts = [c for c in api.calls if c[0] == "POST"]
+    assert posts == [
+        ("POST", f"{DEF}/actions/workflows/bump.yml/dispatches", {"ref": "main"})
+    ]
+
+
+def test_cli_dispatch_bodies(capsys):
+    registry = make_registry(defaults=["1.0.0", "1.1.0"])
+    prs = [
+        {
+            "number": 9,
+            "created_at": "2026-11-19T08:00:00Z",
+            "head": {"ref": "pack/alpha-1.0.1"},
+            "user": {"login": BOT},
+        },
+        {
+            "number": 10,
+            "created_at": "2026-11-19T08:00:00Z",
+            "head": {"ref": "pack/alpha-1.0.2"},
+            "user": {"login": "someone"},
+        },
+        {
+            "number": 11,
+            "created_at": "2026-11-19T08:00:00Z",
+            "head": {"ref": "feature/x"},
+            "user": {"login": BOT},
+        },
+    ]
+    api, _, _ = cli_api(registry, prs=prs, releases=[release("1.0.0", files("1.0.0"))])
+    wf = "/repos/BC-SECURITY/empire-pack-ci/actions/workflows/bundle.yml/dispatches"
+    gate = f"{REG}/actions/workflows/gate.yml/dispatches"
+    api.responses[("POST", wf)] = None
+    api.responses[("POST", gate)] = None
+    api.responses[("GET", f"{CFG}?ref=bot/bundle-pin")] = GhApiError(404, "x")
+    assert run(api, ["--dispatch"]) == 0
+    posts = [(c[1], c[2]) for c in api.calls if c[0] == "POST"]
+    assert posts == [
+        (
+            wf,
+            {
+                "ref": "main",
+                "inputs": {"registry-ref": SHA, "empire-ref": "v8", "publish": "true"},
+            },
+        ),
+        (gate, {"ref": "main", "inputs": {"pr": "9"}}),
+    ]
+
+
+def test_cli_fails_closed_on_read_error(capsys):
+    api, _, _ = cli_api(make_registry(defaults=["1.0.0"]))
+    api.responses[("GET", f"{DEF}/contents/default-set.yaml?ref=main")] = GhApiError(
+        403, "x"
+    )
+    assert run(api, ["--dispatch"]) == 1
+    assert not [c for c in api.calls if c[0] == "POST"]
+
+
+def test_cli_branch_404_means_no_pin_other_error_fails(capsys):
+    registry = make_registry(defaults=["1.0.0", "1.1.0"])
+    rel = [release("1.0.0", files("1.0.0")), release("1.1.0", files("1.1.0"))]
+    api, _, _ = cli_api(registry, releases=rel)
+    api.responses[("GET", f"{CFG}?ref=bot/bundle-pin")] = GhApiError(404, "x")
+    assert run(api) == 0
+    assert json.loads(capsys.readouterr().out) == [{"kind": "core-pin", "arg": "1.1.0"}]
+    api.responses[("GET", f"{CFG}?ref=bot/bundle-pin")] = GhApiError(500, "x")
+    assert run(api) == 1
+
+
+def test_cli_major_pr_states(capsys):
+    registry = make_registry(alpha=("1.0.0", "2.0.0"), defaults=["1.0.0"])
+    api, _, _ = cli_api(registry)
+    api.responses[("GET", f"{CFG}?ref=bot/bundle-pin")] = GhApiError(404, "x")
+    api.responses[("GET_ALL", f"{DEF}/pulls")] = [
+        {"head": {"ref": "bot/major-alpha-2"}, "merged_at": None, "state": "closed"}
+    ]
+    assert run(api) == 0
+    assert json.loads(capsys.readouterr().out) == []
