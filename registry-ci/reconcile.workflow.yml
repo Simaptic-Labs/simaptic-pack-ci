@@ -54,9 +54,15 @@ jobs:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
           owner: BC-SECURITY
+          # The repos reconcile.py reads, plus the pack-ci checkout below.
+          repositories: |
+            Empire-Plugin-Registry-Sponsors
+            empire-default
+            Empire-Sponsors
+            empire-module-bundle
+            empire-pack-ci
           permission-contents: read
           permission-pull-requests: read
-          permission-actions: read
       - name: Check out empire-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
