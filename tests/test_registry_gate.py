@@ -48,6 +48,8 @@ def _reg(**packs):
 def _default(version, **pins):
     return {
         "name": version,
+        "tar_url": "https://api.github.com/repos/BC-SECURITY/empire-default/"
+        "releases/assets/" + version.replace(".", ""),
         "plugin_api": 1,
         "dependencies": [{"name": n, "version": f"=={v}"} for n, v in pins.items()],
     }
@@ -181,7 +183,65 @@ def test_empire_default_good_and_skips_origin():
     head["plugins"][1]["versions"].append(_default("1.1.0", pk="1.0.0"))
     problems, (origin, asset) = run(head=head)
     assert problems == []
-    assert origin.calls == [] and asset.calls == []
+    assert origin.calls == []
+    assert asset.calls == [("empire-default", "1.1.0")]
+
+
+def test_empire_default_foreign_tar_url_refused():
+    head = copy.deepcopy(BASE)
+    entry = _default("1.1.0", pk="1.0.0")
+    entry["tar_url"] = entry["tar_url"].replace("empire-default", "other")
+    head["plugins"][1]["versions"].append(entry)
+    problems, (_, asset) = run(head=head)
+    assert any("empire-default" in p for p in problems)
+    assert asset.calls == []
+
+
+def test_empire_default_asset_checked():
+    head = copy.deepcopy(BASE)
+    head["plugins"][1]["versions"].append(_default("1.1.0", pk="1.0.0"))
+    problems, _ = run(head=head, asset=Probe(["tree differs"]))
+    assert any("tree differs" in p for p in problems)
+
+
+def test_pack_repo_must_match_base():
+    head = copy.deepcopy(HEAD)
+    head["plugins"][0]["versions"][1]["tar_url"] = head["plugins"][0]["versions"][1][
+        "tar_url"
+    ].replace("/pk/", "/other/")
+    problems, (origin, _) = run(head=head)
+    assert any("other" in p for p in problems)
+    assert origin.calls == []
+
+
+def test_base_repos_disagreeing_refused():
+    base = copy.deepcopy(BASE)
+    base["plugins"][0]["versions"].append(_entry("0.9.0"))
+    base["plugins"][0]["versions"][1]["tar_url"] = base["plugins"][0]["versions"][1][
+        "tar_url"
+    ].replace("/pk/", "/zz/")
+    head = copy.deepcopy(base)
+    head["plugins"][0]["versions"].append(_entry("1.1.0"))
+    problems, _ = run(base=base, head=head)
+    assert any("disagree" in p for p in problems)
+
+
+def test_new_pack_left_for_human():
+    head = copy.deepcopy(HEAD)
+    head["plugins"].append({"name": "fresh", "versions": [_entry("1.0.0")]})
+    problems, (origin, _) = run(head=head)
+    assert any("new pack: left for a human" in p for p in problems)
+    assert ("fresh", "1.0.0") not in origin.calls
+
+
+def test_foreign_head_repo_refused():
+    problems, _ = run(facts(head_repo="evil/fork"))
+    assert any("head repository" in p for p in problems)
+
+
+def test_added_file_status_refused():
+    problems, _ = run(facts(statuses=["added"]))
+    assert any("status" in p for p in problems)
 
 
 def test_multiple_added_versions_each_checked():
@@ -256,10 +316,16 @@ def _cli_api(head=HEAD, base=BASE, author=BOT, over=None):
     r = {
         ("GET", pr): {
             "user": {"login": author},
-            "head": {"ref": "pack/pk-1.1.0", "sha": "a" * 40},
+            "head": {
+                "ref": "pack/pk-1.1.0",
+                "sha": "a" * 40,
+                "repo": {"full_name": REG},
+            },
             "base": {"ref": "8.x"},
         },
-        ("GET_ALL", f"{pr}/files"): [{"filename": "registry.yaml"}],
+        ("GET_ALL", f"{pr}/files"): [
+            {"filename": "registry.yaml", "status": "modified"}
+        ],
         ("GET", f"/repos/{REG}/contents/registry.yaml"): None,
         ("PUT", f"{pr}/merge"): {"merged": True},
     }
@@ -292,10 +358,10 @@ def _cli(monkeypatch, tmp_path, api, origin=None, asset=None, extra=()):
     )
     monkeypatch.setattr(gate, "load_exemptions", lambda p: [])
     monkeypatch.setattr(
-        gate, "_make_origin", lambda api, ex: origin or Probe(), raising=True
-    )
-    monkeypatch.setattr(
-        gate, "_make_asset", lambda api, run: asset or Probe(), raising=True
+        gate,
+        "_make_checks",
+        lambda api, ex: (origin or Probe(), asset or Probe()),
+        raising=True,
     )
     rc = gate.main(
         [
@@ -340,19 +406,89 @@ def test_clone_env_is_command_scoped(monkeypatch):
     assert env["GIT_CONFIG_COUNT"] == "2"
 
 
-def test_asset_callback_clones_with_scoped_auth(monkeypatch, tmp_path):
+def _checks(monkeypatch, tags, calls):
     monkeypatch.setenv("GITHUB_TOKEN_ORIGIN", "tok")
-    seen = []
+    seq = iter(tags)
+    monkeypatch.setattr(gate, "tag_commit", lambda api, repo, tag: next(seq))
+    monkeypatch.setattr(gate, "check_origin", lambda *a: [])
 
-    def run(args, **kw):
-        seen.append((args, kw.get("env")))
-        return ""
+    def fake_asset(entry, pack, version, repo, fetch):
+        calls.append(("asset", pack, version))
+        return []
 
-    monkeypatch.setattr(gate, "check_asset", lambda *a: ["x"])
-    cb = gate._make_asset(FakeGhApi(), run)
-    assert cb("pk", "1.1.0", _entry("1.1.0")) == ["x"]
-    args, env = seen[0]
-    assert "clone" in args and "v1.1.0" in args
-    assert "https://github.com/BC-SECURITY/pk" in " ".join(args)
+    monkeypatch.setattr(gate, "check_asset", fake_asset)
+    git = []
+    origin, asset = gate._make_checks(
+        FakeGhApi(), [], run=lambda args, **kw: git.append((args, kw.get("env")))
+    )
+    return origin, asset, git
+
+
+def test_asset_uses_origin_commit(monkeypatch):
+    sha = "c" * 40
+    calls = []
+    origin, asset, git = _checks(monkeypatch, [sha, sha], calls)
+    e = _entry("1.1.0")
+    assert origin("pk", "1.1.0", e) == []
+    assert asset("pk", "1.1.0", e) == []  # no further tag resolution (iterator spent)
+    argvs = [a for a, _ in git]
+    assert any(a[0:2] == ["git", "init"] for a in argvs)
+    fetch = next(a for a in argvs if "fetch" in a)
+    assert fetch[-2:] == ["https://github.com/BC-SECURITY/pk", sha]
+    assert "--depth" in fetch
+    assert next(a for a in argvs if "tag" in a)[-2:] == ["v1.1.0", sha]
+    assert not any("clone" in a for a in argvs)
+    env = git[0][1]
+    assert env["GIT_TERMINAL_PROMPT"] == "0"
     assert env["GIT_CONFIG_VALUE_1"].startswith("AUTHORIZATION: basic")
-    assert not any("tok" in a for a in args)
+    assert not any("tok" in x for a in argvs for x in a)
+    assert calls == [("asset", "pk", "1.1.0")]
+
+
+def test_tag_moved_during_check_refused(monkeypatch):
+    origin, _, _ = _checks(monkeypatch, ["c" * 40, "d" * 40], [])
+    problems = origin("pk", "1.1.0", _entry("1.1.0"))
+    assert any("tag v1.1.0 moved during check" in p for p in problems)
+
+
+def test_clone_env_drops_merge_token(monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN_MERGE", "mergetok")
+    env = gate._clone_env("sekret")
+    assert "GITHUB_TOKEN_MERGE" not in env and "mergetok" not in env.values()
+
+
+def _run_rec(**kw):
+    base = {
+        "path": ".github/workflows/registry-ci.yml",
+        "head_repository": {"full_name": REG},
+        "head_sha": "a" * 40,
+        "conclusion": "success",
+        "created_at": "2026-01-01T00:00:00Z",
+    }
+    return {**base, **kw}
+
+
+def _ci(runs):
+    api = FakeGhApi({("GET_ALL", f"/repos/{REG}/actions/runs"): runs})
+    return gate._ci_run(api, "a" * 40)
+
+
+def test_ci_run_empty_is_none():
+    assert _ci([])[0] == "none"
+
+
+def test_ci_run_newest_failed_wins():
+    runs = [
+        _run_rec(),
+        _run_rec(conclusion="failure", created_at="2026-01-02T00:00:00Z"),
+    ]
+    assert _ci(runs)[0] == "failure"
+
+
+def test_ci_run_from_other_repo_or_path_ignored():
+    runs = [
+        _run_rec(head_repository={"full_name": "evil/fork"}, created_at="2027"),
+        _run_rec(path=".github/workflows/other.yml", created_at="2027"),
+        _run_rec(head_sha="b" * 40, created_at="2027"),
+    ]
+    assert _ci(runs)[0] == "none"

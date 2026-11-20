@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -33,13 +33,15 @@ from release_origin import (  # noqa: E402
     check_origin,
     load_exemptions,
     repo_from_tar_url,
+    tag_commit,
 )
 
 REGISTRY = "BC-SECURITY/Empire-Plugin-Registry-Sponsors"
 BASE_REF = "8.x"
 DEFAULT_PACK = "empire-default"
+DEFAULT_REPO = "BC-SECURITY/empire-default"
+CI_WORKFLOW_PATH = ".github/workflows/registry-ci.yml"
 MERGE_TOKEN_ENV = "GITHUB_TOKEN_MERGE"  # noqa: S105 - the env var's name
-CI_WORKFLOW = "Registry CI"
 EXACT = "=="
 
 Check = Callable[[str, str, dict], list[str]]
@@ -55,6 +57,8 @@ class PrFacts:
     files: list[str]
     ci_conclusion: str
     ci_head_sha: str
+    head_repo: str = REGISTRY
+    statuses: list[str] = field(default_factory=lambda: ["modified"])
 
 
 def added_versions(base: dict, head: dict) -> list[tuple[str, str, dict]]:
@@ -110,6 +114,40 @@ def _call(check: Check, pack: str, version: str, entry: dict, what: str) -> list
         return [f"{what} check for {pack} {version} raised {type(e).__name__}: {e}"]
 
 
+def _version_problems(
+    pack: str,
+    version: str,
+    entry: dict,
+    base_index: dict,
+    origin: Check,
+    asset: Check,
+) -> list[str]:
+    try:
+        repo = repo_from_tar_url(str(entry.get("tar_url")))
+    except ValueError as e:
+        return [str(e)]
+    if pack == DEFAULT_PACK:
+        if repo != DEFAULT_REPO:
+            return [f"tar_url is in {repo}, not {DEFAULT_REPO}"]
+        found = _default_problems(version, entry, base_index)
+        return found or _call(asset, pack, version, entry, "asset")
+    if pack not in base_index:
+        return ["new pack: left for a human"]
+    known = set()
+    for old in base_index[pack].values():
+        try:
+            known.add(repo_from_tar_url(str(old.get("tar_url"))))
+        except ValueError as e:
+            return [f"existing entry has a bad tar_url: {e}"]
+    if len(known) != 1:
+        return [f"existing versions disagree on the repo: {sorted(known)}"]
+    if repo not in known:
+        return [f"tar_url is in {repo}, existing versions are in {sorted(known)[0]}"]
+    return _call(origin, pack, version, entry, "origin") or _call(
+        asset, pack, version, entry, "asset"
+    )
+
+
 def gate_problems(
     facts: PrFacts,
     base: dict,
@@ -126,6 +164,10 @@ def gate_problems(
         )
     if facts.base_ref != BASE_REF:
         problems.append(f"base is {facts.base_ref!r}, not {BASE_REF}")
+    if facts.head_repo != REGISTRY:
+        problems.append(f"head repository is {facts.head_repo!r}, not {REGISTRY}")
+    if facts.statuses != ["modified"]:
+        problems.append(f"registry.yaml status is {facts.statuses}, not modified")
     if facts.files != ["registry.yaml"]:
         problems.append(f"files changed are {facts.files}, not only registry.yaml")
     if facts.ci_conclusion != "success" or facts.ci_head_sha != facts.head_sha:
@@ -142,12 +184,7 @@ def gate_problems(
     if not added:
         problems.append("PR adds no version")
     for pack, version, entry in added:
-        if pack == DEFAULT_PACK:
-            problems += _default_problems(version, entry, base_index)
-            continue
-        found = _call(origin, pack, version, entry, "origin")
-        if not found:
-            found = _call(asset, pack, version, entry, "asset")
+        found = _version_problems(pack, version, entry, base_index, origin, asset)
         problems += [f"{pack} {version}: {p}" for p in found]
     return problems
 
@@ -158,8 +195,12 @@ def gate_problems(
 def _clone_env(token: str) -> dict[str, str]:
     """Command-scoped auth: no token in argv or in the clone's config."""
     cred = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    clean = {
+        k: v for k, v in os.environ.items() if k not in (TOKEN_ENV, MERGE_TOKEN_ENV)
+    }
     return {
-        **os.environ,
+        **clean,
+        "GIT_TERMINAL_PROMPT": "0",
         "GIT_CONFIG_COUNT": "2",
         "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
         "GIT_CONFIG_VALUE_0": "",
@@ -189,30 +230,40 @@ def _merge_api() -> GhApi:
     return GhApi(token)
 
 
-def _make_origin(api: GhApi, exemptions) -> Check:
+def _make_checks(api: GhApi, exemptions, run=_run) -> tuple[Check, Check]:
+    """Origin and asset callbacks that share one tag-to-commit resolution.
+
+    The origin check resolves ``v<version>`` to a commit, and re-resolves it
+    after the (long) check; the asset check then fetches exactly that commit,
+    so a moved tag or a same-named branch cannot swap what was verified.
+    """
+    env = _clone_env(os.environ.get(TOKEN_ENV, ""))
+    pinned: dict[tuple[str, str], str] = {}
+
     def origin(pack: str, version: str, entry: dict) -> list[str]:
         repo = repo_from_tar_url(str(entry["tar_url"]))
-        return check_origin(api, repo, pack, version, exemptions)
-
-    return origin
-
-
-def _make_asset(api: GhApi, run=_run) -> Check:
-    """Clones the pack at ``v<version>`` and checks the tarball against it."""
-    env = _clone_env(os.environ.get(TOKEN_ENV, ""))
+        sha = tag_commit(api, repo, f"v{version}")
+        problems = check_origin(api, repo, pack, version, exemptions)
+        pinned[(pack, version)] = sha
+        if tag_commit(api, repo, f"v{version}") != sha:
+            problems.append(f"tag v{version} moved during check")
+        return problems
 
     def asset(pack: str, version: str, entry: dict) -> list[str]:
         repo = repo_from_tar_url(str(entry["tar_url"]))
+        sha = pinned.get((pack, version)) or tag_commit(api, repo, f"v{version}")
         with tempfile.TemporaryDirectory(prefix="gate-") as tmp:
             dest = Path(tmp) / "pack"
+            run(["git", "init", "--quiet", str(dest)], env=env)
             run(
-                ["git", "clone", "--quiet", "--branch", f"v{version}", "--depth", "1"]
-                + [f"https://github.com/{repo}", str(dest)],
+                ["git", "-C", str(dest), "fetch", "--quiet", "--depth", "1"]
+                + [f"https://github.com/{repo}", sha],
                 env=env,
             )
+            run(["git", "-C", str(dest), "tag", f"v{version}", sha], env=env)
             return check_asset(entry, pack, version, dest, api.download)
 
-    return asset
+    return origin, asset
 
 
 def _registry_at(api, ref: str) -> dict:
@@ -226,16 +277,23 @@ def _registry_at(api, ref: str) -> dict:
 
 
 def _ci_run(api, head_sha: str) -> tuple[str, str]:
+    """(conclusion, head_sha) of the newest Registry CI run for this head."""
     runs = api.get_all(
         f"/repos/{REGISTRY}/actions/runs",
         {"head_sha": head_sha, "event": "pull_request"},
         key="workflow_runs",
     )
-    runs = [r for r in runs if r.get("name") == CI_WORKFLOW]
+    runs = [
+        r
+        for r in runs
+        if r.get("path") == CI_WORKFLOW_PATH
+        and (r.get("head_repository") or {}).get("full_name") == REGISTRY
+        and r.get("head_sha") == head_sha
+    ]
     if not runs:
         return "none", head_sha
     latest = max(runs, key=lambda r: r.get("created_at") or "")
-    return str(latest.get("conclusion")), str(latest.get("head_sha"))
+    return str(latest.get("conclusion")), head_sha
 
 
 def gather_facts(api, number: int, ci: tuple[str, str] | None) -> PrFacts:
@@ -250,6 +308,8 @@ def gather_facts(api, number: int, ci: tuple[str, str] | None) -> PrFacts:
         base_ref=pr["base"]["ref"],
         head_sha=head_sha,
         files=[f["filename"] for f in files],
+        head_repo=((pr["head"].get("repo") or {}).get("full_name")) or "",
+        statuses=[f["status"] for f in files],
         ci_conclusion=conclusion,
         ci_head_sha=ci_sha,
     )
@@ -268,8 +328,7 @@ def decide(args) -> tuple[list[str], PrFacts | None]:
         facts = gather_facts(api, args.pr, ci)
         base = _registry_at(api, BASE_REF)
         head = _registry_at(api, facts.head_sha)
-        origin = _make_origin(api, load_exemptions(Path(args.exempt)))
-        asset = _make_asset(api, _run)
+        origin, asset = _make_checks(api, load_exemptions(Path(args.exempt)))
         return gate_problems(facts, base, head, args.bot_login, origin, asset), facts
     except Exception as e:  # noqa: BLE001 - fail closed
         return [f"gate failed: {type(e).__name__}: {e}"], facts
