@@ -8,10 +8,11 @@ name: Registry reconcile
 # a pre-merge local commit).
 # Owner setup at rollout: repo variable CI_BOT_LOGIN (the job fails if it is
 # empty) and secrets CI_APP_ID / CI_APP_PRIVATE_KEY.
-# Credentials: a GitHub App. GITHUB_TOKEN_READ is one read-only owner-wide token
-# (contents, pull-requests, actions read) covering the registry, empire-default,
-# Empire-Sponsors and empire-module-bundle. GITHUB_TOKEN_DISPATCH is actions
-# write on empire-default, empire-pack-ci and the registry only.
+# Credentials: a GitHub App. GITHUB_TOKEN_READ is one read-only token (contents,
+# pull-requests read) scoped to the repos reconcile reads: empire-pack-ci (the
+# checkout), the registry, empire-default, Empire-Sponsors and
+# empire-module-bundle. GITHUB_TOKEN_DISPATCH is actions write on
+# empire-default, empire-pack-ci and the registry only.
 on:
   workflow_run:
     workflows: ['Registry CI']
@@ -54,13 +55,12 @@ jobs:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
           owner: BC-SECURITY
-          # The repos reconcile.py reads, plus the pack-ci checkout below.
           repositories: |
+            empire-pack-ci
             Empire-Plugin-Registry-Sponsors
             empire-default
             Empire-Sponsors
             empire-module-bundle
-            empire-pack-ci
           permission-contents: read
           permission-pull-requests: read
       - name: Check out empire-pack-ci at the pinned SHA
