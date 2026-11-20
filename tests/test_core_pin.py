@@ -48,7 +48,8 @@ def test_rewrite_config_against_v8_text():
 def test_rewrite_config_missing_field_raises(drop):
     if drop.startswith("    sha256"):
         text = CONFIG.replace(
-            'sha256: str = "878cf3d1012bdef715695e1bfe02ed7ce0f3d8a4a78dbfbe1249124712d0d209"\n',
+            'sha256: str = "878cf3d1012bdef715695e1bfe02ed7ce0f3d8a4'
+            'a78dbfbe1249124712d0d209"\n',
             "",
         )
     else:

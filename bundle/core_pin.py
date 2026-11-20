@@ -320,7 +320,8 @@ def main(argv: list[str] | None = None, *, api=None, run=None) -> int:
         action = "open"  # the branch is right but its PR is missing: repair it
     if action == "refuse":
         print(
-            f"refusing bundle-{args.ref}: {BASE} pins {v8_ref}, {BRANCH} pins {branch_ref}",
+            f"refusing bundle-{args.ref}: {BASE} pins {v8_ref}, "
+            f"{BRANCH} pins {branch_ref}",
             file=sys.stderr,
         )
         return 1

@@ -737,7 +737,8 @@ def test_end_to_end_local_rehearsal(tmp_path, pack_repo):
     git(default, "tag", "v1.0.0")
     registry = tmp_path / "registry.yaml"
     assert local_registry.main(
-        ["--repos", str(repos), "--assets", str(tmp_path / "assets"), "--registry", str(registry)]
+        ["--repos", str(repos), "--assets", str(tmp_path / "assets"),
+         "--registry", str(registry)]
     ) == 0  # fmt: skip
     default_set = tmp_path / "default-set.yaml"
     default_set.write_text(yaml.safe_dump({"packs": ["ci-fixture"]}))
