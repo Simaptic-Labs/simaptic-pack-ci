@@ -95,6 +95,23 @@ def test_fallback_never_below_current_pin_holds_with_warning():
     )
 
 
+def test_satisfiable_version_below_the_pin_is_never_taken():
+    # Only 1.0.0 is satisfiable, and it is below the pin: the pack holds at
+    # its pin rather than downgrading.
+    bad = [("csharp-core", ">=2")]
+    registry = reg(
+        csharp_core=[ver("1.1.0")],
+        bof_trustedsec_sa=[ver("1.0.0"), ver("1.1.0", bad), ver("1.2.0", bad)],
+    )
+    sel = selection.select(
+        registry,
+        dset("csharp-core", "bof-trustedsec-sa"),
+        {"csharp-core": "1.1.0", "bof-trustedsec-sa": "1.1.0"},
+    )
+    assert sel.pins["bof-trustedsec-sa"] == "1.1.0"
+    assert "bof-trustedsec-sa" in sel.held
+
+
 def test_deep_chain_steps_down_until_satisfied():
     bad = [("csharp-core", ">=2")]
     registry = reg(
