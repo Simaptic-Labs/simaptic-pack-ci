@@ -144,6 +144,22 @@ packs:
     description: FuzzySecurity Sharp-Suite C# modules
     roots: []
     extra_sources: {}
+  - name: csharp-collection
+    description: C# collection modules
+    roots: []
+    extra_sources: {}
+  - name: csharp-credentials
+    description: C# credential access modules
+    roots: []
+    extra_sources: {}
+  - name: csharp-lateral
+    description: C# lateral movement modules
+    roots: []
+    extra_sources: {}
+  - name: csharp-persistence
+    description: C# persistence modules
+    roots: []
+    extra_sources: {}
 unreferenced:
   - code_execution/Invoke-Assembly.ps1
   - code_execution/Invoke-Bof.ps1
