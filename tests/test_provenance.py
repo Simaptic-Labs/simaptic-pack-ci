@@ -334,3 +334,10 @@ def test_committed_upstream_bytes_checked(tmp_path):
         repo, lambda u: b"other" if u == url else b""
     )
     assert len(problems) == 1 and "differs from upstream" in problems[0]
+
+
+def test_malformed_committed_does_not_crash_table(tmp_path):
+    bad = {**COM_UP, "committed": {"upstream": "o/r@c:p", "tlbimp": "x.tlb"}}
+    repo = _ref_repo(tmp_path, [bad], [COM_REF])
+    assert "tlbimp `x.tlb`, upstream `o/r@c:p`" in provenance.sources_table(repo)
+    assert any("exactly one of upstream or tlbimp" in p for p in provenance.check(repo))

@@ -303,8 +303,10 @@ def _reference_source_cell(entry: dict) -> str:
         return ""
     if kind[0] == "nuget":
         return f"NuGet `{kind[1]}`"
-    (how, value), = kind[1].items() if isinstance(kind[1], dict) and kind[1] else (("", ""),)
-    return f"{how} `{value}`" if how else ""
+    committed = kind[1]
+    if not isinstance(committed, dict):
+        return f"`{committed}`"
+    return ", ".join(f"{k} `{v}`" for k, v in committed.items())
 
 
 def sources_table(repo: Path) -> str:
