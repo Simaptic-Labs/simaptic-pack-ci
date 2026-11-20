@@ -33,6 +33,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ci_common import report  # noqa: E402
+from references import pinned_references  # noqa: E402
 
 # The heaviest compiles (SharpHound ~60 s, Rubeus ~20 s): release runs only.
 RELEASE_ONLY = {"situational_awareness/SharpHound", "credentials/Rubeus"}
@@ -111,8 +112,18 @@ def hide_bundled(engine: Path, libs: list[str]) -> None:
         shutil.rmtree(bundled / lib, ignore_errors=True)
 
 
+def engine_abi(engine: Path) -> int:
+    """The engine's ABI from ``Data/abi``; 0 when the file is absent."""
+    abi = engine / "Data/abi"
+    return int(abi.read_text().strip()) if abi.is_file() else 0
+
+
 def compile_one(
-    engine: Path, raw: dict, source_root: Path, out: Path | None = None
+    engine: Path,
+    raw: dict,
+    source_root: Path,
+    out: Path | None = None,
+    reference_root: Path | None = None,
 ) -> str | None:
     """Compile one module; None on success, else the engine's error output.
 
@@ -138,6 +149,8 @@ def compile_one(
         ]
         if csharp.get("MergeReferences"):
             args.append("--merge-references")
+        if reference_root is not None:
+            args += ["--reference-root", str(reference_root)]
         result = subprocess.run(
             args, cwd=engine, capture_output=True, text=True, check=False
         )
@@ -389,9 +402,17 @@ def main(argv: list[str] | None = None) -> int:
     libraries = pack_libraries(repo)  # before build_prebuilt adds prebuilt/
     hide_bundled(engine, libraries)
     modules = modules_to_compile(repo, release=args.release)
+    abi = engine_abi(engine)
+    reference_root = repo / "pack/module_source/references" if abi >= 4 else None
     problems = []
     for module_id, raw in modules:
-        error = compile_one(engine, raw, source_root)
+        if reference_root is None and pinned_references(raw):
+            problems.append(
+                f"{module_id}: declares pinned reference assemblies but the engine "
+                f"is ABI {abi}; needs ABI >= 4"
+            )
+            continue
+        error = compile_one(engine, raw, source_root, reference_root=reference_root)
         if error is not None:
             problems.append(f"{module_id}: compile failed: {_summary(error)}")
             print(f"--- {module_id}\n{error}", file=sys.stderr)
@@ -400,11 +421,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.prebuilt_manifest:
         problems += build_prebuilt(repo, engine, args.prebuilt_manifest, provenance)
     if args.manifest:
-        abi = (
-            (engine / "Data/abi").read_text().strip()
-            if (engine / "Data/abi").is_file()
-            else "0"
-        )
         args.manifest.write_text(
             f"engine: {engine.parent.name}\nabi: {abi}\n"
             f"modules compiled: {compiled}\n"
