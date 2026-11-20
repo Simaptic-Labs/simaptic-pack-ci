@@ -449,3 +449,55 @@ def test_core_data_literal_is_noted_but_core_module_source_is_not(pack, capsys):
     generator.write_text(generator.read_text() + '\nLEAK = "situational_awareness/network/powerview.ps1"\n')
     assert run_validate(pack) == 1
     assert "situational_awareness/network/powerview.ps1" in capsys.readouterr().err
+
+
+# --- workflow wiring (pack.yml) ---------------------------------------------
+
+WORKFLOW = ROOT / ".github/workflows/pack.yml"
+
+
+def _jobs():
+    return yaml.safe_load(WORKFLOW.read_text())["jobs"]
+
+
+def _step(job, name):
+    return next(s for s in _jobs()[job]["steps"] if s.get("name") == name)
+
+
+def _names(job):
+    return [s.get("name") for s in _jobs()[job]["steps"]]
+
+
+def test_csharp_build_fetches_references_before_compile():
+    names = _names("csharp-build")
+    fetch = "Fetch pinned reference assemblies"
+    assert names.index("Scrub credentials before pack content is compiled") < names.index(fetch)
+    assert names.index(fetch) < names.index(
+        "Compile with the engine's bundled copies of the pack's libraries hidden"
+    )
+    run = _step("csharp-build", fetch)["run"]
+    assert (
+        "python ci/ci/fetch_references.py pack-repo "
+        "--manifest csharp-build-meta/references.manifest" in run
+    )
+    up = _step("csharp-build", "Upload fetched reference assemblies")
+    assert up["with"]["name"] == "csharp-references"
+    assert up["with"]["path"] == "pack-repo/pack/module_source/references/nuget/"
+    assert up["with"]["if-no-files-found"] == "ignore"
+
+
+@pytest.mark.parametrize("job", ["validate", "generate", "package"])
+def test_reference_artifact_restored_in_validate_generate_package(job):
+    check = _step(job, "Check for fetched references")
+    assert "csharp-build-meta/references.manifest" in check["run"]
+    assert "present=true" in check["run"]
+    restore = _step(job, "Restore fetched reference assemblies")
+    assert restore["with"]["name"] == "csharp-references"
+    assert restore["with"]["path"] == "pack-repo/pack/module_source/references/nuget"
+    assert f"steps.{check['id']}.outputs.present == 'true'" in restore["if"]
+
+
+def test_package_concatenates_references_manifest():
+    run = _step("package", "Build the source + BOF archive")["run"]
+    assert "csharp-build-meta/references.manifest" in run
+    assert ">> built.manifest" in run.split("references.manifest", 1)[1].split("\n", 1)[0]
