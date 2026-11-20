@@ -375,6 +375,15 @@ def test_cli_query_params(capsys):
     assert params[f"{REG}/pulls"] == {"state": "open", "base": "8.x"}
 
 
+def test_bad_main_version_still_regates():
+    # version_key raises CIError (not a ValueError) on a non-X.Y.Z version.
+    prs = [(3, "pack/alpha-1.0.1", NOW - timedelta(hours=3))]
+    s = state(default_main_version="1.0", open_registry_prs=prs)
+    errors = []
+    assert [(a.kind, a.arg) for a in decide(s, NOW, errors)] == [("regate", "3")]
+    assert errors
+
+
 def test_selection_error_still_regates(capsys):
     prs = [(3, "pack/gamma-1.0.0", NOW - timedelta(hours=3))]
     s = state(default_set={"packs": ["alpha", "beta", "gamma"]}, open_registry_prs=prs)

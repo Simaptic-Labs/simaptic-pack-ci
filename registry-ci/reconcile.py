@@ -30,7 +30,7 @@ for sub in ("ci", "bundle"):
 
 import cut  # noqa: E402
 import yaml  # noqa: E402
-from ci_common import version_key  # noqa: E402
+from ci_common import CIError, version_key  # noqa: E402
 from core_pin import config_ref  # noqa: E402
 from default_bump import default_pins  # noqa: E402
 from gh_api import GhApi, GhApiError  # noqa: E402
@@ -135,7 +135,7 @@ def decide(
     go out, and ``main`` exits 1)."""
     try:
         actions = _chain(state)
-    except ValueError as e:
+    except (ValueError, CIError, KeyError, TypeError) as e:
         _notice(f"{e}; skipping bump/release/bundle/core-pin")
         if errors is not None:
             errors.append(str(e))
