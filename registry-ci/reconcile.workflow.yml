@@ -1,9 +1,9 @@
 name: Registry reconcile
 # Lives on the registry's default branch (main, the v7 registry) because
 # workflow_run and schedule only run from the default branch. It reads registry
-# 8.x, empire-default, Empire and the bundle repo as data through the API; it
-# never checks out or runs registry code. Pin EMPIRE_PACK_CI_SHA to a full
-# empire-pack-ci commit SHA; the job refuses anything else.
+# 8.x, empire-default, Empire-Sponsors and the bundle repo as data through the
+# API; it never checks out or runs registry code. Pin EMPIRE_PACK_CI_SHA to a
+# full empire-pack-ci commit SHA; the job refuses anything else.
 # Re-pin it after the pack-ci release-automation PR merges (the current value is
 # a pre-merge local commit).
 # Owner setup at rollout: repo variable CI_BOT_LOGIN (the job fails if it is
@@ -44,7 +44,7 @@ jobs:
         env:
           BOT_LOGIN: ${{ vars.CI_BOT_LOGIN }}
         run: |
-          echo "$EMPIRE_PACK_CI_SHA" | grep -Eq '^[0-9a-f]{40}$' \
+          [[ "$EMPIRE_PACK_CI_SHA" =~ ^[0-9a-f]{40}$ ]] \
             || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
           [ -n "$BOT_LOGIN" ] \
             || { echo "::error::repo variable CI_BOT_LOGIN is empty"; exit 1; }
