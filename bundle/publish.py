@@ -58,10 +58,21 @@ def get_release(api, repo: str, ref: str) -> dict | None:
 
 
 def asset_digests(api, release: dict) -> dict[str, str]:
-    """name -> sha256. A repeated name maps to a marker that equals no digest."""
+    """name -> sha256. A repeated name maps to a marker that equals no digest.
+
+    An asset whose upload broke (state other than ``uploaded``) can be neither
+    re-uploaded under its name nor trusted, so it is refused for a human to
+    delete."""
     out: dict[str, str] = {}
     for asset in release.get("assets", []):
         name, digest = asset["name"], asset.get("digest")
+        state = asset.get("state", "uploaded")
+        if state != "uploaded":
+            raise GhApiError(
+                0,
+                asset.get("url", name),
+                f"{name} is in state {state!r}; delete the asset and re-run publish",
+            )
         if digest and digest.startswith("sha256:"):
             value = digest.removeprefix("sha256:")
         else:

@@ -224,3 +224,13 @@ def test_duplicate_asset_name_is_conflict(tmp_path):
     )
     assert publish.publish(api, REPO, REF, tmp_path) == 1
     assert not [c for c in api.calls if c[0] in ("UPLOAD", "POST")]
+
+
+def test_broken_upload_asset_refuses(tmp_path, capsys):
+    files = write_out(tmp_path)
+    assets = [{"name": n, "digest": "sha256:" + sha(files[n])} for n in NAMES[1:]]
+    assets.append({"name": NAMES[0], "state": "starter", "url": "u"})
+    api = FakeGhApi({("GET", TAG_PATH): {"upload_url": UPLOAD_URL, "assets": assets}})
+    with pytest.raises(GhApiError, match="state 'starter'"):
+        publish.publish(api, REPO, REF, tmp_path)
+    assert not [c for c in api.calls if c[0] in ("POST", "UPLOAD")]

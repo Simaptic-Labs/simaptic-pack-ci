@@ -203,7 +203,13 @@ def _bundles(api) -> dict[str, set[str]]:
     for rel in api.get_all(f"/repos/{BUNDLES}/releases"):
         match = _BUNDLE_TAG.fullmatch(rel.get("tag_name") or "")
         if match and not rel.get("draft"):
-            out[match.group(1)] = {a["name"] for a in rel.get("assets") or []}
+            # An upload that broke leaves the asset listed in state "starter":
+            # it is not published, so the bundle stays incomplete.
+            out[match.group(1)] = {
+                a["name"]
+                for a in rel.get("assets") or []
+                if a.get("state", "uploaded") == "uploaded"
+            }
     return out
 
 

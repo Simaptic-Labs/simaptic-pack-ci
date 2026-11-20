@@ -476,3 +476,12 @@ def test_empty_registry_content_is_named_error(capsys):
     }
     assert run(api, ["--dispatch"]) == 1
     assert "registry.yaml" in capsys.readouterr().err
+
+
+def test_cli_broken_upload_asset_is_not_published(capsys):
+    registry = make_registry(defaults=["1.0.0", "1.1.0"])
+    broken = release("1.1.0", files("1.1.0"))
+    broken["assets"][0]["state"] = "starter"
+    api, _, _ = cli_api(registry, releases=[release("1.0.0", files("1.0.0")), broken])
+    assert run(api) == 0
+    assert json.loads(capsys.readouterr().out) == [{"kind": "bundle", "arg": "1.1.0"}]
