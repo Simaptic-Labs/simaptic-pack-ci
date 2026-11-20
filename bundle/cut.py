@@ -1,7 +1,7 @@
 """Bundle cut (spec R6): ``cut.py --empire <checkout> --registry <registry.yaml>
 --default-set <default-set.yaml> --out <dir> [--local-rehearsal]``.
 
-Steps (local only: nothing is uploaded; publishing is a separate, owner-run step):
+Steps (local only: nothing is uploaded; ``bundle/publish.py`` publishes the output):
 
 1. Select: for each pack in ``default-set.yaml``, the newest version in the
    major ``empire-default`` pins, never below its pin, dependency-aware.

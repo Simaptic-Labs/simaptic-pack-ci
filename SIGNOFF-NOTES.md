@@ -23,5 +23,11 @@ and every pack repo, and for each of them:
 - [ ] The App secrets (`CI_APP_ID` and `CI_APP_PRIVATE_KEY`) scoped to the
       protected branch or an environment with required reviewers, so a PR from a
       branch cannot read them.
-- [ ] The CI App installed with only the permissions its jobs mint (contents and,
-      for the publish job, pull-requests), on exactly the repos listed above.
+- [ ] The CI App installed with only the permissions its jobs mint, on exactly
+      the repos listed above plus `empire-pack-ci`, `empire-module-bundle` and
+      `Empire-Sponsors`: contents and pull-requests (pack publish, gate
+      merge, empire-default bump, core pin), actions read (release-origin run
+      lookup) and write (reconcile and bundle dispatches), and contents write on
+      `empire-module-bundle` (bundle publish). The gate also posts the
+      `registry-gate` status with the registry's own `GITHUB_TOKEN`
+      (`statuses: write`).
