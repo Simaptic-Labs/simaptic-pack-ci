@@ -184,6 +184,18 @@ jobs:
           tar -xzf engine-dl/*.tgz -C engine
       - name: Scrub credentials before pack content is compiled
         uses: ./ci/.github/actions/scrub-credentials
+      - name: Fetch pinned reference assemblies
+        run: |
+          mkdir -p csharp-build-meta
+          python ci/ci/fetch_references.py pack-repo --manifest csharp-build-meta/references.manifest
+      - name: Upload fetched reference assemblies
+        uses: actions/upload-artifact@v4
+        with:
+          name: csharp-references
+          path: pack-repo/pack/module_source/references/nuget/
+          # Packs that pin no reference assemblies fetch nothing.
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Compile with the engine's bundled copies of the pack's libraries hidden
         env:
           RELEASE: ${{ inputs.release }}
@@ -253,6 +265,20 @@ jobs:
         with:
           name: csharp-build
           path: pack-repo/pack/module_source/csharp/prebuilt
+      - name: Check for fetched references
+        id: csharp-references
+        if: ${{ inputs.build-csharp }}
+        run: |
+          if [ -s csharp-build-meta/references.manifest ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore fetched reference assemblies
+        if: ${{ inputs.build-csharp && steps.csharp-references.outputs.present ==
+          'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-references
+          path: pack-repo/pack/module_source/references/nuget
       - name: Mint a token (clone empire-pack-ci and Empire)
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
@@ -362,6 +388,20 @@ jobs:
         with:
           name: csharp-build
           path: pack-repo/pack/module_source/csharp/prebuilt
+      - name: Check for fetched references
+        id: csharp-references
+        if: ${{ inputs.build-csharp }}
+        run: |
+          if [ -s csharp-build-meta/references.manifest ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore fetched reference assemblies
+        if: ${{ inputs.build-csharp && steps.csharp-references.outputs.present ==
+          'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-references
+          path: pack-repo/pack/module_source/references/nuget
       - name: Mint a token (clone empire-pack-ci and Empire)
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
@@ -543,6 +583,20 @@ jobs:
         with:
           name: csharp-build
           path: pack-repo/pack/module_source/csharp/prebuilt
+      - name: Check for fetched references
+        id: csharp-references
+        if: ${{ inputs.build-csharp }}
+        run: |
+          if [ -s csharp-build-meta/references.manifest ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore fetched reference assemblies
+        if: ${{ inputs.build-csharp && steps.csharp-references.outputs.present ==
+          'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-references
+          path: pack-repo/pack/module_source/references/nuget
       - name: Build the source + BOF archive
         id: build
         env:
@@ -550,14 +604,15 @@ jobs:
           BUILD_CSHARP: ${{ inputs.build-csharp }}
         run: |
           args=(pack-repo --tag "$GITHUB_REF_NAME" --out dist)
-          # package.py takes one --built-manifest: concatenate the BOF and C#
-          # prebuilt manifests (both list pack/-prefixed paths).
+          # package.py takes one --built-manifest: concatenate the BOF, C#
+          # prebuilt and reference manifests (all list pack/-prefixed paths).
           : > built.manifest
           if [ "$BUILD_BOFS" = true ]; then
             cat bof-build-meta/bofs.manifest >> built.manifest
           fi
           if [ "$BUILD_CSHARP" = true ]; then
             cat csharp-build-meta/csharp.manifest >> built.manifest
+            cat csharp-build-meta/references.manifest >> built.manifest
           fi
           if [ -s built.manifest ]; then
             args+=(--built-manifest built.manifest)

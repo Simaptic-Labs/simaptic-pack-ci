@@ -45,6 +45,7 @@ from ci_common import TAG, CIError, plugin_config, plugin_id, report  # noqa: E4
 PREFIX = "pack/"
 BOF_PREFIX = "pack/module_source/bof/"
 CSHARP_PREBUILT_PREFIX = "pack/module_source/csharp/prebuilt/"
+REFERENCES_NUGET_PREFIX = "pack/module_source/references/nuget/"
 
 
 def _git(repo: Path, *args: str, text: bool = True) -> subprocess.CompletedProcess:
@@ -183,8 +184,9 @@ def check_against_git(
 
 def check_built(repo: Path, built: list[Path]) -> list[str]:
     """Every ``built`` path is an untracked CI-built artifact: a ``.o`` under
-    ``pack/module_source/bof/`` or an ``.exe`` under
-    ``pack/module_source/csharp/prebuilt/``.
+    ``pack/module_source/bof/``, an ``.exe`` under
+    ``pack/module_source/csharp/prebuilt/`` or a ``.dll`` under
+    ``pack/module_source/references/nuget/``.
 
     Also: no ``.o`` or ``.exe`` anywhere under ``pack/`` is tracked (closing
     the committed-binary hole the pre-BOF-pack ``package.py`` could not catch
@@ -198,6 +200,14 @@ def check_built(repo: Path, built: list[Path]) -> list[str]:
                 f"{p}: committed {ext} under pack/ (every {ext} must be built "
                 "in CI, not tracked in git)"
             )
+    for p in sorted(
+        p for p in tracked_pack
+        if p.startswith(REFERENCES_NUGET_PREFIX) and p.lower().endswith(".dll")
+    ):
+        problems.append(
+            f"{p}: committed .dll under {REFERENCES_NUGET_PREFIX} (NuGet "
+            "references are fetched in CI, not tracked in git)"
+        )
     for path in built:
         posix = path.as_posix()
         # Defense-in-depth: reject traversal in manifest paths even though
@@ -213,10 +223,12 @@ def check_built(repo: Path, built: list[Path]) -> list[str]:
             ext = ".o"
         elif posix.startswith(CSHARP_PREBUILT_PREFIX):
             ext = ".exe"
+        elif posix.startswith(REFERENCES_NUGET_PREFIX):
+            ext = ".dll"
         else:
             problems.append(
-                f"{posix}: built-manifest path must be under {BOF_PREFIX!r} "
-                f"or {CSHARP_PREBUILT_PREFIX!r}"
+                f"{posix}: built-manifest path must be under {BOF_PREFIX!r}, "
+                f"{CSHARP_PREBUILT_PREFIX!r} or {REFERENCES_NUGET_PREFIX!r}"
             )
             continue
         if not posix.endswith(ext):
@@ -276,7 +288,72 @@ def declared_built_paths(archive: bytes) -> set[str]:
             csharp = doc.get("csharp") or {}
             if isinstance(csharp, dict) and csharp.get("Prebuilt"):
                 paths.add(f"{source_dir}/{csharp['Prebuilt']}")
+            for rel in _nuget_locations(doc):
+                paths.add(f"{source_dir}/references/{rel}")
     return paths
+
+
+def _nuget_entries(doc) -> list[dict]:
+    from references import pinned_references
+
+    out = []
+    for entry in pinned_references(doc):
+        source = entry.get("Source")
+        if (
+            isinstance(source, dict)
+            and source.get("NuGet")
+            and isinstance(entry.get("Location"), str)
+        ):
+            out.append(entry)
+    return out
+
+
+def _nuget_locations(doc) -> list[str]:
+    return [e["Location"] for e in _nuget_entries(doc)]
+
+
+def reference_hash_problems(archive: bytes) -> list[str]:
+    """Every file under ``<module_source_dir>/references/nuget/`` in the archive
+    is declared by a pinned NuGet entry and has that entry's ``Sha256``."""
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
+        members = [m for m in tar.getmembers() if m.isfile()]
+        plugin_cfg: dict = {}
+        for m in members:
+            if m.name == "plugin.yaml":
+                plugin_cfg = yaml.safe_load(tar.extractfile(m).read()) or {}
+                break
+        modules_dir = plugin_cfg.get("modules_dir") or "modules"
+        source_dir = plugin_cfg.get("module_source_dir") or "module_source"
+        root = f"{source_dir}/references/"
+        expected: dict[str, set[str]] = {}
+        for m in members:
+            if not (
+                m.name.startswith(modules_dir + "/")
+                and m.name.endswith((".yaml", ".yml"))
+            ):
+                continue
+            try:
+                doc = yaml.safe_load(tar.extractfile(m).read()) or {}
+            except yaml.YAMLError:
+                continue
+            for entry in _nuget_entries(doc):
+                expected.setdefault(root + entry["Location"], set()).add(
+                    str(entry.get("Sha256"))
+                )
+        problems = []
+        for m in members:
+            if not m.name.startswith(root + "nuget/"):
+                continue
+            digest = hashlib.sha256(tar.extractfile(m).read()).hexdigest()
+            want = expected.get(m.name)
+            if want is None:
+                problems.append(f"{m.name}: reference file is not declared by any module YAML")
+            elif digest not in want:
+                problems.append(
+                    f"{m.name}: sha256 is {digest}, the module YAML says "
+                    f"{', '.join(sorted(want))}"
+                )
+    return sorted(problems)
 
 
 def check_bof_objects(archive: bytes) -> list[str]:
@@ -324,22 +401,42 @@ def check_bof_objects(archive: bytes) -> list[str]:
     return sorted(set(problems))
 
 
-BINARY_SUFFIXES = (".dll", ".exe", ".compiled")
+BINARY_SUFFIXES = (".exe", ".compiled")
+
+
+def _tracked_modules(repo: Path) -> list[tuple[str, dict]]:
+    """(path, parsed YAML) for each tracked module YAML under ``pack/<modules_dir>/``."""
+    modules_dir = plugin_config(repo).get("modules_dir") or "modules"
+    prefix = f"{PREFIX}{modules_dir}/"
+    modules = []
+    for p in tracked_files(repo):
+        if p.startswith(prefix) and p.endswith((".yaml", ".yml")):
+            try:
+                doc = yaml.safe_load((repo / p).read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, yaml.YAMLError):
+                continue  # check_bof_objects reports YAML errors
+            if isinstance(doc, dict):
+                modules.append((p, doc))
+    return modules
 
 
 def check_no_binaries(repo: Path) -> list[str]:
-    """No ``.dll``, ``.exe`` or ``.compiled`` is tracked under ``pack/``.
+    """No ``.exe`` or ``.compiled`` is tracked under ``pack/``; a tracked
+    ``.dll`` must be the committed COM reference a module YAML declares
+    (``references.tracked_dll_problems``).
 
-    C# packs ship library source; the engine compiles it and takes reference
-    assemblies and embedded resources from its own ``Data/`` directories, so
-    a tracked binary is never needed and would ship unbuilt bytes.
+    C# packs ship library source; the engine compiles it, and fetched NuGet
+    references are added by CI, so only pinned COM interop DLLs are tracked.
     """
-    return [
+    from references import tracked_dll_problems
+
+    problems = [
         f"{p}: committed binary under pack/ (C# packs ship source; the engine "
         "supplies reference assemblies)"
         for p in tracked_files(repo)
         if p.lower().endswith(BINARY_SUFFIXES)
     ]
+    return problems + tracked_dll_problems(repo, _tracked_modules(repo))
 
 
 def check_csharp_libraries(archive: bytes) -> list[str]:
@@ -480,6 +577,7 @@ def main(argv: list[str] | None = None) -> int:
         problems += check_bof_objects(archive)
         problems += check_csharp_libraries(archive)
         problems += check_csharp_prebuilt(archive)
+        problems += reference_hash_problems(archive)
     except CIError as e:
         return report([str(e)])
     if problems:

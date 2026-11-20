@@ -556,3 +556,99 @@ def test_build_prebuilt_keeps_program_cs_line_endings(tmp_path, monkeypatch):
     assert compile_csharp.build_prebuilt(repo, engine, tmp_path / "m") == []
     assert seen["embedded"][0].count(b"\r\n") == 3  # noqa: PLR2004
     assert b"\r\r" not in seen["embedded"][0]
+
+
+def _pinned_module(name):
+    doc = _module(name, libs=())
+    doc["csharp"]["ReferenceAssemblies"] = [
+        {
+            "Name": "X.dll",
+            "Source": {"NuGet": "X@1.0", "Path": "lib/X.dll"},
+            "Sha256": "0" * 64,
+            "Deploy": "OsProvided",
+        }
+    ]
+    return doc
+
+
+def _set_abi(engine, abi):
+    (engine / "Data/abi").write_text(f"{abi}\n")
+
+
+def test_reference_root_passed_on_abi4(tmp_path):
+    engine = _engine(tmp_path)
+    _set_abi(engine, 4)
+    repo = _pack(tmp_path, {"a/Pinned": _pinned_module("Pinned")})
+    assert compile_csharp.main([str(repo), "--engine", str(engine)]) == 0
+    (argv,) = _calls(engine)
+    root = str(repo.resolve() / "pack/module_source/references")
+    assert argv[argv.index("--reference-root") + 1] == root
+
+
+def test_reference_root_omitted_on_abi3(tmp_path):
+    engine = _engine(tmp_path)
+    _set_abi(engine, 3)
+    repo = _pack(tmp_path, {"a/Alpha": _module("Alpha")})
+    assert compile_csharp.main([str(repo), "--engine", str(engine)]) == 0
+    (argv,) = _calls(engine)
+    assert "--reference-root" not in argv
+
+
+def test_pinned_module_fails_on_abi3(tmp_path, capsys):
+    engine = _engine(tmp_path)
+    _set_abi(engine, 3)
+    repo = _pack(tmp_path, {"a/Pinned": _pinned_module("Pinned")})
+    assert compile_csharp.main([str(repo), "--engine", str(engine)]) == 1
+    err = capsys.readouterr().err
+    assert (
+        "a/Pinned: declares pinned reference assemblies but the engine is ABI 3; "
+        "needs ABI >= 4" in err
+    )
+    assert _calls(engine) == []
+
+
+def test_unpinned_module_unaffected_on_abi3(tmp_path):
+    engine = _engine(tmp_path)
+    _set_abi(engine, 3)
+    repo = _pack(
+        tmp_path, {"a/Alpha": _module("Alpha"), "a/Pinned": _pinned_module("Pinned")}
+    )
+    assert compile_csharp.main([str(repo), "--engine", str(engine)]) == 1
+    (argv,) = _calls(engine)
+    assert "--reference-root" not in argv
+    assert "Alpha" in base64.b64decode(argv[argv.index("--yaml") + 1]).decode()
+
+
+def _pinned_prebuilt_pack(tmp_path):
+    repo, _ = _prebuilt_pack(tmp_path)
+    path = repo / "pack/modules/csharp/code_execution/RunCoff.yaml"
+    doc = yaml.safe_load(path.read_text())
+    doc["csharp"]["ReferenceAssemblies"] = _pinned_module("P")["csharp"][
+        "ReferenceAssemblies"
+    ]
+    path.write_text(yaml.safe_dump(doc))
+    return repo
+
+
+def test_prebuilt_gets_reference_root_on_abi4(tmp_path, monkeypatch):
+    engine = _engine(tmp_path)
+    _set_abi(engine, 4)
+    repo = _pinned_prebuilt_pack(tmp_path)
+    _fake_run(monkeypatch)
+    assert compile_csharp.build_prebuilt(repo, engine, tmp_path / "m") == []
+    (argv,) = _calls(engine)
+    root = str(repo / "pack/module_source/references")
+    assert argv[argv.index("--reference-root") + 1] == root
+
+
+def test_prebuilt_pinned_fails_on_abi3(tmp_path, monkeypatch):
+    engine = _engine(tmp_path)
+    _set_abi(engine, 3)
+    repo = _pinned_prebuilt_pack(tmp_path)
+    _fake_run(monkeypatch)
+    problems = compile_csharp.build_prebuilt(repo, engine, tmp_path / "m")
+    assert problems == [
+        "code_execution/RunCoff: declares pinned reference assemblies but the "
+        "engine is ABI 3; needs ABI >= 4"
+    ]
+    assert _calls(engine) == []

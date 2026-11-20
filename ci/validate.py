@@ -23,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import provenance  # noqa: E402
+import references  # noqa: E402
 
 from ci_common import CIError, load_yaml, pack_root, read_lock, report  # noqa: E402
 
@@ -195,6 +196,23 @@ def check_python(repo: Path, root: Path, modules: Path, source_dir: Path) -> lis
     return problems
 
 
+def check_references(repo: Path, modules: Path) -> list[str]:
+    problems, loaded = [], []
+    for path in _module_yamls(modules):
+        try:
+            raw = load_yaml(path)
+        except CIError as e:
+            problems.append(str(e))
+            continue
+        if isinstance(raw, dict) and isinstance(raw.get("csharp"), dict):
+            label = path.relative_to(repo).as_posix()
+            loaded.append((label, raw))
+            problems += references.reference_problems(label, raw)
+    problems += references.location_conflicts(loaded)
+    problems += references.tracked_dll_problems(repo, loaded)
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("pack_dir", type=Path)
@@ -217,6 +235,7 @@ def main(argv: list[str] | None = None) -> int:
         problems += check_roots(repo, modules, roots)
         problems += check_sources(repo, modules, source_dir, empire)
         problems += check_python(repo, root, modules, source_dir)
+        problems += check_references(repo, modules)
     else:
         problems.append("pack/modules is not a directory")
     # BOF packs vendor upstream C under src/, C# packs library source under

@@ -239,3 +239,105 @@ def test_other_unlisted_csharp_dir_still_fails_beside_prebuilt(tmp_path):
     problems = provenance.check(repo)
     assert any("csharp/Gamma" in p and "no entry" in p for p in problems)
     assert not any("prebuilt" in p for p in problems)
+
+
+# --- references: section ------------------------------------------------------
+
+NUGET_REF = {
+    "Name": "Foo",
+    "Location": "nuget/Foo/1.0.0/Foo.dll",
+    "Source": {"NuGet": "Foo@1.0.0", "Path": "lib/net48/Foo.dll"},
+    "Sha256": "a" * 64,
+    "Deploy": "Merge",
+}
+COM_REF = {
+    "Name": "Interop.Bar",
+    "Location": "com/Interop.Bar.dll",
+    "Source": {"Committed": {"Upstream": f"owner/alpha@{SA}:lib/Interop.Bar.dll"}},
+    "Sha256": "b" * 64,
+    "Deploy": "EmbedInterop",
+}
+NUGET_UP = {
+    "location": "nuget/Foo/1.0.0/Foo.dll",
+    "nuget": "Foo@1.0.0",
+    "license": "MIT",
+    "author": "Foo Author",
+}
+COM_UP = {
+    "location": "com/Interop.Bar.dll",
+    "committed": {"upstream": f"owner/alpha@{SA}:lib/Interop.Bar.dll"},
+    "license": "MIT",
+    "author": "Alpha Author",
+}
+
+
+def _ref_repo(tmp_path, refs, module_refs, *, com_bytes=None):
+    up = _csharp_upstream()
+    if refs is not None:
+        up["references"] = refs
+    repo = _write_csharp_repo(tmp_path, up)
+    pack = repo / "pack"
+    (pack / "plugin.yaml").write_text("name: demo\n")
+    (pack / "modules").mkdir()
+    (pack / "modules/m.yaml").write_text(
+        yaml.safe_dump({"csharp": {"ReferenceAssemblies": module_refs}})
+    )
+    if com_bytes is not None:
+        dll = pack / "module_source/references/com/Interop.Bar.dll"
+        dll.parent.mkdir(parents=True)
+        dll.write_bytes(com_bytes)
+    _finish_csharp(repo)
+    return repo
+
+
+def test_references_section_matches_modules(tmp_path):
+    repo = _ref_repo(tmp_path, [NUGET_UP, COM_UP], [NUGET_REF, COM_REF])
+    assert provenance.check(repo) == []
+
+
+def test_reference_missing_from_upstream(tmp_path):
+    repo = _ref_repo(tmp_path, [NUGET_UP], [NUGET_REF, COM_REF])
+    problems = provenance.check(repo)
+    assert any("no references entry" in p and "com/Interop.Bar.dll" in p for p in problems)
+
+
+def test_upstream_reference_without_module_entry(tmp_path):
+    repo = _ref_repo(tmp_path, [NUGET_UP, COM_UP], [NUGET_REF])
+    problems = provenance.check(repo)
+    assert any("not pinned by any module" in p and "com/Interop.Bar.dll" in p for p in problems)
+
+
+def test_reference_unknown_key_rejected(tmp_path):
+    repo = _ref_repo(tmp_path, [{**NUGET_UP, "licence": "MIT"}], [NUGET_REF])
+    assert any("unknown key 'licence'" in p for p in provenance.check(repo))
+
+
+def test_sources_table_renders_reference_rows(tmp_path):
+    repo = _ref_repo(tmp_path, [NUGET_UP, COM_UP], [NUGET_REF, COM_REF])
+    table = provenance.sources_table(repo)
+    assert "### Reference assemblies" in table
+    assert "| Assembly | Source | License | Author |" in table
+    assert "| `nuget/Foo/1.0.0/Foo.dll` | NuGet `Foo@1.0.0` | MIT | Foo Author |" in table
+    assert "| `com/Interop.Bar.dll` | upstream `" in table
+
+
+def test_sources_table_without_references_unchanged(tmp_path):
+    repo = _ref_repo(tmp_path, None, [])
+    assert "Reference assemblies" not in provenance.sources_table(repo)
+
+
+def test_committed_upstream_bytes_checked(tmp_path):
+    repo = _ref_repo(tmp_path, [COM_UP], [COM_REF], com_bytes=b"dll-bytes")
+    url = f"https://raw.githubusercontent.com/owner/alpha/{SA}/lib/Interop.Bar.dll"
+    assert provenance.upstream_reference_problems(repo, lambda u: b"dll-bytes") == []
+    problems = provenance.upstream_reference_problems(
+        repo, lambda u: b"other" if u == url else b""
+    )
+    assert len(problems) == 1 and "differs from upstream" in problems[0]
+
+
+def test_malformed_committed_does_not_crash_table(tmp_path):
+    bad = {**COM_UP, "committed": {"upstream": "o/r@c:p", "tlbimp": "x.tlb"}}
+    repo = _ref_repo(tmp_path, [bad], [COM_REF])
+    assert "tlbimp `x.tlb`, upstream `o/r@c:p`" in provenance.sources_table(repo)
+    assert any("exactly one of upstream or tlbimp" in p for p in provenance.check(repo))

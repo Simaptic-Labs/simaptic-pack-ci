@@ -21,14 +21,18 @@ clean and 1 after printing each problem to stderr.
 """
 
 import argparse
+import hashlib
 import re
 import sys
+import urllib.request
 from pathlib import Path
+from typing import Callable
 
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ci_common import report  # noqa: E402
+import references  # noqa: E402
+from ci_common import CIError, load_yaml, plugin_config, report  # noqa: E402
 from package import CSHARP_PREBUILT_PREFIX  # noqa: E402
 
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -38,6 +42,11 @@ TABLE_HEADER = (
     "| Source | Upstream | Commit | License |\n"
     "|---|---|---|---|\n"
 )
+REFERENCE_HEADER = (
+    "| Assembly | Source | License | Author |\n"
+    "|---|---|---|---|\n"
+)
+REFERENCE_KEYS = {"location", "nuget", "committed", "license", "author"}
 
 
 def _load_upstream(repo: Path) -> tuple[dict, list[str]]:
@@ -54,6 +63,17 @@ def _load_upstream(repo: Path) -> tuple[dict, list[str]]:
     if not isinstance(sources, dict) or not sources:
         return {}, ["UPSTREAM.yaml: missing or empty 'sources' mapping"]
     return sources, problems
+
+
+def _load_references(repo: Path) -> list:
+    """The UPSTREAM.yaml ``references:`` list (``[]`` when absent or unreadable;
+    ``_load_upstream`` reports an unreadable file)."""
+    try:
+        data = yaml.safe_load((repo / "UPSTREAM.yaml").read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        return []
+    refs = data.get("references") if isinstance(data, dict) else None
+    return refs if refs is not None else []
 
 
 # Where a pack keeps vendored upstream source: BOF packs under ``src/<dir>/``,
@@ -133,6 +153,162 @@ def _check_entry(label: str, entry: dict, src_dir: Path) -> list[str]:
     return problems
 
 
+def _entry_source(entry: dict):
+    """A ``references:`` entry's source as ``("nuget", str)`` or
+    ``("committed", {kind: value})`` (``None`` when neither is set)."""
+    if entry.get("nuget") is not None:
+        return ("nuget", entry["nuget"])
+    if entry.get("committed") is not None:
+        return ("committed", entry["committed"])
+    return None
+
+
+def _module_source(entry: dict):
+    """The same shape from a module YAML pinned reference's ``Source``."""
+    source = entry.get("Source") or {}
+    if source.get("NuGet") is not None:
+        return ("nuget", source["NuGet"])
+    committed = source.get("Committed")
+    if isinstance(committed, dict):
+        return (
+            "committed",
+            {k.lower(): v for k, v in committed.items() if v is not None},
+        )
+    return None
+
+
+def _pinned_module_references(repo: Path) -> list[tuple[str, dict]]:
+    modules = repo / "pack" / "modules"
+    found = []
+    if not modules.is_dir():
+        return found
+    for path in sorted(modules.rglob("*")):
+        if not (path.is_file() and path.suffix in {".yaml", ".yml"}):
+            continue
+        try:
+            raw = load_yaml(path)
+        except CIError:
+            continue
+        for entry in references.pinned_references(raw):
+            found.append((path.relative_to(repo).as_posix(), entry))
+    return found
+
+
+def _reference_problems(repo: Path, refs: list) -> list[str]:
+    problems: list[str] = []
+    if not isinstance(refs, list):
+        return ["UPSTREAM.yaml: 'references' must be a list"]
+    declared: dict[str, tuple] = {}
+    for i, entry in enumerate(refs):
+        if not isinstance(entry, dict):
+            problems.append(f"UPSTREAM.yaml: references[{i}] must be a mapping")
+            continue
+        label = f"UPSTREAM.yaml: reference {entry.get('location', i)!r}"
+        for key in sorted(set(entry) - REFERENCE_KEYS):
+            problems.append(f"{label} has unknown key {key!r}")
+        for key in ("location", "license", "author"):
+            if not isinstance(entry.get(key), str) or not entry[key]:
+                problems.append(f"{label}: {key} must be a non-empty string")
+        if (entry.get("nuget") is None) == (entry.get("committed") is None):
+            problems.append(f"{label}: needs exactly one of nuget or committed")
+        committed = entry.get("committed")
+        if committed is not None and not (
+            isinstance(committed, dict)
+            and len(committed) == 1
+            and set(committed) <= {"upstream", "tlbimp"}
+        ):
+            problems.append(
+                f"{label}: committed must be a mapping with exactly one of "
+                "upstream or tlbimp"
+            )
+        if isinstance(entry.get("location"), str):
+            declared[entry["location"]] = (entry, _entry_source(entry))
+    pinned: dict[str, tuple[str, object]] = {}
+    for label, entry in _pinned_module_references(repo):
+        location = entry.get("Location")
+        if isinstance(location, str):
+            pinned.setdefault(location, (label, _module_source(entry)))
+    for location, (label, source) in sorted(pinned.items()):
+        if location not in declared:
+            problems.append(
+                f"UPSTREAM.yaml: no references entry for {location!r} (pinned in {label})"
+            )
+        elif declared[location][1] != source:
+            problems.append(
+                f"UPSTREAM.yaml: reference {location!r} source differs from "
+                f"the one pinned in {label}"
+            )
+    for location in sorted(set(declared) - set(pinned)):
+        problems.append(
+            f"UPSTREAM.yaml: reference {location!r} is not pinned by any module YAML"
+        )
+    return problems
+
+
+def upstream_reference_problems(
+    repo: Path, get: Callable[[str], bytes]
+) -> list[str]:
+    """Compare each committed ``upstream:`` reference with the upstream file.
+
+    Only references whose ``<repo>@<commit>`` matches a ``sources:`` entry are
+    checked; ``get`` fetches a raw.githubusercontent.com URL.
+    """
+    repo = Path(repo)
+    sources, _ = _load_upstream(repo)
+    pinned_at = {
+        (str(e.get("repo", "")).rstrip("/").replace("https://github.com/", ""), e.get("commit"))
+        for e in sources.values()
+        if isinstance(e, dict)
+    }
+    problems: list[str] = []
+    for entry in _load_references(repo):
+        committed = entry.get("committed") if isinstance(entry, dict) else None
+        spec = committed.get("upstream") if isinstance(committed, dict) else None
+        if not isinstance(spec, str):
+            continue
+        slug, at, rest = spec.partition("@")
+        commit, colon, path = rest.partition(":")
+        if not (at and colon and slug and commit and path):
+            problems.append(
+                f"UPSTREAM.yaml: reference {entry.get('location')!r}: committed.upstream "
+                "must be '<repo>@<commit>:<path>'"
+            )
+            continue
+        if (slug, commit) not in pinned_at:
+            continue
+        label = f"UPSTREAM.yaml: reference {entry.get('location')!r}"
+        try:
+            source_dir = plugin_config(repo).get("module_source_dir") or "module_source"
+        except CIError as e:
+            problems.append(str(e))
+            break
+        local = repo / "pack" / source_dir / "references" / entry["location"]
+        if not local.is_file():
+            problems.append(f"{label}: committed file {local.relative_to(repo)} is missing")
+            continue
+        url = f"https://raw.githubusercontent.com/{slug}/{commit}/{path}"
+        try:
+            upstream = get(url)
+        except Exception as e:  # noqa: BLE001 - any fetch failure is a problem line
+            problems.append(f"{label}: cannot fetch {url}: {e}")
+            continue
+        if hashlib.sha256(local.read_bytes()).hexdigest() != hashlib.sha256(upstream).hexdigest():
+            problems.append(f"{label}: committed file differs from upstream {url}")
+    return problems
+
+
+def _reference_source_cell(entry: dict) -> str:
+    kind = _entry_source(entry)
+    if kind is None:
+        return ""
+    if kind[0] == "nuget":
+        return f"NuGet `{kind[1]}`"
+    committed = kind[1]
+    if not isinstance(committed, dict):
+        return f"`{committed}`"
+    return ", ".join(f"{k} `{v}`" for k, v in committed.items())
+
+
 def sources_table(repo: Path) -> str:
     """Render the README table body for ``repo/UPSTREAM.yaml``.
 
@@ -156,7 +332,21 @@ def sources_table(repo: Path) -> str:
         upstream_cell = f"[{slug}]({repo_url})" if slug else repo_url
         commit_cell = f"[`{short}`]({repo_url}/tree/{commit})" if commit else ""
         rows.append(f"| `{base}/{name}` | {upstream_cell} | {commit_cell} | {lic} |")
-    return TABLE_HEADER + "\n".join(rows) + "\n"
+    table = TABLE_HEADER + "\n".join(rows) + "\n"
+    refs = [r for r in _load_references(Path(repo)) if isinstance(r, dict)]
+    if refs:
+        ref_rows = [
+            f"| `{r.get('location', '')}` | {_reference_source_cell(r)} "
+            f"| {r.get('license', '')} | {r.get('author', '')} |"
+            for r in sorted(refs, key=lambda r: str(r.get("location", "")))
+        ]
+        table += (
+            "\n### Reference assemblies\n\n"
+            + REFERENCE_HEADER
+            + "\n".join(ref_rows)
+            + "\n"
+        )
+    return table
 
 
 def _readme_table_body(repo: Path) -> tuple[str | None, str | None]:
@@ -206,6 +396,7 @@ def check(repo: Path) -> list[str]:
         problems.extend(
             _check_entry(f"{base}/{name}", sources[name], repo / base / name)
         )
+    problems.extend(_reference_problems(repo, _load_references(repo)))
     # README table.
     expected = sources_table(repo)
     body, err = _readme_table_body(repo)
@@ -223,7 +414,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("repo", type=Path, help="the pack repository root")
     args = parser.parse_args(argv)
-    return report(check(args.repo))
+    problems = check(args.repo)
+    problems += upstream_reference_problems(
+        args.repo, lambda url: urllib.request.urlopen(url, timeout=60).read()
+    )
+    return report(problems)
 
 
 if __name__ == "__main__":
