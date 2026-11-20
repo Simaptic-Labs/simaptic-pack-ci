@@ -74,6 +74,7 @@ def facts(**kw):
         ci_head_sha="a" * 40,
         head_repo=REG,
         statuses=["modified"],
+        mergeable=True,
     )
     base.update(kw)
     return gate.PrFacts(**base)

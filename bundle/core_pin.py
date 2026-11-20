@@ -5,8 +5,8 @@
         --links-registry <8.x registry.yaml> --run-url <url>
 
 Keeps branch ``bot/bundle-pin`` (from ``origin/v8``) and one PR against ``v8``.
-The PR is never merged by a bot. Token: ``GITHUB_TOKEN_CORE``. The git and PR
-work lives in ``main``; everything above it is pure.
+The PR is never merged by a bot. Token: ``GITHUB_TOKEN_CORE``. The pure helpers
+come first; the ``_``-prefixed git and API glue and ``main`` follow.
 """
 
 import argparse

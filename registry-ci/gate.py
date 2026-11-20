@@ -69,7 +69,7 @@ class PrFacts:
     ci_head_sha: str
     head_repo: str
     statuses: list[str]
-    mergeable: bool | None = True
+    mergeable: bool | None
 
 
 def added_versions(base: dict, head: dict) -> list[tuple[str, str, dict]]:
@@ -97,7 +97,8 @@ def _immutability(base: dict, head: dict) -> list[str]:
 
 
 def _default_problems(version: str, entry: dict, base_index: dict) -> list[str]:
-    """A bare metapackage whose pins all name versions present in ``base``."""
+    """A bare metapackage whose pins all name versions on current ``8.x``
+    (``base_index`` is the current index, not the merge-base's)."""
     label = f"{DEFAULT_PACK} {version}"
     deps = entry.get("dependencies")
     if not isinstance(deps, list) or not deps:

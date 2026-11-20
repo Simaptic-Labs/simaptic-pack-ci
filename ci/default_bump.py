@@ -3,7 +3,7 @@
     default_bump.py routine --repo <empire-default dir> --registry <file>
         [--links <json>]
     default_bump.py majors --repo <dir> --registry <file> --prs <json>
-    default_bump.py apply-major --repo <dir> --registry <file> --pack <p>
+    default_bump.py apply-major --repo <dir> --registry <file> --pack <p> --major <N>
 
 ``--links`` is a JSON object ``{pack: url}``; ``--prs`` is a JSON object
 ``{branch: "open" | "closed" | "merged"}``. The routine and ``apply-major``
