@@ -17,7 +17,11 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from package import check_against_git, declared_built_paths  # noqa: E402
+from package import (  # noqa: E402
+    check_against_git,
+    declared_built_paths,
+    reference_hash_problems,
+)
 
 PLUGIN_YAML = "plugin.yaml"  # the pack root in the tarball (``pack/`` is stripped)
 
@@ -65,4 +69,4 @@ def check_asset(
         return problems
     return check_against_git(
         pack_repo, f"v{version}", archive, built_names=declared_built_paths(archive)
-    )
+    ) + reference_hash_problems(archive)

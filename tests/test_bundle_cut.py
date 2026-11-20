@@ -707,6 +707,28 @@ def test_verify_trees_rejects_undeclared_prebuilt(tmp_path, pack_repo):
     assert any("RunCoff.exe: in the tarball, not in git archive" in p for p in problems)
 
 
+def test_bundle_cut_accepts_tarball_with_references(tmp_path, pack_repo):
+    module = pack_repo / "pack/modules/powershell/cifix/nuget.yaml"
+    module.write_text(
+        "name: nu\ncsharp:\n  CompatibleDotNetVersions: [net40]\n"
+        "  ReferenceAssemblies:\n"
+        "    - Name: Pkg\n      Location: nuget/Pkg/1.0.0/lib/Pkg.dll\n"
+        "      Deploy: Merge\n      Sha256: " + "0" * 64 + "\n"
+        "      Source: {NuGet: Pkg@1.0.0, Path: lib/Pkg.dll}\n"
+    )
+    git(pack_repo, "add", "-A")
+    git(pack_repo, "commit", "-q", "-m", "declare nuget")
+    git(pack_repo, "tag", "-f", "v1.0.0")
+    tree = bundle_tree_for(
+        tmp_path,
+        pack_repo,
+        mutate=lambda a: _add_to_tarball(
+            a, "module_source/references/nuget/Pkg/1.0.0/lib/Pkg.dll", b"MZ"
+        ),
+    )
+    assert cut.verify_trees(tree, {"ci-fixture": "1.0.0"}, pack_repo.parent) == []
+
+
 @pytest.mark.skipif(
     not (EMPIRE / "ps-empire").is_file() or not os.environ.get("RUN_BUNDLE_E2E"),
     reason="set EMPIRE_CHECKOUT and RUN_BUNDLE_E2E=1",
