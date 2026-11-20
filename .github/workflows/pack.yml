@@ -72,19 +72,22 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Install MinGW-w64 (x86_64 and i686)
+      - name: Install MinGW-w64 (x86_64 and i686, C and C++)
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-mingw-w64-x86-64 gcc-mingw-w64-i686
+            gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 \
+            g++-mingw-w64-x86-64 g++-mingw-w64-i686
       - name: Record the MinGW toolchain and runner image
         id: toolchain
         run: |
           mkdir -p bof-build-meta
           {
-            echo "mingw-x64: $(x86_64-w64-mingw32-gcc --version | head -n1)"
-            echo "mingw-x86: $(i686-w64-mingw32-gcc --version | head -n1)"
-            echo "runner:    ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+            echo "mingw-x64:     $(x86_64-w64-mingw32-gcc --version | head -n1)"
+            echo "mingw-x86:     $(i686-w64-mingw32-gcc --version | head -n1)"
+            echo "mingw-x64-c++: $(x86_64-w64-mingw32-g++ --version | head -n1)"
+            echo "mingw-x86-c++: $(i686-w64-mingw32-g++ --version | head -n1)"
+            echo "runner:        ${ImageOS:-unknown} ${ImageVersion:-unknown}"
           } > bof-build-meta/bofs.toolchain
       - name: make
         run: make
