@@ -118,6 +118,24 @@ def engine_abi(engine: Path) -> int:
     return int(abi.read_text().strip()) if abi.is_file() else 0
 
 
+def reference_gate(
+    repo: Path, abi: int, module_id: str, raw: dict
+) -> tuple[Path | None, str | None]:
+    """(reference root to pass, problem) for one module on an engine of ``abi``.
+
+    ABI >= 4 engines get the pack's reference root; older engines reject the
+    flag, so a module with pinned references cannot build on them.
+    """
+    if abi >= 4:
+        return repo / "pack/module_source/references", None
+    if pinned_references(raw):
+        return None, (
+            f"{module_id}: declares pinned reference assemblies but the engine "
+            f"is ABI {abi}; needs ABI >= 4"
+        )
+    return None, None
+
+
 def compile_one(
     engine: Path,
     raw: dict,
@@ -307,6 +325,7 @@ def build_prebuilt(
     lines for the engine manifest are appended to ``log``.
     """
     log = log if log is not None else []
+    abi = engine_abi(engine)
     base = repo / "pack/module_source"
     real_base = repo.resolve() / "pack/module_source"
     source_root = base / "csharp"
@@ -345,6 +364,10 @@ def build_prebuilt(
             continue
         if out.is_file():
             out.unlink()  # a stale build must not survive a failed one
+        reference_root, problem = reference_gate(repo, abi, label, raw)
+        if problem:
+            problems.append(problem)
+            continue
         with tempfile.TemporaryDirectory() as tmp:
             temp_root = Path(tmp) / "csharp"
             shutil.copytree(source_root, temp_root)
@@ -356,7 +379,9 @@ def build_prebuilt(
                 if found:
                     problems.extend(f"{label}: {p}" for p in found)
                     continue
-            error = compile_one(engine, raw, temp_root, out)
+            error = compile_one(
+                engine, raw, temp_root, out, reference_root=reference_root
+            )
         if error is not None:
             problems.append(f"{label}: prebuilt compile failed: {_summary(error)}")
             print(f"--- {label}\n{error}", file=sys.stderr)
@@ -403,14 +428,11 @@ def main(argv: list[str] | None = None) -> int:
     hide_bundled(engine, libraries)
     modules = modules_to_compile(repo, release=args.release)
     abi = engine_abi(engine)
-    reference_root = repo / "pack/module_source/references" if abi >= 4 else None
     problems = []
     for module_id, raw in modules:
-        if reference_root is None and pinned_references(raw):
-            problems.append(
-                f"{module_id}: declares pinned reference assemblies but the engine "
-                f"is ABI {abi}; needs ABI >= 4"
-            )
+        reference_root, problem = reference_gate(repo, abi, module_id, raw)
+        if problem:
+            problems.append(problem)
             continue
         error = compile_one(engine, raw, source_root, reference_root=reference_root)
         if error is not None:
