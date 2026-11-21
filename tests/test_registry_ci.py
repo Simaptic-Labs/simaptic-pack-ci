@@ -41,9 +41,7 @@ def _load(name, path):
 check = _load("registry_check", ROOT / "registry-ci/check.py")
 pins = _load("empire_default_pins", DEFAULT_REPO / "ci/pins.py")
 
-ASSET = (
-    "https://api.github.com/repos/BC-SECURITY/empire-pack-x/releases/assets/7"
-)
+ASSET = "https://api.github.com/repos/BC-SECURITY/empire-pack-x/releases/assets/7"
 
 
 def make_pack(tmp_path: Path, name: str, version="1.0.0", deps=(), module_ids=()):
@@ -238,6 +236,40 @@ def test_form_and_schema_accept_a_modules_list():
     assert check.check_form(doc, local=False) == []
     schema = check.import_core(EMPIRE)
     assert check.check_schema(doc, schema, local=False) == []
+
+
+@pytest.mark.parametrize("modules", [None, "x", {"a": 1}, [""], [1], ["x", None]])
+def test_form_refuses_malformed_modules(modules):
+    doc = document(("pack-a", [{**_form_entry(), "modules": modules}]))
+    assert any(
+        "modules must be a list of non-empty strings" in p
+        for p in check.check_form(doc, local=False)
+    )
+
+
+def test_form_refuses_modules_on_a_metapackage():
+    meta = {
+        "name": "1.0.0",
+        "tar_url": ASSET,
+        "sha256": "a" * 64,
+        "plugin_api": 1,
+        "contents": [],
+        "dependencies": [{"name": "pack-b", "version": "1.0.0"}],
+        "modules": ["x"],
+    }
+    doc = document(("pack-a", [meta]))
+    assert any(
+        "metapackage: modules must be absent" in p
+        for p in check.check_form(doc, local=False)
+    )
+
+
+def test_null_modules_is_not_a_backfill():
+    base = _doc_with({"name": "1.0.0", "sha256": "a" * 64})
+    head = _doc_with({"name": "1.0.0", "sha256": "a" * 64, "modules": None})
+    assert any(
+        "pack-a 1.0.0 was changed" in p for p in check.check_immutable(base, head)
+    )
 
 
 def test_modules_backfill_passes_the_gate(tmp_path, capsys):
@@ -627,13 +659,22 @@ def test_bof_pack_in_registry_empire_default_entry_ok(reg, capsys):
     head["plugins"].append(document(("empire-default", [meta]))["plugins"][0])
     # The pack-a dep was renamed; also add a bof-credentials plugin entry so the
     # dep resolves.
-    head["plugins"].append({
-        "name": "bof-credentials",
-        "description": "b",
-        "versions": [{"name": "1.0.0", **{
-            k: v for k, v in head["plugins"][-2]["versions"][0].items() if k != "name"
-        }}],
-    })
+    head["plugins"].append(
+        {
+            "name": "bof-credentials",
+            "description": "b",
+            "versions": [
+                {
+                    "name": "1.0.0",
+                    **{
+                        k: v
+                        for k, v in head["plugins"][-2]["versions"][0].items()
+                        if k != "name"
+                    },
+                }
+            ],
+        }
+    )
     # Without any BOF-specific guard, a bof-* pinned dep with a matching
     # registry entry is accepted at the form stage.
     rc = run(tmp_path, base, head, "--local-rehearsal")

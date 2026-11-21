@@ -138,6 +138,14 @@ def check_form(head: dict, *, local: bool) -> list[str]:
             )
         if v.get("plugin_api") != 1:
             problems.append(f"{label} needs plugin_api: 1")
+        if "modules" in v:
+            modules = v["modules"]
+            if not isinstance(modules, list) or not all(
+                isinstance(m, str) and m for m in modules
+            ):
+                problems.append(f"{label} modules must be a list of non-empty strings")
+            elif not v.get("contents"):
+                problems.append(f"{label} is a metapackage: modules must be absent")
         deps = v.get("dependencies") or []
         is_content_pack = v.get("contents") == ["modules"]
         if deps and not is_content_pack:
@@ -180,6 +188,7 @@ def _is_modules_backfill(entry: dict, now: dict) -> bool:
     gains one, every other key equal."""
     return (
         "modules" not in entry
+        and isinstance(now.get("modules"), list)
         and {k: v for k, v in now.items() if k != "modules"} == entry
     )
 
