@@ -413,6 +413,56 @@ def test_publish_entry_appends_and_refuses_duplicates(pack, registry, capsys):
     assert "already in the registry" in capsys.readouterr().err
 
 
+def _config(**extra):
+    return {"name": "pack-x", "version": "1.0.0", "plugin_api": 1, **extra}
+
+
+def _version(registry):
+    return registry["plugins"][0]["versions"][0]
+
+
+def test_add_entry_writes_modules_for_content_pack():
+    config = _config(modules_dir="modules", dependencies=[{"name": "d", "version": "==1.0.0"}])
+    entry = _version(publish_entry.add_entry({}, config, ASSET, SHA, modules=["a_b"]))
+    assert entry["modules"] == ["a_b"]
+    assert list(entry) == [
+        "name", "tar_url", "sha256", "plugin_api", "contents", "dependencies", "modules",
+    ]
+
+
+def test_add_entry_omits_modules_for_metapackage():
+    config = _config(dependencies=[{"name": "d", "version": "==1.0.0"}])
+    entry = _version(publish_entry.add_entry({}, config, ASSET, SHA, modules=["a_b"]))
+    assert "modules" not in entry
+
+
+@pytest.mark.parametrize("modules", [None, []])
+def test_add_entry_omits_empty_modules(modules):
+    config = _config(modules_dir="modules")
+    entry = _version(publish_entry.add_entry({}, config, ASSET, SHA, modules=modules))
+    assert "modules" not in entry
+
+
+@pytest.mark.parametrize("text", ['{"a": 1}', '["a", ""]', '["a", 1]', "not json", ""])
+def test_publish_entry_refuses_bad_modules_json(pack, registry, tmp_path, capsys, text):
+    modules = tmp_path / "modules.json"
+    modules.write_text(text)
+    args = ["--asset-url", ASSET, "--sha256", SHA, "--modules-json", str(modules),
+            "--pack-yaml", str(pack / "pack/plugin.yaml"), "--registry", str(registry)]
+    assert publish_entry.main(args) == 1
+    assert yaml.safe_load(registry.read_text()) == {}
+
+
+def test_publish_entry_reads_modules_json(pack, registry, tmp_path):
+    modules = tmp_path / "modules.json"
+    modules.write_text('["a_b", "c_d"]')
+    args = ["--asset-url", ASSET, "--sha256", SHA, "--modules-json", str(modules),
+            "--pack-yaml", str(pack / "pack/plugin.yaml"), "--registry", str(registry)]
+    assert publish_entry.main(args) == 0
+    entry = yaml.safe_load(registry.read_text())["plugins"][0]["versions"][0]
+    assert entry["modules"] == ["a_b", "c_d"]
+
+
 @pytest.mark.parametrize("url,sha", [
     ("https://github.com/BC-SECURITY/x/releases/download/v1/x.tar.gz", SHA),
     ("https://api.github.com/repos/evil/x/releases/assets/1", SHA),
