@@ -295,6 +295,68 @@ def test_modules_backfill_with_a_wrong_list_fails(tmp_path, capsys):
     )
 
 
+def test_bad_published_modules_list_does_not_block_a_new_version(tmp_path, capsys):
+    # 1.0.1 was merged with a wrong list (under a gate that didn't check it);
+    # immutability forbids fixing it, so a correct 1.0.2 must still pass.
+    bad = entry(tmp_path, "pack-a", "1.0.1", module_ids=["x", "y"], modules=["x"])
+    base_doc = document(("pack-a", [bad]))
+    base = write(tmp_path / "base.yaml", base_doc)
+    head = copy.deepcopy(base_doc)
+    head["plugins"][0]["versions"].append(
+        entry(tmp_path, "pack-a", "1.0.2", module_ids=["x", "y"], modules=["x", "y"])
+    )
+    assert run(tmp_path, base, head, "--local-rehearsal") == 0
+    assert "passed" in capsys.readouterr().out
+
+
+def test_new_version_with_a_wrong_list_fails(tmp_path, capsys):
+    plain = entry(tmp_path, "pack-a", "1.0.1", module_ids=["x", "y"])
+    base_doc = document(("pack-a", [plain]))
+    base = write(tmp_path / "base.yaml", base_doc)
+    head = copy.deepcopy(base_doc)
+    head["plugins"][0]["versions"].append(
+        entry(tmp_path, "pack-a", "1.0.2", module_ids=["x", "y"], modules=["y"])
+    )
+    assert run(tmp_path, base, head, "--local-rehearsal") == 1
+    err = capsys.readouterr().err
+    assert "modules: pack-a 1.0.2 lists ['y'], the archive ships ['x', 'y']" in err
+    assert "pack-a 1.0.1" not in err
+
+
+def test_every_version_of_a_new_plugin_is_checked(reg, capsys):
+    tmp_path, base_doc, base = reg
+    head = copy.deepcopy(base_doc)
+    head["plugins"].append(
+        document(
+            (
+                "pack-b",
+                [entry(tmp_path, "pack-b", "1.0.0", module_ids=["x"], modules=[])],
+            )
+        )["plugins"][0]
+    )
+    assert run(tmp_path, base, head, "--local-rehearsal") == 1
+    assert (
+        "modules: pack-b 1.0.0 lists [], the archive ships ['x']"
+        in capsys.readouterr().err
+    )
+
+
+def test_changed_versions_only_new_or_differing_entries():
+    base = {"p": {"1.0.0": {"name": "1.0.0"}, "1.0.1": {"name": "1.0.1"}}}
+    head = {
+        "p": {
+            "1.0.0": {"name": "1.0.0"},
+            "1.0.1": {"name": "1.0.1", "modules": ["x"]},
+            "1.0.2": {"name": "1.0.2"},
+        },
+        "q": {"1.0.0": {"name": "1.0.0"}},
+    }
+    assert check.changed_versions(base, head, ["p", "q"]) == {
+        "p": {"1.0.1": head["p"]["1.0.1"], "1.0.2": head["p"]["1.0.2"]},
+        "q": head["q"],
+    }
+
+
 def test_removed_version_and_plugin_fail(reg, capsys):
     tmp_path, base_doc, base = reg
     head = copy.deepcopy(base_doc)

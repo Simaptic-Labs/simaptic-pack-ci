@@ -23,7 +23,9 @@ Checks, all run so every problem is listed:
    a throwaway ``location:`` config named ``BC-SECURITY-8`` must succeed with
    nothing failed or pruned. Assets download with the token the environment
    carries (``EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN``). It runs only when
-   checks 1-3 pass.
+   checks 1-3 pass. Each version that is new or changed (a backfill) and
+   lists ``modules`` must list exactly what the export computed from its
+   archive; an unchanged published version is not re-checked.
 
 ``--local-rehearsal`` lets check 2 accept ``file://`` tar_urls (and check 1
 core's ``allow_local``), for a registry kept on one machine before real assets
@@ -230,6 +232,23 @@ def changed_plugins(base: dict, head: dict) -> list[str]:
     return [n for n in head_index if head_index[n] != base_index.get(n)]
 
 
+def changed_versions(
+    base: dict, head: dict, plugins: list[str]
+) -> dict[str, dict[str, dict]]:
+    """The head versions of ``plugins`` that are new or differ from base (every
+    version of a new plugin). Both registries are ``_index`` form. A published
+    version can't be edited, so re-checking an unchanged one could only block
+    later releases."""
+    return {
+        name: {
+            version: entry
+            for version, entry in head.get(name, {}).items()
+            if base.get(name, {}).get(version) != entry
+        }
+        for name in plugins
+    }
+
+
 def check_modules(head: dict, exported: dict) -> list[str]:
     """(4b) A version's ``modules`` equals what the export computed from its
     archive. Both arguments are ``{plugin: {version: entry}}`` (see ``_index``);
@@ -251,8 +270,12 @@ def check_modules(head: dict, exported: dict) -> list[str]:
     return problems
 
 
-def export_dry_run(head_path: Path, plugins: list[str], empire: Path) -> list[str]:
-    """(4) ``marketplace export --plugin <changed> --relative`` into a tmp dir."""
+def export_dry_run(
+    head_path: Path, plugins: list[str], empire: Path, base: dict | None = None
+) -> list[str]:
+    """(4) ``marketplace export --plugin <changed> --relative`` into a tmp dir.
+    ``base`` (the base registry document) limits the ``modules`` check to the
+    versions that changed."""
     if not plugins:
         return []
     empire = Path(empire).resolve()
@@ -301,7 +324,7 @@ def export_dry_run(head_path: Path, plugins: list[str], empire: Path) -> list[st
         for version in head.get(name, {})
         if version not in exported.get(name, {})
     ]
-    changed = {name: head.get(name, {}) for name in plugins}
+    changed = changed_versions(_index(base or {}), head, plugins)
     return problems + check_modules(changed, exported)
 
 
@@ -315,7 +338,9 @@ def run_checks(base_path, head_path, empire, *, local=False) -> list[str]:
     if problems:
         # Downloading assets for a registry that is already refused only adds noise.
         return problems
-    return export_dry_run(Path(head_path), changed_plugins(base, head), empire)
+    return export_dry_run(
+        Path(head_path), changed_plugins(base, head), empire, base=base
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
