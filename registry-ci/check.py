@@ -17,7 +17,8 @@ Checks, all run so every problem is listed:
    with no ``registry``); a metapackage (``dependencies`` and no ``contents``)
    lists only exact pins with no ``registry``.
 3. Immutability: no base plugin or version is removed or changed, and no plugin
-   or version name repeats.
+   or version name repeats. The one exception: a version with no ``modules`` may
+   gain it (a backfill), with every other key equal.
 4. Export dry run: ``marketplace export --plugin <changed> --relative`` against
    a throwaway ``location:`` config named ``BC-SECURITY-8`` must succeed with
    nothing failed or pruned. Assets download with the token the environment
@@ -174,6 +175,15 @@ def _index(registry: dict) -> dict[str, dict[str, dict]]:
     }
 
 
+def _is_modules_backfill(entry: dict, now: dict) -> bool:
+    """The one allowed change to a published version: it had no ``modules`` and
+    gains one, every other key equal."""
+    return (
+        "modules" not in entry
+        and {k: v for k, v in now.items() if k != "modules"} == entry
+    )
+
+
 def check_immutable(base: dict, head: dict) -> list[str]:
     """(3) Published versions never change or disappear; names never repeat."""
     problems = []
@@ -201,7 +211,7 @@ def check_immutable(base: dict, head: dict) -> list[str]:
             now = head_index[name].get(version)
             if now is None:
                 problems.append(f"immutability: {name} {version} was removed")
-            elif now != entry:
+            elif now != entry and not _is_modules_backfill(entry, now):
                 problems.append(f"immutability: {name} {version} was changed")
     return problems
 
@@ -209,6 +219,27 @@ def check_immutable(base: dict, head: dict) -> list[str]:
 def changed_plugins(base: dict, head: dict) -> list[str]:
     base_index, head_index = _index(base), _index(head)
     return [n for n in head_index if head_index[n] != base_index.get(n)]
+
+
+def check_modules(head: dict, exported: dict) -> list[str]:
+    """(4b) A version's ``modules`` equals what the export computed from its
+    archive. Both arguments are ``{plugin: {version: entry}}`` (see ``_index``);
+    an exported entry without ``modules`` ships none."""
+    problems = []
+    for name, versions in head.items():
+        for version, v in versions.items():
+            if "modules" not in v:
+                continue
+            listed = sorted(v["modules"] or [])
+            shipped = sorted(
+                exported.get(name, {}).get(version, {}).get("modules") or []
+            )
+            if listed != shipped:
+                problems.append(
+                    f"modules: {name} {version} lists {listed}, "
+                    f"the archive ships {shipped}"
+                )
+    return problems
 
 
 def export_dry_run(head_path: Path, plugins: list[str], empire: Path) -> list[str]:
@@ -255,12 +286,14 @@ def export_dry_run(head_path: Path, plugins: list[str], empire: Path) -> list[st
             return [f"export: marketplace export failed:\n{output}"]
         exported = _index(yaml.safe_load((tmp / "out/registry.yaml").read_text()))
     head = _index(yaml.safe_load(Path(head_path).read_text()))
-    return [
+    problems = [
         f"export: {name} {version} was not exported"
         for name in plugins
         for version in head.get(name, {})
         if version not in exported.get(name, {})
     ]
+    changed = {name: head.get(name, {}) for name in plugins}
+    return problems + check_modules(changed, exported)
 
 
 def run_checks(base_path, head_path, empire, *, local=False) -> list[str]:

@@ -46,7 +46,7 @@ ASSET = (
 )
 
 
-def make_pack(tmp_path: Path, name: str, version="1.0.0", deps=()):
+def make_pack(tmp_path: Path, name: str, version="1.0.0", deps=(), module_ids=()):
     """A pack tarball: plugin.yaml (+ an empty modules dir unless a metapackage)."""
     src = tmp_path / "src" / f"{name}-{version}"
     src.mkdir(parents=True)
@@ -57,6 +57,8 @@ def make_pack(tmp_path: Path, name: str, version="1.0.0", deps=()):
         config["modules_dir"] = "modules"
         (src / "modules").mkdir()
         (src / "modules/.keep").write_text("")
+        for module_id in module_ids:
+            (src / "modules" / f"{module_id}.yaml").write_text("name: x\n")
     (src / "plugin.yaml").write_text(yaml.safe_dump(config))
     archive = tmp_path / f"{name}-{version}.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
@@ -65,8 +67,8 @@ def make_pack(tmp_path: Path, name: str, version="1.0.0", deps=()):
     return archive, hashlib.sha256(archive.read_bytes()).hexdigest()
 
 
-def entry(tmp_path, name, version="1.0.0", deps=(), **override):
-    archive, sha = make_pack(tmp_path, name, version, deps)
+def entry(tmp_path, name, version="1.0.0", deps=(), module_ids=(), **override):
+    archive, sha = make_pack(tmp_path, name, version, deps, module_ids)
     version_entry = {
         "name": version,
         "tar_url": archive.as_uri(),
@@ -170,6 +172,95 @@ def test_edited_entry_fails(reg, capsys):
     head["plugins"][0]["versions"][0]["sha256"] = "b" * 64
     assert run(tmp_path, base, head, "--local-rehearsal") == 1
     assert "pack-a 1.0.0 was changed" in capsys.readouterr().err
+
+
+def _doc_with(version_entry):
+    return {"plugins": [{"name": "pack-a", "versions": [version_entry]}]}
+
+
+def test_adding_modules_to_published_version_passes_immutability():
+    base = _doc_with({"name": "1.0.0", "sha256": "a" * 64})
+    head = _doc_with({"name": "1.0.0", "sha256": "a" * 64, "modules": ["x"]})
+    assert check.check_immutable(base, head) == []
+
+
+def test_changing_existing_modules_fails():
+    base = _doc_with({"name": "1.0.0", "modules": ["x"]})
+    head = _doc_with({"name": "1.0.0", "modules": ["y"]})
+    assert any(
+        "pack-a 1.0.0 was changed" in p for p in check.check_immutable(base, head)
+    )
+
+
+def test_adding_modules_and_another_key_fails():
+    base = _doc_with({"name": "1.0.0", "sha256": "a" * 64})
+    head = _doc_with({"name": "1.0.0", "sha256": "b" * 64, "modules": ["x"]})
+    assert any(
+        "pack-a 1.0.0 was changed" in p for p in check.check_immutable(base, head)
+    )
+
+
+def test_removing_modules_fails():
+    base = _doc_with({"name": "1.0.0", "modules": ["x"]})
+    head = _doc_with({"name": "1.0.0"})
+    assert any(
+        "pack-a 1.0.0 was changed" in p for p in check.check_immutable(base, head)
+    )
+
+
+def test_check_modules_mismatch():
+    assert check.check_modules(
+        {"pack-a": {"1.0.0": {"name": "1.0.0", "modules": ["x"]}}},
+        {"pack-a": {"1.0.0": {"name": "1.0.0", "modules": ["x", "y"]}}},
+    ) == ["modules: pack-a 1.0.0 lists ['x'], the archive ships ['x', 'y']"]
+
+
+def test_check_modules_absent_is_ok():
+    assert (
+        check.check_modules(
+            {"pack-a": {"1.0.0": {"name": "1.0.0"}}},
+            {"pack-a": {"1.0.0": {"name": "1.0.0", "modules": ["x"]}}},
+        )
+        == []
+    )
+
+
+def test_check_modules_order_insensitive_and_empty_export_ok():
+    head = {"pack-a": {"1.0.0": {"name": "1.0.0", "modules": ["y", "x"]}}}
+    exported = {"pack-a": {"1.0.0": {"name": "1.0.0", "modules": ["x", "y"]}}}
+    assert check.check_modules(head, exported) == []
+    empty = {"pack-a": {"1.0.0": {"name": "1.0.0", "modules": []}}}
+    assert check.check_modules(empty, {"pack-a": {"1.0.0": {"name": "1.0.0"}}}) == []
+
+
+def test_form_and_schema_accept_a_modules_list():
+    doc = document(("pack-a", [{**_form_entry(), "modules": ["x", "y"]}]))
+    assert check.check_form(doc, local=False) == []
+    schema = check.import_core(EMPIRE)
+    assert check.check_schema(doc, schema, local=False) == []
+
+
+def test_modules_backfill_passes_the_gate(tmp_path, capsys):
+    plain = entry(tmp_path, "pack-a", module_ids=["x", "y"])
+    base_doc = document(("pack-a", [plain]))
+    base = write(tmp_path / "base.yaml", base_doc)
+    head = copy.deepcopy(base_doc)
+    head["plugins"][0]["versions"][0]["modules"] = ["x", "y"]
+    assert run(tmp_path, base, head, "--local-rehearsal") == 0
+    assert "passed" in capsys.readouterr().out
+
+
+def test_modules_backfill_with_a_wrong_list_fails(tmp_path, capsys):
+    plain = entry(tmp_path, "pack-a", module_ids=["x", "y"])
+    base_doc = document(("pack-a", [plain]))
+    base = write(tmp_path / "base.yaml", base_doc)
+    head = copy.deepcopy(base_doc)
+    head["plugins"][0]["versions"][0]["modules"] = ["x"]
+    assert run(tmp_path, base, head, "--local-rehearsal") == 1
+    assert (
+        "modules: pack-a 1.0.0 lists ['x'], the archive ships ['x', 'y']"
+        in capsys.readouterr().err
+    )
 
 
 def test_removed_version_and_plugin_fail(reg, capsys):
@@ -356,6 +447,7 @@ def test_bof_pack_pinned_ok(tmp_path, default_repo, capsys):
     A BOF pack with a registry entry is now a valid empire-default dep,
     provided default-set.yaml lists it (the pins/default-set check
     enforces that)."""
+
     def add_bof(config):
         config["dependencies"].append({"name": "bof-credentials", "version": "==1.0.0"})
 
