@@ -626,7 +626,7 @@ jobs:
       - name: List the archive's module ids
         id: modules
         run: |
-          json=$(poetry -P empire run python ci/ci/list_modules.py dist/*.tar.gz)
+          json=$(poetry -P empire run python ci/ci/list_modules.py "dist/${{ steps.build.outputs.archive }}")
           echo "json=$json" >> "$GITHUB_OUTPUT"
       - name: Prove the release tarball installs and generates every module
         # Must run BEFORE "Upload to the private release": extract the
