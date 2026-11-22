@@ -46,6 +46,11 @@ PREFIX = "pack/"
 BOF_PREFIX = "pack/module_source/bof/"
 CSHARP_PREBUILT_PREFIX = "pack/module_source/csharp/prebuilt/"
 REFERENCES_NUGET_PREFIX = "pack/module_source/references/nuget/"
+# The C# areas: an .exe, .compiled or .dll there is a build output or a
+# reference assembly. Elsewhere in module_source it is a module payload
+# (e.g. invoke_ntsd's ntsd_x64.exe), tracked like any other source file.
+# Same scope as references.tracked_dll_problems.
+CSHARP_AREAS = ("pack/module_source/csharp/", "pack/module_source/references/")
 
 
 def _git(repo: Path, *args: str, text: bool = True) -> subprocess.CompletedProcess:
@@ -188,14 +193,17 @@ def check_built(repo: Path, built: list[Path]) -> list[str]:
     ``pack/module_source/csharp/prebuilt/`` or a ``.dll`` under
     ``pack/module_source/references/nuget/``.
 
-    Also: no ``.o`` or ``.exe`` anywhere under ``pack/`` is tracked (closing
-    the committed-binary hole the pre-BOF-pack ``package.py`` could not catch
-    because ``git archive`` compared members by name only).
+    Also: no ``.o`` anywhere under ``pack/``, and no ``.exe`` in the C#
+    areas, is tracked (closing the committed-binary hole the pre-BOF-pack
+    ``package.py`` could not catch because ``git archive`` compared members by
+    name only).
     """
     problems: list[str] = []
     tracked_pack = set(tracked_files(repo))
-    for ext in (".o", ".exe"):
-        for p in sorted(p for p in tracked_pack if p.endswith(ext)):
+    for ext, scope in ((".o", PREFIX), (".exe", CSHARP_AREAS)):
+        for p in sorted(
+            p for p in tracked_pack if p.endswith(ext) and p.startswith(scope)
+        ):
             problems.append(
                 f"{p}: committed {ext} under pack/ (every {ext} must be built "
                 "in CI, not tracked in git)"
@@ -421,7 +429,7 @@ def _tracked_modules(repo: Path) -> list[tuple[str, dict]]:
 
 
 def check_no_binaries(repo: Path) -> list[str]:
-    """No ``.exe`` or ``.compiled`` is tracked under ``pack/``; a tracked
+    """No ``.exe`` or ``.compiled`` is tracked in the C# areas; a tracked
     ``.dll`` must be the committed COM reference a module YAML declares
     (``references.tracked_dll_problems``).
 
@@ -431,10 +439,10 @@ def check_no_binaries(repo: Path) -> list[str]:
     from references import tracked_dll_problems
 
     problems = [
-        f"{p}: committed binary under pack/ (C# packs ship source; the engine "
+        f"{p}: committed binary in a C# area (C# packs ship source; the engine "
         "supplies reference assemblies)"
         for p in tracked_files(repo)
-        if p.lower().endswith(BINARY_SUFFIXES)
+        if p.lower().endswith(BINARY_SUFFIXES) and p.startswith(CSHARP_AREAS)
     ]
     return problems + tracked_dll_problems(repo, _tracked_modules(repo))
 
