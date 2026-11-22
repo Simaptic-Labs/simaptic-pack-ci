@@ -1,0 +1,61 @@
+"""``ci/list_modules.py`` prints the module ids of one pack archive as JSON.
+
+    EMPIRE_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_list_modules.py -v
+
+Skipped when Empire (``empire.server.core.plugin_validation``) is not importable.
+"""
+
+import io
+import json
+import os
+import sys
+import tarfile
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+EMPIRE = os.environ.get("EMPIRE_CHECKOUT")
+if EMPIRE:
+    sys.path.insert(0, EMPIRE)
+pytest.importorskip("empire.server.core.plugin_validation")
+sys.path.insert(0, str(ROOT / "ci"))
+
+import list_modules  # noqa: E402
+
+
+def _tar(path: Path, files: dict[str, str]) -> Path:
+    with tarfile.open(path, "w:gz") as tar:
+        for name, text in files.items():
+            data = text.encode()
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return path
+
+
+def test_prints_sorted_module_ids_and_skips_templates(tmp_path, capsys):
+    archive = _tar(
+        tmp_path / "pack.tar.gz",
+        {
+            "plugin.yaml": "name: P\nversion: 1.0.0\nmodules_dir: modules\n",
+            "modules/csharp/b_mod.yaml": "name: b\n",
+            "modules/csharp/a_mod.yaml": "name: a\n",
+            "modules/csharp/csharp_template.yaml": "name: t\n",
+            "other/x.yaml": "name: x\n",
+        },
+    )
+    assert list_modules.main([str(archive)]) == 0
+    out = capsys.readouterr().out
+    assert out.count("\n") == 1
+    ids = json.loads(out)
+    assert ids == sorted(ids) and len(ids) == 2
+    assert not any("template" in i or i.startswith("x") for i in ids)
+
+
+def test_pack_without_modules_dir_prints_empty_list(tmp_path, capsys):
+    archive = _tar(
+        tmp_path / "meta.tar.gz", {"plugin.yaml": "name: M\nversion: 1.0.0\n"}
+    )
+    assert list_modules.main([str(archive)]) == 0
+    assert capsys.readouterr().out.strip() == "[]"

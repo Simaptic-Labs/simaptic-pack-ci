@@ -41,12 +41,10 @@ def _load(name, path):
 check = _load("registry_check", ROOT / "registry-ci/check.py")
 pins = _load("empire_default_pins", DEFAULT_REPO / "ci/pins.py")
 
-ASSET = (
-    "https://api.github.com/repos/BC-SECURITY/empire-pack-x/releases/assets/7"
-)
+ASSET = "https://api.github.com/repos/BC-SECURITY/empire-pack-x/releases/assets/7"
 
 
-def make_pack(tmp_path: Path, name: str, version="1.0.0", deps=()):
+def make_pack(tmp_path: Path, name: str, version="1.0.0", deps=(), module_ids=()):
     """A pack tarball: plugin.yaml (+ an empty modules dir unless a metapackage)."""
     src = tmp_path / "src" / f"{name}-{version}"
     src.mkdir(parents=True)
@@ -57,6 +55,8 @@ def make_pack(tmp_path: Path, name: str, version="1.0.0", deps=()):
         config["modules_dir"] = "modules"
         (src / "modules").mkdir()
         (src / "modules/.keep").write_text("")
+        for module_id in module_ids:
+            (src / "modules" / f"{module_id}.yaml").write_text("name: x\n")
     (src / "plugin.yaml").write_text(yaml.safe_dump(config))
     archive = tmp_path / f"{name}-{version}.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
@@ -65,8 +65,8 @@ def make_pack(tmp_path: Path, name: str, version="1.0.0", deps=()):
     return archive, hashlib.sha256(archive.read_bytes()).hexdigest()
 
 
-def entry(tmp_path, name, version="1.0.0", deps=(), **override):
-    archive, sha = make_pack(tmp_path, name, version, deps)
+def entry(tmp_path, name, version="1.0.0", deps=(), module_ids=(), **override):
+    archive, sha = make_pack(tmp_path, name, version, deps, module_ids)
     version_entry = {
         "name": version,
         "tar_url": archive.as_uri(),
@@ -170,6 +170,178 @@ def test_edited_entry_fails(reg, capsys):
     head["plugins"][0]["versions"][0]["sha256"] = "b" * 64
     assert run(tmp_path, base, head, "--local-rehearsal") == 1
     assert "pack-a 1.0.0 was changed" in capsys.readouterr().err
+
+
+def _doc_with(version_entry):
+    return {"plugins": [{"name": "pack-a", "versions": [version_entry]}]}
+
+
+@pytest.mark.parametrize(
+    "base_v,head_v,changed",
+    [
+        # a backfill: modules added, every other key equal
+        ({"sha256": "a" * 64}, {"sha256": "a" * 64, "modules": ["x"]}, False),
+        ({"modules": ["x"]}, {"modules": ["y"]}, True),
+        ({"sha256": "a" * 64}, {"sha256": "b" * 64, "modules": ["x"]}, True),
+        ({"modules": ["x"]}, {}, True),
+        # null modules is not a backfill
+        ({"sha256": "a" * 64}, {"sha256": "a" * 64, "modules": None}, True),
+    ],
+)
+def test_modules_immutability(base_v, head_v, changed):
+    base = _doc_with({"name": "1.0.0", **base_v})
+    head = _doc_with({"name": "1.0.0", **head_v})
+    problems = check.check_immutable(base, head)
+    assert any("pack-a 1.0.0 was changed" in p for p in problems) == changed
+    assert changed or problems == []
+
+
+def test_check_modules_mismatch():
+    assert check.check_modules(
+        {"pack-a": {"1.0.0": {"name": "1.0.0", "modules": ["x"]}}},
+        {"pack-a": {"1.0.0": {"name": "1.0.0", "modules": ["x", "y"]}}},
+    ) == ["modules: pack-a 1.0.0 lists ['x'], the archive ships ['x', 'y']"]
+
+
+def test_check_modules_absent_is_ok():
+    assert (
+        check.check_modules(
+            {"pack-a": {"1.0.0": {"name": "1.0.0"}}},
+            {"pack-a": {"1.0.0": {"name": "1.0.0", "modules": ["x"]}}},
+        )
+        == []
+    )
+
+
+def test_check_modules_order_insensitive_and_empty_export_ok():
+    head = {"pack-a": {"1.0.0": {"name": "1.0.0", "modules": ["y", "x"]}}}
+    exported = {"pack-a": {"1.0.0": {"name": "1.0.0", "modules": ["x", "y"]}}}
+    assert check.check_modules(head, exported) == []
+    empty = {"pack-a": {"1.0.0": {"name": "1.0.0", "modules": []}}}
+    assert check.check_modules(empty, {"pack-a": {"1.0.0": {"name": "1.0.0"}}}) == []
+
+
+def test_check_modules_skips_a_version_the_export_missed():
+    # export_dry_run already says "was not exported"; a second "ships []"
+    # error would point at the archive's contents instead.
+    head = {"pack-a": {"1.0.0": {"name": "1.0.0", "modules": ["x"]}}}
+    assert check.check_modules(head, {}) == []
+    assert check.check_modules(head, {"pack-a": {}}) == []
+
+
+def test_form_and_schema_accept_a_modules_list():
+    doc = document(("pack-a", [{**_form_entry(), "modules": ["x", "y"]}]))
+    assert check.check_form(doc, local=False) == []
+    schema = check.import_core(EMPIRE)
+    assert check.check_schema(doc, schema, local=False) == []
+
+
+@pytest.mark.parametrize("modules", [None, "x", {"a": 1}, [""], [1], ["x", None]])
+def test_form_refuses_malformed_modules(modules):
+    doc = document(("pack-a", [{**_form_entry(), "modules": modules}]))
+    assert any(
+        "modules must be a list of non-empty strings" in p
+        for p in check.check_form(doc, local=False)
+    )
+
+
+def test_form_refuses_modules_on_a_metapackage():
+    meta = {
+        **_form_entry(),
+        "contents": [],
+        "dependencies": [{"name": "pack-b", "version": "1.0.0"}],
+        "modules": ["x"],
+    }
+    doc = document(("pack-a", [meta]))
+    assert any(
+        "metapackage: modules must be absent" in p
+        for p in check.check_form(doc, local=False)
+    )
+
+
+def test_modules_backfill_passes_the_gate(tmp_path, capsys):
+    plain = entry(tmp_path, "pack-a", module_ids=["x", "y"])
+    base_doc = document(("pack-a", [plain]))
+    base = write(tmp_path / "base.yaml", base_doc)
+    head = copy.deepcopy(base_doc)
+    head["plugins"][0]["versions"][0]["modules"] = ["x", "y"]
+    assert run(tmp_path, base, head, "--local-rehearsal") == 0
+    assert "passed" in capsys.readouterr().out
+
+
+def test_modules_backfill_with_a_wrong_list_fails(tmp_path, capsys):
+    plain = entry(tmp_path, "pack-a", module_ids=["x", "y"])
+    base_doc = document(("pack-a", [plain]))
+    base = write(tmp_path / "base.yaml", base_doc)
+    head = copy.deepcopy(base_doc)
+    head["plugins"][0]["versions"][0]["modules"] = ["x"]
+    assert run(tmp_path, base, head, "--local-rehearsal") == 1
+    assert (
+        "modules: pack-a 1.0.0 lists ['x'], the archive ships ['x', 'y']"
+        in capsys.readouterr().err
+    )
+
+
+def test_bad_published_modules_list_does_not_block_a_new_version(tmp_path, capsys):
+    # 1.0.1 was merged with a wrong list (under a gate that didn't check it);
+    # immutability forbids fixing it, so a correct 1.0.2 must still pass.
+    bad = entry(tmp_path, "pack-a", "1.0.1", module_ids=["x", "y"], modules=["x"])
+    base_doc = document(("pack-a", [bad]))
+    base = write(tmp_path / "base.yaml", base_doc)
+    head = copy.deepcopy(base_doc)
+    head["plugins"][0]["versions"].append(
+        entry(tmp_path, "pack-a", "1.0.2", module_ids=["x", "y"], modules=["x", "y"])
+    )
+    assert run(tmp_path, base, head, "--local-rehearsal") == 0
+    assert "passed" in capsys.readouterr().out
+
+
+def test_new_version_with_a_wrong_list_fails(tmp_path, capsys):
+    plain = entry(tmp_path, "pack-a", "1.0.1", module_ids=["x", "y"])
+    base_doc = document(("pack-a", [plain]))
+    base = write(tmp_path / "base.yaml", base_doc)
+    head = copy.deepcopy(base_doc)
+    head["plugins"][0]["versions"].append(
+        entry(tmp_path, "pack-a", "1.0.2", module_ids=["x", "y"], modules=["y"])
+    )
+    assert run(tmp_path, base, head, "--local-rehearsal") == 1
+    err = capsys.readouterr().err
+    assert "modules: pack-a 1.0.2 lists ['y'], the archive ships ['x', 'y']" in err
+    assert "pack-a 1.0.1" not in err
+
+
+def test_every_version_of_a_new_plugin_is_checked(reg, capsys):
+    tmp_path, base_doc, base = reg
+    head = copy.deepcopy(base_doc)
+    head["plugins"].append(
+        document(
+            (
+                "pack-b",
+                [entry(tmp_path, "pack-b", "1.0.0", module_ids=["x"], modules=[])],
+            )
+        )["plugins"][0]
+    )
+    assert run(tmp_path, base, head, "--local-rehearsal") == 1
+    assert (
+        "modules: pack-b 1.0.0 lists [], the archive ships ['x']"
+        in capsys.readouterr().err
+    )
+
+
+def test_changed_versions_only_new_or_differing_entries():
+    base = {"p": {"1.0.0": {"name": "1.0.0"}, "1.0.1": {"name": "1.0.1"}}}
+    head = {
+        "p": {
+            "1.0.0": {"name": "1.0.0"},
+            "1.0.1": {"name": "1.0.1", "modules": ["x"]},
+            "1.0.2": {"name": "1.0.2"},
+        },
+        "q": {"1.0.0": {"name": "1.0.0"}},
+    }
+    assert check.changed_versions(base, head, ["p", "q"]) == {
+        "p": {"1.0.1": head["p"]["1.0.1"], "1.0.2": head["p"]["1.0.2"]},
+        "q": head["q"],
+    }
 
 
 def test_removed_version_and_plugin_fail(reg, capsys):
@@ -356,6 +528,7 @@ def test_bof_pack_pinned_ok(tmp_path, default_repo, capsys):
     A BOF pack with a registry entry is now a valid empire-default dep,
     provided default-set.yaml lists it (the pins/default-set check
     enforces that)."""
+
     def add_bof(config):
         config["dependencies"].append({"name": "bof-credentials", "version": "==1.0.0"})
 
@@ -535,13 +708,22 @@ def test_bof_pack_in_registry_empire_default_entry_ok(reg, capsys):
     head["plugins"].append(document(("empire-default", [meta]))["plugins"][0])
     # The pack-a dep was renamed; also add a bof-credentials plugin entry so the
     # dep resolves.
-    head["plugins"].append({
-        "name": "bof-credentials",
-        "description": "b",
-        "versions": [{"name": "1.0.0", **{
-            k: v for k, v in head["plugins"][-2]["versions"][0].items() if k != "name"
-        }}],
-    })
+    head["plugins"].append(
+        {
+            "name": "bof-credentials",
+            "description": "b",
+            "versions": [
+                {
+                    "name": "1.0.0",
+                    **{
+                        k: v
+                        for k, v in head["plugins"][-2]["versions"][0].items()
+                        if k != "name"
+                    },
+                }
+            ],
+        }
+    )
     # Without any BOF-specific guard, a bof-* pinned dep with a matching
     # registry entry is accepted at the form stage.
     rc = run(tmp_path, base, head, "--local-rehearsal")

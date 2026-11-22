@@ -17,12 +17,15 @@ Checks, all run so every problem is listed:
    with no ``registry``); a metapackage (``dependencies`` and no ``contents``)
    lists only exact pins with no ``registry``.
 3. Immutability: no base plugin or version is removed or changed, and no plugin
-   or version name repeats.
+   or version name repeats. The one exception: a version with no ``modules`` may
+   gain it (a backfill), with every other key equal.
 4. Export dry run: ``marketplace export --plugin <changed> --relative`` against
    a throwaway ``location:`` config named ``BC-SECURITY-8`` must succeed with
    nothing failed or pruned. Assets download with the token the environment
    carries (``EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN``). It runs only when
-   checks 1-3 pass.
+   checks 1-3 pass. Each version that is new or changed (a backfill) and
+   lists ``modules`` must list exactly what the export computed from its
+   archive; an unchanged published version is not re-checked.
 
 ``--local-rehearsal`` lets check 2 accept ``file://`` tar_urls (and check 1
 core's ``allow_local``), for a registry kept on one machine before real assets
@@ -137,6 +140,14 @@ def check_form(head: dict, *, local: bool) -> list[str]:
             )
         if v.get("plugin_api") != 1:
             problems.append(f"{label} needs plugin_api: 1")
+        if "modules" in v:
+            modules = v["modules"]
+            if not isinstance(modules, list) or not all(
+                isinstance(m, str) and m for m in modules
+            ):
+                problems.append(f"{label} modules must be a list of non-empty strings")
+            elif not v.get("contents"):
+                problems.append(f"{label} is a metapackage: modules must be absent")
         deps = v.get("dependencies") or []
         is_content_pack = v.get("contents") == ["modules"]
         if deps and not is_content_pack:
@@ -174,6 +185,16 @@ def _index(registry: dict) -> dict[str, dict[str, dict]]:
     }
 
 
+def _is_modules_backfill(entry: dict, now: dict) -> bool:
+    """The one allowed change to a published version: it had no ``modules`` and
+    gains one, every other key equal."""
+    return (
+        "modules" not in entry
+        and isinstance(now.get("modules"), list)
+        and {k: v for k, v in now.items() if k != "modules"} == entry
+    )
+
+
 def check_immutable(base: dict, head: dict) -> list[str]:
     """(3) Published versions never change or disappear; names never repeat."""
     problems = []
@@ -201,7 +222,7 @@ def check_immutable(base: dict, head: dict) -> list[str]:
             now = head_index[name].get(version)
             if now is None:
                 problems.append(f"immutability: {name} {version} was removed")
-            elif now != entry:
+            elif now != entry and not _is_modules_backfill(entry, now):
                 problems.append(f"immutability: {name} {version} was changed")
     return problems
 
@@ -211,8 +232,50 @@ def changed_plugins(base: dict, head: dict) -> list[str]:
     return [n for n in head_index if head_index[n] != base_index.get(n)]
 
 
-def export_dry_run(head_path: Path, plugins: list[str], empire: Path) -> list[str]:
-    """(4) ``marketplace export --plugin <changed> --relative`` into a tmp dir."""
+def changed_versions(
+    base: dict, head: dict, plugins: list[str]
+) -> dict[str, dict[str, dict]]:
+    """The head versions of ``plugins`` that are new or differ from base (every
+    version of a new plugin). Both registries are ``_index`` form. A published
+    version can't be edited, so re-checking an unchanged one could only block
+    later releases."""
+    return {
+        name: {
+            version: entry
+            for version, entry in head.get(name, {}).items()
+            if base.get(name, {}).get(version) != entry
+        }
+        for name in plugins
+    }
+
+
+def check_modules(head: dict, exported: dict) -> list[str]:
+    """(4b) A version's ``modules`` equals what the export computed from its
+    archive. Both arguments are ``{plugin: {version: entry}}`` (see ``_index``);
+    an exported entry without ``modules`` ships none. A version missing from
+    the export is skipped: ``export_dry_run`` already reports it."""
+    problems = []
+    for name, versions in head.items():
+        for version, v in versions.items():
+            out = exported.get(name, {}).get(version)
+            if "modules" not in v or out is None:
+                continue
+            listed = sorted(v["modules"])
+            shipped = sorted(out.get("modules") or [])
+            if listed != shipped:
+                problems.append(
+                    f"modules: {name} {version} lists {listed}, "
+                    f"the archive ships {shipped}"
+                )
+    return problems
+
+
+def export_dry_run(
+    head_path: Path, plugins: list[str], empire: Path, base: dict
+) -> list[str]:
+    """(4) ``marketplace export --plugin <changed> --relative`` into a tmp dir.
+    ``base`` (the base registry document) limits the ``modules`` check to the
+    versions that changed."""
     if not plugins:
         return []
     empire = Path(empire).resolve()
@@ -255,12 +318,14 @@ def export_dry_run(head_path: Path, plugins: list[str], empire: Path) -> list[st
             return [f"export: marketplace export failed:\n{output}"]
         exported = _index(yaml.safe_load((tmp / "out/registry.yaml").read_text()))
     head = _index(yaml.safe_load(Path(head_path).read_text()))
-    return [
+    problems = [
         f"export: {name} {version} was not exported"
         for name in plugins
         for version in head.get(name, {})
         if version not in exported.get(name, {})
     ]
+    changed = changed_versions(_index(base), head, plugins)
+    return problems + check_modules(changed, exported)
 
 
 def run_checks(base_path, head_path, empire, *, local=False) -> list[str]:
@@ -273,7 +338,7 @@ def run_checks(base_path, head_path, empire, *, local=False) -> list[str]:
     if problems:
         # Downloading assets for a registry that is already refused only adds noise.
         return problems
-    return export_dry_run(Path(head_path), changed_plugins(base, head), empire)
+    return export_dry_run(Path(head_path), changed_plugins(base, head), empire, base)
 
 
 def main(argv: list[str] | None = None) -> int:

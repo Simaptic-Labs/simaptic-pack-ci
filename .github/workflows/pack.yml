@@ -509,6 +509,7 @@ jobs:
     outputs:
       asset-url: ${{ steps.upload.outputs.asset-url }}
       sha256: ${{ steps.build.outputs.sha256 }}
+      modules: ${{ steps.modules.outputs.json }}
       version: ${{ steps.build.outputs.version }}
     steps:
       - name: Check out the pack
@@ -622,6 +623,11 @@ jobs:
           echo "sha256=$(cut -d' ' -f1 "$archive.sha256")" >> "$GITHUB_OUTPUT"
           echo "archive=$(basename "$archive")" >> "$GITHUB_OUTPUT"
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - name: List the archive's module ids
+        id: modules
+        run: |
+          json=$(poetry -P empire run python ci/ci/list_modules.py "dist/${{ steps.build.outputs.archive }}")
+          echo "json=$json" >> "$GITHUB_OUTPUT"
       - name: Prove the release tarball installs and generates every module
         # Must run BEFORE "Upload to the private release": extract the
         # just-built tarball into artifact/ and run generate against the
@@ -724,8 +730,10 @@ jobs:
           ASSET_URL: ${{ needs.package.outputs.asset-url }}
           SHA256: ${{ needs.package.outputs.sha256 }}
           VERSION: ${{ needs.package.outputs.version }}
+          MODULES: ${{ needs.package.outputs.modules }}
         run: |
           python ci/ci/publish_entry.py --asset-url "$ASSET_URL" --sha256 "$SHA256" \
+            --modules "$MODULES" \
             --pack-yaml pack-repo/pack/plugin.yaml --registry registry/registry.yaml
           name=$(basename "$GITHUB_REPOSITORY")
           branch="pack/$name-$VERSION"

@@ -1,7 +1,7 @@
 """publish job's entry writer (spec R5):
 
     publish_entry.py --asset-url URL --sha256 HEX --pack-yaml pack/plugin.yaml \\
-        --registry <registry.yaml>
+        --registry <registry.yaml> [--modules JSON]
 
 Appends the schema 2 version entry for the pack's plugin.yaml version to the
 registry file (creating the plugin entry if needed), prints the diff, and
@@ -11,6 +11,7 @@ exits. It never commits or pushes: the workflow opens the PR.
 import argparse
 import copy
 import difflib
+import json
 import re
 import sys
 from pathlib import Path
@@ -33,7 +34,13 @@ ASSET_URL = re.compile(
 )
 
 
-def add_entry(registry: dict, config: dict, asset_url: str, sha256: str) -> dict:
+def add_entry(
+    registry: dict,
+    config: dict,
+    asset_url: str,
+    sha256: str,
+    modules: list[str] | None = None,
+) -> dict:
     version = str(config.get("version", ""))
     if not VERSION.fullmatch(version):
         raise CIError(f"plugin.yaml version {version!r} is not X.Y.Z")
@@ -79,8 +86,24 @@ def add_entry(registry: dict, config: dict, asset_url: str, sha256: str) -> dict
             # entry lacks, and the resolver installs from the entry. `contents`
             # lists modules, so it is never taken for a metapackage.
             new["dependencies"] = copy.deepcopy(dependencies)
+        if modules:
+            # Lets the server tell which pack ships a module without
+            # downloading it. Never written for a metapackage.
+            new["modules"] = list(modules)
     versions.append(new)
     return registry
+
+
+def parse_modules(text: str) -> list[str]:
+    try:
+        modules = json.loads(text)
+    except ValueError as e:
+        raise CIError(f"--modules is not JSON: {e}") from e
+    if not isinstance(modules, list) or not all(
+        isinstance(m, str) and m for m in modules
+    ):
+        raise CIError("--modules must be a JSON list of non-empty strings")
+    return modules
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -89,6 +112,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sha256", required=True)
     parser.add_argument("--pack-yaml", required=True, type=Path)
     parser.add_argument("--registry", required=True, type=Path)
+    parser.add_argument(
+        "--modules",
+        help="JSON list of the pack's module ids (ci/list_modules.py output)",
+    )
     args = parser.parse_args(argv)
     problems = []
     if not ASSET_URL.fullmatch(args.asset_url):
@@ -108,7 +135,10 @@ def main(argv: list[str] | None = None) -> int:
             args.registry.read_text(encoding="utf-8") if args.registry.is_file() else ""
         )
         loaded = load_yaml(args.registry) if before.strip() else None
-        registry = add_entry(loaded or {}, config, args.asset_url, args.sha256)
+        modules = parse_modules(args.modules) if args.modules is not None else None
+        registry = add_entry(
+            loaded or {}, config, args.asset_url, args.sha256, modules=modules
+        )
     except CIError as e:
         return report([str(e)])
     after = yaml.safe_dump(registry, sort_keys=False, default_flow_style=False)
