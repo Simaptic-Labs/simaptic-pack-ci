@@ -165,9 +165,20 @@ def test_tracked_dll_must_match_committed_entry(tmp_path):
     assert any("not the Location" in p for p in references.tracked_dll_problems(tmp_path / "repo", []))
 
 
-def test_tracked_dll_outside_com_rejected(tmp_path):
-    repo = _repo(tmp_path, {"pack/module_source/other/x.dll": b"x"})
+def test_tracked_dll_in_csharp_tree_rejected(tmp_path):
+    repo = _repo(tmp_path, {"pack/module_source/csharp/Lib/x.dll": b"x"})
     assert any("must live under" in p for p in references.tracked_dll_problems(repo, []))
+
+
+def test_tracked_dll_in_references_outside_com_rejected(tmp_path):
+    repo = _repo(tmp_path, {"pack/module_source/references/x.dll": b"x"})
+    assert any("must live under" in p for p in references.tracked_dll_problems(repo, []))
+
+
+def test_payload_dll_outside_csharp_areas_allowed(tmp_path):
+    # A module payload (invoke_ntsd uploads ntsdexts_x64.dll), not a reference assembly.
+    repo = _repo(tmp_path, {"pack/module_source/code_execution/ntsdexts_x64.dll": b"MZ"})
+    assert references.tracked_dll_problems(repo, []) == []
 
 
 def test_tracked_nuget_dll_rejected(tmp_path):
@@ -189,7 +200,7 @@ def test_location_uppercase_dll_extension_ok_or_rejected():
 
 
 def test_tracked_uppercase_dll_checked(tmp_path):
-    repo = _repo(tmp_path, {"pack/module_source/other/X.DLL": b"x"})
+    repo = _repo(tmp_path, {"pack/module_source/csharp/Lib/X.DLL": b"x"})
     assert any("must live under" in p for p in references.tracked_dll_problems(repo, []))
 
 
