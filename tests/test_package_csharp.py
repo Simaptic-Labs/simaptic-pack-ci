@@ -133,6 +133,27 @@ def test_tracked_dll_rejected(tmp_path):
     assert all("pack/module_source/csharp/Lib/" in p for p in problems)
 
 
+def test_payload_binaries_outside_csharp_areas_allowed(tmp_path):
+    # invoke_ntsd's payloads live under module_source/code_execution/.
+    repo = _git_repo(
+        tmp_path,
+        {
+            "pack/plugin.yaml": b"name: ps\n",
+            "pack/module_source/code_execution/ntsd_x64.exe": b"MZ",
+            "pack/module_source/code_execution/ntsdexts_x64.dll": b"MZ",
+        },
+    )
+    assert package.check_no_binaries(repo) == []
+
+
+def test_tracked_exe_in_references_rejected(tmp_path):
+    repo = _git_repo(
+        tmp_path,
+        {"pack/plugin.yaml": b"name: cs\n", "pack/module_source/references/tool.exe": b"MZ"},
+    )
+    assert any("committed binary" in p for p in package.check_no_binaries(repo))
+
+
 def test_no_binaries_clean(tmp_path):
     repo = _git_repo(
         tmp_path,

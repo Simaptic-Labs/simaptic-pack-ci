@@ -377,6 +377,15 @@ def test_check_built_rejects_committed_exe(tmp_path):
     assert any("committed .exe under pack/" in p for p in problems)
 
 
+def test_check_built_allows_committed_payload_exe(tmp_path):
+    # A module payload (invoke_ntsd uploads ntsd_x64.exe), not a C# build output.
+    root = _prebuilt_pack(tmp_path)
+    _make_untracked(root, "pack/module_source/code_execution/ntsd_x64.exe")
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "payload")
+    assert package.check_built(root, []) == []
+
+
 def test_check_built_rejects_exe_outside_prefix(tmp_path):
     root = _prebuilt_pack(tmp_path)
     built = _make_untracked(root, "pack/module_source/csharp/RunCoff.exe")
