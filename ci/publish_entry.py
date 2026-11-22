@@ -1,7 +1,7 @@
 """publish job's entry writer (spec R5):
 
     publish_entry.py --asset-url URL --sha256 HEX --pack-yaml pack/plugin.yaml \\
-        --registry <registry.yaml> [--modules-json modules.json]
+        --registry <registry.yaml> [--modules JSON]
 
 Appends the schema 2 version entry for the pack's plugin.yaml version to the
 registry file (creating the plugin entry if needed), prints the diff, and
@@ -94,15 +94,15 @@ def add_entry(
     return registry
 
 
-def read_modules(path: Path) -> list[str]:
+def parse_modules(text: str) -> list[str]:
     try:
-        modules = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        raise CIError(f"{path} is not readable JSON: {e}") from e
+        modules = json.loads(text)
+    except ValueError as e:
+        raise CIError(f"--modules is not JSON: {e}") from e
     if not isinstance(modules, list) or not all(
         isinstance(m, str) and m for m in modules
     ):
-        raise CIError(f"{path} must be a JSON list of non-empty strings")
+        raise CIError("--modules must be a JSON list of non-empty strings")
     return modules
 
 
@@ -113,8 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pack-yaml", required=True, type=Path)
     parser.add_argument("--registry", required=True, type=Path)
     parser.add_argument(
-        "--modules-json",
-        type=Path,
+        "--modules",
         help="JSON list of the pack's module ids (ci/list_modules.py output)",
     )
     args = parser.parse_args(argv)
@@ -136,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
             args.registry.read_text(encoding="utf-8") if args.registry.is_file() else ""
         )
         loaded = load_yaml(args.registry) if before.strip() else None
-        modules = read_modules(args.modules_json) if args.modules_json else None
+        modules = parse_modules(args.modules) if args.modules is not None else None
         registry = add_entry(
             loaded or {}, config, args.asset_url, args.sha256, modules=modules
         )

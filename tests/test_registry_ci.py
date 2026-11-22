@@ -176,34 +176,24 @@ def _doc_with(version_entry):
     return {"plugins": [{"name": "pack-a", "versions": [version_entry]}]}
 
 
-def test_adding_modules_to_published_version_passes_immutability():
-    base = _doc_with({"name": "1.0.0", "sha256": "a" * 64})
-    head = _doc_with({"name": "1.0.0", "sha256": "a" * 64, "modules": ["x"]})
-    assert check.check_immutable(base, head) == []
-
-
-def test_changing_existing_modules_fails():
-    base = _doc_with({"name": "1.0.0", "modules": ["x"]})
-    head = _doc_with({"name": "1.0.0", "modules": ["y"]})
-    assert any(
-        "pack-a 1.0.0 was changed" in p for p in check.check_immutable(base, head)
-    )
-
-
-def test_adding_modules_and_another_key_fails():
-    base = _doc_with({"name": "1.0.0", "sha256": "a" * 64})
-    head = _doc_with({"name": "1.0.0", "sha256": "b" * 64, "modules": ["x"]})
-    assert any(
-        "pack-a 1.0.0 was changed" in p for p in check.check_immutable(base, head)
-    )
-
-
-def test_removing_modules_fails():
-    base = _doc_with({"name": "1.0.0", "modules": ["x"]})
-    head = _doc_with({"name": "1.0.0"})
-    assert any(
-        "pack-a 1.0.0 was changed" in p for p in check.check_immutable(base, head)
-    )
+@pytest.mark.parametrize(
+    "base_v,head_v,changed",
+    [
+        # a backfill: modules added, every other key equal
+        ({"sha256": "a" * 64}, {"sha256": "a" * 64, "modules": ["x"]}, False),
+        ({"modules": ["x"]}, {"modules": ["y"]}, True),
+        ({"sha256": "a" * 64}, {"sha256": "b" * 64, "modules": ["x"]}, True),
+        ({"modules": ["x"]}, {}, True),
+        # null modules is not a backfill
+        ({"sha256": "a" * 64}, {"sha256": "a" * 64, "modules": None}, True),
+    ],
+)
+def test_modules_immutability(base_v, head_v, changed):
+    base = _doc_with({"name": "1.0.0", **base_v})
+    head = _doc_with({"name": "1.0.0", **head_v})
+    problems = check.check_immutable(base, head)
+    assert any("pack-a 1.0.0 was changed" in p for p in problems) == changed
+    assert changed or problems == []
 
 
 def test_check_modules_mismatch():
@@ -257,10 +247,7 @@ def test_form_refuses_malformed_modules(modules):
 
 def test_form_refuses_modules_on_a_metapackage():
     meta = {
-        "name": "1.0.0",
-        "tar_url": ASSET,
-        "sha256": "a" * 64,
-        "plugin_api": 1,
+        **_form_entry(),
         "contents": [],
         "dependencies": [{"name": "pack-b", "version": "1.0.0"}],
         "modules": ["x"],
@@ -269,14 +256,6 @@ def test_form_refuses_modules_on_a_metapackage():
     assert any(
         "metapackage: modules must be absent" in p
         for p in check.check_form(doc, local=False)
-    )
-
-
-def test_null_modules_is_not_a_backfill():
-    base = _doc_with({"name": "1.0.0", "sha256": "a" * 64})
-    head = _doc_with({"name": "1.0.0", "sha256": "a" * 64, "modules": None})
-    assert any(
-        "pack-a 1.0.0 was changed" in p for p in check.check_immutable(base, head)
     )
 
 

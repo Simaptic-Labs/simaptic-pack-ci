@@ -3,7 +3,7 @@
     poetry -P empire run python ci/list_modules.py dist/<archive>.tar.gz
 
 Imports Empire, so it runs in Empire's environment. The package job captures
-the output for the publish job's ``publish_entry.py --modules-json``.
+the output for the publish job's ``publish_entry.py --modules``.
 """
 
 import json

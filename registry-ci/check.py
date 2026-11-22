@@ -260,7 +260,7 @@ def check_modules(head: dict, exported: dict) -> list[str]:
             out = exported.get(name, {}).get(version)
             if "modules" not in v or out is None:
                 continue
-            listed = sorted(v["modules"] or [])
+            listed = sorted(v["modules"])
             shipped = sorted(out.get("modules") or [])
             if listed != shipped:
                 problems.append(
@@ -271,7 +271,7 @@ def check_modules(head: dict, exported: dict) -> list[str]:
 
 
 def export_dry_run(
-    head_path: Path, plugins: list[str], empire: Path, base: dict | None = None
+    head_path: Path, plugins: list[str], empire: Path, base: dict
 ) -> list[str]:
     """(4) ``marketplace export --plugin <changed> --relative`` into a tmp dir.
     ``base`` (the base registry document) limits the ``modules`` check to the
@@ -324,7 +324,7 @@ def export_dry_run(
         for version in head.get(name, {})
         if version not in exported.get(name, {})
     ]
-    changed = changed_versions(_index(base or {}), head, plugins)
+    changed = changed_versions(_index(base), head, plugins)
     return problems + check_modules(changed, exported)
 
 
@@ -338,9 +338,7 @@ def run_checks(base_path, head_path, empire, *, local=False) -> list[str]:
     if problems:
         # Downloading assets for a registry that is already refused only adds noise.
         return problems
-    return export_dry_run(
-        Path(head_path), changed_plugins(base, head), empire, base=base
-    )
+    return export_dry_run(Path(head_path), changed_plugins(base, head), empire, base)
 
 
 def main(argv: list[str] | None = None) -> int:

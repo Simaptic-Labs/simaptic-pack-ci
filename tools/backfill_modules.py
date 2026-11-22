@@ -16,6 +16,7 @@ that first and refuses otherwise. Nothing is written unless every version
 verified.
 """
 
+import functools
 import hashlib
 import os
 import subprocess
@@ -29,11 +30,13 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ci"))
 
+from ci_common import CIError, report  # noqa: E402
 from gh_api import GhApi, GhApiError  # noqa: E402
 
 
-class BackfillError(Exception):
-    pass
+@functools.cache
+def _client() -> GhApi:
+    return GhApi(_token())
 
 
 def _token() -> str:
@@ -47,7 +50,7 @@ def _token() -> str:
         check=False,
     )
     if out.returncode or not out.stdout.strip():
-        raise BackfillError("no token: set GH_TOKEN or run gh auth login")
+        raise CIError("no token: set GH_TOKEN or run gh auth login")
     return out.stdout.strip()
 
 
@@ -57,7 +60,7 @@ def default_fetch(url: str) -> bytes:
     if urllib.parse.urlparse(url).scheme == "file":
         with urllib.request.urlopen(url) as resp:  # noqa: S310 - file:// only
             return resp.read()
-    return GhApi(_token()).download(url)
+    return _client().download(url)
 
 
 def backfill(path: Path, fetch=default_fetch) -> int:
@@ -70,7 +73,7 @@ def backfill(path: Path, fetch=default_fetch) -> int:
     text = path.read_text(encoding="utf-8")
     doc = yaml.safe_load(text)
     if yaml.safe_dump(doc, sort_keys=False) != text:
-        raise BackfillError(
+        raise CIError(
             f"{path}: yaml.safe_dump(sort_keys=False) does not reproduce the "
             "file byte-for-byte, so a rewrite would not be a minimal edit"
         )
@@ -83,10 +86,10 @@ def backfill(path: Path, fetch=default_fetch) -> int:
             try:
                 data = fetch(v["tar_url"])
             except (GhApiError, OSError) as e:
-                raise BackfillError(f"{label}: download failed: {e}") from e
+                raise CIError(f"{label}: download failed: {e}") from e
             digest = hashlib.sha256(data).hexdigest()
             if digest != v["sha256"]:
-                raise BackfillError(
+                raise CIError(
                     f"{label}: sha256 {digest} does not match the entry {v['sha256']}"
                 )
             with tempfile.TemporaryDirectory() as tmp:
@@ -106,7 +109,8 @@ def backfill(path: Path, fetch=default_fetch) -> int:
             v.update(rebuilt)
             changed += 1
             print(f"{label}: {len(ids)} modules")
-    path.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
+    if changed:
+        path.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
     return changed
 
 
@@ -117,9 +121,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         n = backfill(Path(args[0]))
-    except BackfillError as e:
-        print(f"error: {e}", file=sys.stderr)
-        return 1
+    except CIError as e:
+        return report([str(e)])
     print(f"{n} versions changed")
     return 0
 

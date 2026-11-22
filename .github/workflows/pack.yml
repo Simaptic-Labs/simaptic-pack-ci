@@ -732,9 +732,8 @@ jobs:
           VERSION: ${{ needs.package.outputs.version }}
           MODULES: ${{ needs.package.outputs.modules }}
         run: |
-          printf '%s' "$MODULES" > modules.json
           python ci/ci/publish_entry.py --asset-url "$ASSET_URL" --sha256 "$SHA256" \
-            --modules-json modules.json \
+            --modules "$MODULES" \
             --pack-yaml pack-repo/pack/plugin.yaml --registry registry/registry.yaml
           name=$(basename "$GITHUB_REPOSITORY")
           branch="pack/$name-$VERSION"

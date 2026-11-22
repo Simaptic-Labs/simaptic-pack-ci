@@ -94,7 +94,7 @@ def test_backfill_adds_modules_to_content_versions_only(tmp_path):
 def test_sha_mismatch_raises_and_leaves_file_untouched(tmp_path):
     path = registry(tmp_path, sha="0" * 64)
     original = path.read_bytes()
-    with pytest.raises(backfill.BackfillError, match="sha256"):
+    with pytest.raises(backfill.CIError, match="sha256"):
         backfill.backfill(path)
     assert path.read_bytes() == original
 
@@ -103,7 +103,7 @@ def test_refuses_a_file_safe_dump_would_reformat(tmp_path):
     path = registry(tmp_path)
     path.write_text(path.read_text().replace("description: d", "description: 'd'"))
     original = path.read_bytes()
-    with pytest.raises(backfill.BackfillError, match="byte-for-byte"):
+    with pytest.raises(backfill.CIError, match="byte-for-byte"):
         backfill.backfill(path)
     assert path.read_bytes() == original
 
@@ -115,7 +115,7 @@ def test_a_failed_download_is_a_backfill_error(tmp_path):
     def fetch(url):
         raise backfill.GhApiError(404, url, "gone")
 
-    with pytest.raises(backfill.BackfillError, match=r"pack 1\.0\.0: download failed"):
+    with pytest.raises(backfill.CIError, match=r"pack 1\.0\.0: download failed"):
         backfill.backfill(path, fetch=fetch)
     assert path.read_bytes() == original
 

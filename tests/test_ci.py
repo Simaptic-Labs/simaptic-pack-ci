@@ -443,21 +443,19 @@ def test_add_entry_omits_empty_modules(modules):
     assert "modules" not in entry
 
 
-@pytest.mark.parametrize("text", ['{"a": 1}', '["a", ""]', '["a", 1]', "not json", ""])
-def test_publish_entry_refuses_bad_modules_json(pack, registry, tmp_path, capsys, text):
-    modules = tmp_path / "modules.json"
-    modules.write_text(text)
-    args = ["--asset-url", ASSET, "--sha256", SHA, "--modules-json", str(modules),
+def _publish_args(pack, registry, *extra):
+    return ["--asset-url", ASSET, "--sha256", SHA, *extra,
             "--pack-yaml", str(pack / "pack/plugin.yaml"), "--registry", str(registry)]
-    assert publish_entry.main(args) == 1
+
+
+@pytest.mark.parametrize("text", ['{"a": 1}', '["a", ""]', '["a", 1]', "not json", ""])
+def test_publish_entry_refuses_bad_modules_json(pack, registry, capsys, text):
+    assert publish_entry.main(_publish_args(pack, registry, "--modules", text)) == 1
     assert yaml.safe_load(registry.read_text()) == {}
 
 
-def test_publish_entry_reads_modules_json(pack, registry, tmp_path):
-    modules = tmp_path / "modules.json"
-    modules.write_text('["a_b", "c_d"]')
-    args = ["--asset-url", ASSET, "--sha256", SHA, "--modules-json", str(modules),
-            "--pack-yaml", str(pack / "pack/plugin.yaml"), "--registry", str(registry)]
+def test_publish_entry_reads_modules_json(pack, registry):
+    args = _publish_args(pack, registry, "--modules", '["a_b", "c_d"]')
     assert publish_entry.main(args) == 0
     entry = yaml.safe_load(registry.read_text())["plugins"][0]["versions"][0]
     assert entry["modules"] == ["a_b", "c_d"]
