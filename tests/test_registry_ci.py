@@ -231,6 +231,14 @@ def test_check_modules_order_insensitive_and_empty_export_ok():
     assert check.check_modules(empty, {"pack-a": {"1.0.0": {"name": "1.0.0"}}}) == []
 
 
+def test_check_modules_skips_a_version_the_export_missed():
+    # export_dry_run already says "was not exported"; a second "ships []"
+    # error would point at the archive's contents instead.
+    head = {"pack-a": {"1.0.0": {"name": "1.0.0", "modules": ["x"]}}}
+    assert check.check_modules(head, {}) == []
+    assert check.check_modules(head, {"pack-a": {}}) == []
+
+
 def test_form_and_schema_accept_a_modules_list():
     doc = document(("pack-a", [{**_form_entry(), "modules": ["x", "y"]}]))
     assert check.check_form(doc, local=False) == []

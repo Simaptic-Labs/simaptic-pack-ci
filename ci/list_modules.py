@@ -16,7 +16,7 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) != 1:
         print("usage: list_modules.py <archive>", file=sys.stderr)
         return 2
-    from empire.server.core.plugin_validation import module_ids_in_tar
+    from empire.server.core.plugin_validation import module_ids_in_tar  # noqa: PLC0415
 
     print(json.dumps(module_ids_in_tar(Path(args[0])), separators=(",", ":")))
     return 0

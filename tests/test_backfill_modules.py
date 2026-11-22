@@ -106,3 +106,49 @@ def test_refuses_a_file_safe_dump_would_reformat(tmp_path):
     with pytest.raises(backfill.BackfillError, match="byte-for-byte"):
         backfill.backfill(path)
     assert path.read_bytes() == original
+
+
+def test_a_failed_download_is_a_backfill_error(tmp_path):
+    path = registry(tmp_path)
+    original = path.read_bytes()
+
+    def fetch(url):
+        raise backfill.GhApiError(404, url, "gone")
+
+    with pytest.raises(backfill.BackfillError, match=r"pack 1\.0\.0: download failed"):
+        backfill.backfill(path, fetch=fetch)
+    assert path.read_bytes() == original
+
+
+def test_a_pack_with_no_modules_is_left_without_the_key(tmp_path):
+    # publish_entry omits an empty ``modules``, so backfill must too, or every
+    # such release would look like it still needs a backfill.
+    path = registry(tmp_path)
+    tar = tmp_path / "p.tar.gz"
+    old = yaml.safe_load(path.read_text())["plugins"][0]["versions"][0]["sha256"]
+    path.write_text(path.read_text().replace(old, make_pack(tar, ids=())))
+    original = path.read_bytes()
+    assert backfill.backfill(path) == 0
+    assert path.read_bytes() == original
+
+
+def test_reads_and_writes_the_registry_as_utf8(tmp_path, monkeypatch):
+    # The locale's encoding is not UTF-8 everywhere (LANG=C, Windows cp1252).
+    path = registry(tmp_path)
+    seen = []
+    read, write = Path.read_text, Path.write_text
+
+    def read_text(self, *a, **k):
+        if self == path:
+            seen.append(("read", k.get("encoding")))
+        return read(self, *a, **k)
+
+    def write_text(self, *a, **k):
+        if self == path:
+            seen.append(("write", k.get("encoding")))
+        return write(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    monkeypatch.setattr(Path, "write_text", write_text)
+    backfill.backfill(path)
+    assert seen == [("read", "utf-8"), ("write", "utf-8")]

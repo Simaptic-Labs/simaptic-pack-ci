@@ -29,6 +29,8 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ci"))
 
+from gh_api import GhApi, GhApiError  # noqa: E402
+
 
 class BackfillError(Exception):
     pass
@@ -55,8 +57,6 @@ def default_fetch(url: str) -> bytes:
     if urllib.parse.urlparse(url).scheme == "file":
         with urllib.request.urlopen(url) as resp:  # noqa: S310 - file:// only
             return resp.read()
-    from gh_api import GhApi  # noqa: PLC0415
-
     return GhApi(_token()).download(url)
 
 
@@ -67,7 +67,7 @@ def backfill(path: Path, fetch=default_fetch) -> int:
     )
 
     path = Path(path)
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     doc = yaml.safe_load(text)
     if yaml.safe_dump(doc, sort_keys=False) != text:
         raise BackfillError(
@@ -80,7 +80,10 @@ def backfill(path: Path, fetch=default_fetch) -> int:
             if "modules" in v or "modules" not in (v.get("contents") or []):
                 continue
             label = f"{plugin['name']} {v['name']}"
-            data = fetch(v["tar_url"])
+            try:
+                data = fetch(v["tar_url"])
+            except (GhApiError, OSError) as e:
+                raise BackfillError(f"{label}: download failed: {e}") from e
             digest = hashlib.sha256(data).hexdigest()
             if digest != v["sha256"]:
                 raise BackfillError(
@@ -90,6 +93,9 @@ def backfill(path: Path, fetch=default_fetch) -> int:
                 archive = Path(tmp) / "pack.tar.gz"
                 archive.write_bytes(data)
                 ids = module_ids_in_tar(archive)
+            if not ids:
+                # publish_entry omits an empty ``modules``; match it.
+                continue
             # Rebuild the version so ``modules`` sits right after ``contents``.
             rebuilt = {}
             for key, value in v.items():
@@ -100,7 +106,7 @@ def backfill(path: Path, fetch=default_fetch) -> int:
             v.update(rebuilt)
             changed += 1
             print(f"{label}: {len(ids)} modules")
-    path.write_text(yaml.safe_dump(doc, sort_keys=False))
+    path.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
     return changed
 
 

@@ -54,6 +54,8 @@ def test_prints_sorted_module_ids_and_skips_templates(tmp_path, capsys):
 
 
 def test_pack_without_modules_dir_prints_empty_list(tmp_path, capsys):
-    archive = _tar(tmp_path / "meta.tar.gz", {"plugin.yaml": "name: M\nversion: 1.0.0\n"})
+    archive = _tar(
+        tmp_path / "meta.tar.gz", {"plugin.yaml": "name: M\nversion: 1.0.0\n"}
+    )
     assert list_modules.main([str(archive)]) == 0
     assert capsys.readouterr().out.strip() == "[]"

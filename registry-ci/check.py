@@ -252,16 +252,16 @@ def changed_versions(
 def check_modules(head: dict, exported: dict) -> list[str]:
     """(4b) A version's ``modules`` equals what the export computed from its
     archive. Both arguments are ``{plugin: {version: entry}}`` (see ``_index``);
-    an exported entry without ``modules`` ships none."""
+    an exported entry without ``modules`` ships none. A version missing from
+    the export is skipped: ``export_dry_run`` already reports it."""
     problems = []
     for name, versions in head.items():
         for version, v in versions.items():
-            if "modules" not in v:
+            out = exported.get(name, {}).get(version)
+            if "modules" not in v or out is None:
                 continue
             listed = sorted(v["modules"] or [])
-            shipped = sorted(
-                exported.get(name, {}).get(version, {}).get("modules") or []
-            )
+            shipped = sorted(out.get("modules") or [])
             if listed != shipped:
                 problems.append(
                     f"modules: {name} {version} lists {listed}, "
