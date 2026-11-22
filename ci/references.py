@@ -151,6 +151,10 @@ def location_conflicts(modules: list[tuple[str, dict]]) -> list[str]:
 def tracked_dll_problems(repo: Path, modules: list[tuple[str, dict]]) -> list[str]:
     source_dir = plugin_config(repo).get("module_source_dir") or "module_source"
     com = f"pack/{source_dir}/references/com/"
+    # Only the C# areas hold reference assemblies; a .dll elsewhere in
+    # module_source is a module payload (e.g. invoke_ntsd's ntsdexts_x64.dll).
+    # Same scope as package.check_no_binaries.
+    csharp_areas = (f"pack/{source_dir}/csharp/", f"pack/{source_dir}/references/")
     committed = {}
     for _, raw in modules:
         for entry in pinned_references(raw):
@@ -163,7 +167,7 @@ def tracked_dll_problems(repo: Path, modules: list[tuple[str, dict]]) -> list[st
                 committed[f"pack/{source_dir}/references/{entry['Location']}"] = entry
     problems = []
     for path in tracked_files(repo):
-        if not path.lower().endswith(".dll"):
+        if not path.lower().endswith(".dll") or not path.startswith(csharp_areas):
             continue
         if not path.startswith(com):
             problems.append(
