@@ -11,6 +11,9 @@
 4. No ``.py`` under ``pack/`` other than in ``module_source/`` or paired with a
    same-named module YAML (it would count as server Python,
    ``plugin_content.py``).
+5. A pack that ships a ``language: bof`` module declares ``csharp-core`` in its
+   ``plugin.yaml`` ``dependencies`` (any range): .NET agents run every BOF through
+   the RunCOFF loader that pack ships. csharp-core itself is exempt.
 """
 
 import argparse
@@ -25,7 +28,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import provenance  # noqa: E402
 import references  # noqa: E402
 
-from ci_common import CIError, load_yaml, pack_root, read_lock, report  # noqa: E402
+from ci_common import (  # noqa: E402
+    CIError,
+    load_yaml,
+    pack_root,
+    plugin_config,
+    read_lock,
+    report,
+)
 
 SKIPPED = "an install skips this module"
 SOURCE_EXTENSIONS = frozenset(
@@ -49,6 +59,7 @@ SOURCE_EXTENSIONS = frozenset(
     }
 )
 MAX_LITERAL = 300
+RUNCOFF_PACK = "csharp-core"
 
 
 def plugin_validate(repo: Path, empire: Path) -> list[str]:
@@ -196,6 +207,38 @@ def check_python(repo: Path, root: Path, modules: Path, source_dir: Path) -> lis
     return problems
 
 
+def check_bof_dependency(repo: Path, root: Path, modules: Path) -> list[str]:
+    """Rule 5: a pack with BOF modules declares the csharp-core dependency."""
+    bofs = []
+    for path in _module_yamls(modules):
+        try:
+            doc = load_yaml(path)
+        except CIError:
+            continue  # check_sources reports it
+        if isinstance(doc, dict) and str(doc.get("language", "")).lower() == "bof":
+            bofs.append(path.relative_to(repo).as_posix())
+    if not bofs:
+        return []
+    try:
+        config = plugin_config(repo)
+    except CIError as e:
+        return [str(e)]
+    if config.get("name") == RUNCOFF_PACK:
+        return []
+    deps = config.get("dependencies") or []
+    if isinstance(deps, list) and any(
+        isinstance(d, dict) and d.get("name") == RUNCOFF_PACK for d in deps
+    ):
+        return []
+    shown = bofs[0] if len(bofs) == 1 else f"{bofs[0]} and {len(bofs) - 1} more"
+    return [
+        f"{root.relative_to(repo).as_posix()}/plugin.yaml: the pack ships BOF "
+        f"modules ({shown}) but does not declare the {RUNCOFF_PACK} dependency; "
+        f".NET agents run BOFs through its RunCOFF loader. Add "
+        f"{{name: {RUNCOFF_PACK}, version: '>=1.1.0'}} to dependencies"
+    ]
+
+
 def check_references(repo: Path, modules: Path) -> list[str]:
     problems, loaded = [], []
     for path in _module_yamls(modules):
@@ -236,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
         problems += check_sources(repo, modules, source_dir, empire)
         problems += check_python(repo, root, modules, source_dir)
         problems += check_references(repo, modules)
+        problems += check_bof_dependency(repo, root, modules)
     else:
         problems.append("pack/modules is not a directory")
     # BOF packs vendor upstream C under src/, C# packs library source under
