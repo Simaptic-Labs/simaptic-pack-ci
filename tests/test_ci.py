@@ -223,6 +223,56 @@ def test_bof_path_that_does_not_resolve_fails_validate(pack, capsys):
     assert "bof.x86" in capsys.readouterr().err
 
 
+def _add_bof_module(pack):
+    (pack / MODULES / "abof.yaml").write_text(
+        "name: abof\nlanguage: bof\nbof:\n  x86: ''\n  x64: cifix/a.x64.o\n"
+    )
+
+
+def _set_plugin_yaml(pack, **fields):
+    path = pack / "pack/plugin.yaml"
+    config = yaml.safe_load(path.read_text())
+    config.update(fields)
+    path.write_text(yaml.safe_dump(config))
+
+
+def _bof_dependency_problems(pack):
+    root = pack / "pack"
+    return validate.check_bof_dependency(pack, root, root / "modules")
+
+
+def test_bof_pack_without_csharp_core_dependency_fails(pack):
+    _add_bof_module(pack)
+    problems = _bof_dependency_problems(pack)
+    assert len(problems) == 1
+    assert "csharp-core" in problems[0]
+    assert "abof.yaml" in problems[0]
+
+
+def test_bof_pack_with_csharp_core_dependency_passes(pack):
+    _add_bof_module(pack)
+    _set_plugin_yaml(
+        pack, dependencies=[{"name": "csharp-core", "version": ">=1.1.0"}]
+    )
+    assert _bof_dependency_problems(pack) == []
+
+
+def test_bof_pack_with_other_dependencies_only_fails(pack):
+    _add_bof_module(pack)
+    _set_plugin_yaml(pack, dependencies=[{"name": "csharp-ghostpack"}])
+    assert len(_bof_dependency_problems(pack)) == 1
+
+
+def test_pack_without_bof_modules_needs_no_csharp_core(pack):
+    assert _bof_dependency_problems(pack) == []
+
+
+def test_csharp_core_itself_needs_no_csharp_core_dependency(pack):
+    _add_bof_module(pack)
+    _set_plugin_yaml(pack, name="csharp-core")
+    assert _bof_dependency_problems(pack) == []
+
+
 # --- drift ----------------------------------------------------------------
 
 
