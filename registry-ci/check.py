@@ -163,12 +163,13 @@ def check_form(head: dict, *, local: bool) -> list[str]:
                 problems.append(f"{label} modules must be a list of non-empty strings")
             elif not contents:
                 problems.append(f"{label} is a metapackage: modules must be absent")
-            elif is_content_pack and "modules" not in contents:
+            elif "modules" not in contents:
                 problems.append(f"{label} lists modules but contents has no modules")
         deps = v.get("dependencies") or []
         if deps and not is_content_pack:
-            if contents:
-                problems.append(f"{label} is a metapackage: contents must be empty")
+            # Past the `continue` above, falsy `is_content_pack` means `contents`
+            # is empty here, so a metapackage with non-empty `contents` is
+            # already impossible: just check the pins.
             for dep in deps:
                 if not isinstance(dep, dict) or not EXACT_PIN.fullmatch(
                     str(dep.get("version") or "")

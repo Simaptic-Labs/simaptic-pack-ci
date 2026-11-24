@@ -22,12 +22,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-import yaml
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import validate  # noqa: E402
-from ci_common import plugin_id, report  # noqa: E402
+from ci_common import load_yaml, plugin_id, report  # noqa: E402
 
 
 def _plugin_dir(root: Path) -> Path:
@@ -86,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         problems = validate.plugin_validate(Path(tmp), empire)
     if problems:
         return report(problems)
-    config = yaml.safe_load((plugin_dir / "plugin.yaml").read_text(encoding="utf-8"))
+    config = load_yaml(plugin_dir / "plugin.yaml")
     problems = _compile_problems(plugin_dir)
     if problems:
         return report(problems)
