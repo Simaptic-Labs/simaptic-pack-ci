@@ -44,6 +44,22 @@ exactly the pinned commit. Dependabot and the sync PRs bump the pin in each pack
 `package` runs after `validate`, `drift`, `generate` and `metadata` pass, and after
 `csharp-build` passes or is skipped.
 
+### Plugin packs
+
+A plugin pack sets `main` in `pack/plugin.yaml` and has no `modules_dir`. The
+caller passes `plugin-pack: true` to `pack.yml`, which then:
+
+- skips `drift` and `generate`;
+- runs `validate` with `--plugin`;
+- lets `package` proceed with those two jobs skipped (and requires `pin` to have
+  succeeded), then proves the extracted tarball with `ci/prove_plugin.py`
+  (`plugin validate` plus an import of `main`) instead of `generate.py`.
+
+With `plugin-pack: false` the job graph and steps are those of a module pack.
+`pack.yml` runs none of the pack's own tests, so the pack's `ci.yml` must call it
+(with `release` off) and run them itself. A new pack's first registry PR is left
+for a human to merge.
+
 ### C# library source and the engine's bundled copy
 
 The Empire-Compiler release core pins still ships its own

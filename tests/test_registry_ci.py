@@ -259,6 +259,58 @@ def test_form_refuses_modules_on_a_metapackage():
     )
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"contents": ["main"]},
+        {"contents": ["main", "modules"], "modules": ["x"]},
+        {"contents": ["parsers"]},
+        {
+            "contents": ["main"],
+            "dependencies": [{"name": "csharp-core", "version": ">=1.0.0"}],
+        },
+    ],
+)
+def test_form_accepts_plugin_contents(extra):
+    doc = document(("pack-a", [{**_form_entry(), **extra}]))
+    assert check.check_form(doc, local=False) == []
+
+
+def test_form_refuses_modules_without_modules_contents():
+    entry = {**_form_entry(), "contents": ["main"], "modules": ["x"]}
+    doc = document(("pack-a", [entry]))
+    assert any("modules" in p for p in check.check_form(doc, local=False))
+
+
+@pytest.mark.parametrize("contents", [["bogus"], ["main", "main"]])
+def test_form_refuses_bad_contents(contents):
+    doc = document(("pack-a", [{**_form_entry(), "contents": contents}]))
+    assert any("contents" in p for p in check.check_form(doc, local=False))
+
+
+def test_form_reports_only_the_contents_problem_for_invalid_contents():
+    entry = {
+        **_form_entry(),
+        "contents": ["bogus"],
+        "dependencies": [{"name": "pack-b", "version": ">=1.0.0"}],
+    }
+    problems = check.check_form(document(("pack-a", [entry])), local=False)
+    assert len(problems) == 1
+    assert "contents must be a subset of main, modules, parsers" in problems[0]
+
+
+def test_form_unhashable_contents_item_is_a_problem_not_a_crash():
+    entry = {**_form_entry(), "contents": [["main"]]}
+    problems = check.check_form(document(("pack-a", [entry])), local=False)
+    assert len(problems) == 1
+    assert "contents must be a subset of main, modules, parsers" in problems[0]
+
+
+def test_form_refuses_empty_contents_without_dependencies():
+    doc = document(("pack-a", [{**_form_entry(), "contents": []}]))
+    assert any("needs contents" in p for p in check.check_form(doc, local=False))
+
+
 def test_modules_backfill_passes_the_gate(tmp_path, capsys):
     plain = entry(tmp_path, "pack-a", module_ids=["x", "y"])
     base_doc = document(("pack-a", [plain]))
@@ -423,7 +475,7 @@ def test_subdirectory_and_missing_contents_fail(reg, capsys):
     assert run(tmp_path, base, head, "--local-rehearsal") == 1
     err = capsys.readouterr().err
     assert "subdirectory" in err
-    assert "contents: [modules]" in err
+    assert "needs contents" in err
 
 
 def test_metapackage_pin_with_registry_key_fails(reg, capsys):
@@ -695,6 +747,77 @@ def test_published_content_pack_without_dependencies_has_no_key(tmp_path, capsys
         capsys,
     )
     assert "dependencies" not in entry
+
+
+def test_published_plugin_pack_entry_has_main_contents(tmp_path, capsys):
+    _, entry = _publish_single(
+        tmp_path,
+        {"name": "agent-c", "version": "1.0.0", "main": "plugin.py", "plugin_api": 1},
+        capsys,
+    )
+    assert entry["contents"] == ["main"]
+    assert "modules" not in entry
+
+
+def test_published_plugin_pack_entry_passes_check_form(tmp_path, capsys):
+    doc, _ = _publish_single(
+        tmp_path,
+        {"name": "agent-c", "version": "1.0.0", "main": "plugin.py", "plugin_api": 1},
+        capsys,
+    )
+    assert check.check_form(doc, local=False) == []
+
+
+def test_published_plugin_pack_with_dependencies_is_not_a_metapackage(tmp_path, capsys):
+    deps = [{"name": "csharp-core", "version": ">=1.0.0"}]
+    _, entry = _publish_single(
+        tmp_path,
+        {
+            "name": "agent-c",
+            "version": "1.0.0",
+            "main": "plugin.py",
+            "plugin_api": 1,
+            "dependencies": deps,
+        },
+        capsys,
+    )
+    assert entry["contents"] == ["main"]
+    assert entry["dependencies"] == deps
+
+
+def test_published_main_and_modules_pack(tmp_path):
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    (pack / "plugin.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "name": "mixed",
+                "version": "1.0.0",
+                "main": "plugin.py",
+                "modules_dir": "modules",
+            }
+        )
+    )
+    registry = tmp_path / "registry.yaml"
+    publish = _load("publish_entry_mod", ROOT / "ci/publish_entry.py")
+    code = publish.main(
+        [
+            "--asset-url",
+            ASSET,
+            "--sha256",
+            "a" * 64,
+            "--pack-yaml",
+            str(pack / "plugin.yaml"),
+            "--registry",
+            str(registry),
+            "--modules",
+            '["x"]',
+        ]
+    )
+    assert code == 0
+    entry = yaml.safe_load(registry.read_text())["plugins"][0]["versions"][0]
+    assert entry["contents"] == ["main", "modules"]
+    assert entry["modules"] == ["x"]
 
 
 def test_bof_pack_in_registry_empire_default_entry_ok(reg, capsys):

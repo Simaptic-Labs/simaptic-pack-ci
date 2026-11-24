@@ -1,0 +1,753 @@
+name: Pack CI
+# Reusable workflow for the module pack repositories (spec R3). Callers pin it
+# by full commit SHA; the jobs check out their helper scripts at that same SHA
+# (read back from the caller's own `uses:` line), so a pack's CI is exactly the
+# pinned commit. Credentials: a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner
+# BC-SECURITY). Each job mints a short-lived, least-privilege installation token
+# with actions/create-github-app-token. GITHUB_TOKEN is never used cross-repo.
+# Jobs that run pack-supplied code (validate, generate) hold the token only as a
+# step output: it is used command-scoped for the Empire clone, never written to
+# $GITHUB_ENV or a persisted remote, and the scrub step runs before pack code.
+on:
+  workflow_call:
+    inputs:
+      empire-ref:
+        description: Empire-Sponsors branch or tag to test against (v8 until 8.0
+          ships).
+        type: string
+        default: v8
+      release:
+        description: Package, upload and open the registry PR (tag v* only).
+        type: boolean
+        default: false
+      build-bofs:
+        description: Build the pack's BOFs with MinGW. Set by BOF pack repos; PS
+          and Python packs leave it off.
+        type: boolean
+        default: false
+      build-csharp:
+        description: Compile the pack's C# modules against its own library source
+          with the engine Empire pins (bundled copies hidden). Set by C# pack repos.
+        type: boolean
+        default: false
+      skip-publish:
+        description: Skip the registry PR after a release. Use for first-release
+          smoke tests so the dry-run does not noise the registry.
+        type: boolean
+        default: false
+    secrets:
+      CI_APP_ID:
+        required: false
+      CI_APP_PRIVATE_KEY:
+        required: false
+permissions:
+  contents: read
+jobs:
+  pin:
+    name: Resolve the pinned empire-pack-ci SHA
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Read the SHA from the caller's uses line
+        id: pin
+        run: |
+          # github.workflow_ref is "<owner>/<repo>/.github/workflows/<file>@<ref>"
+          # for the caller's workflow, which holds the `uses: ...pack.yml@<sha>` line.
+          file=".github/workflows/$(basename "${GITHUB_WORKFLOW_REF%%@*}")"
+          sha=$(grep -E '^[[:space:]]*uses:[[:space:]]*BC-SECURITY/empire-pack-ci/\.github/workflows/pack\.yml@[0-9a-f]{40}[[:space:]]*(#.*)?$' "$file" \
+            | head -n1 | sed -E 's/.*@([0-9a-f]{40}).*/\1/')
+          [ -n "$sha" ] || { echo "::error::$file must pin empire-pack-ci by full commit SHA"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+  bof-build:
+    name: Build BOFs with MinGW
+    if: ${{ inputs.build-bofs }}
+    runs-on: ubuntu-latest
+    needs: pin
+    steps:
+      - name: Check out the pack
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install MinGW-w64 (x86_64 and i686, C and C++)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 \
+            g++-mingw-w64-x86-64 g++-mingw-w64-i686
+      - name: Record the MinGW toolchain and runner image
+        id: toolchain
+        run: |
+          mkdir -p bof-build-meta
+          {
+            echo "mingw-x64:     $(x86_64-w64-mingw32-gcc --version | head -n1)"
+            echo "mingw-x86:     $(i686-w64-mingw32-gcc --version | head -n1)"
+            echo "mingw-x64-c++: $(x86_64-w64-mingw32-g++ --version | head -n1)"
+            echo "mingw-x86-c++: $(i686-w64-mingw32-g++ --version | head -n1)"
+            echo "runner:        ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          } > bof-build-meta/bofs.toolchain
+      - name: make
+        run: make
+      - name: Collect built .o files and write the bofs manifest
+        run: |
+          # The manifest lists pack/-prefixed paths because package.py's
+          # --built-manifest expects pack-relative paths; it reads them
+          # unchanged.
+          find pack/module_source/bof -name '*.o' -print | sort > bof-build-meta/bofs.manifest
+          [ -s bof-build-meta/bofs.manifest ] \
+            || { echo "::error::make produced no .o files under pack/module_source/bof/"; exit 1; }
+          echo "::notice::Built $(wc -l < bof-build-meta/bofs.manifest) .o files"
+      - name: Upload built .o objects
+        uses: actions/upload-artifact@v4
+        with:
+          name: bof-build
+          path: pack/module_source/bof/**/*.o
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload the bof manifest and toolchain record
+        uses: actions/upload-artifact@v4
+        with:
+          name: bof-build-meta
+          # Sidecar metadata for the package job, kept OUTSIDE pack/ so it
+          # doesn't trip package.py's clean-tree check.
+          path: bof-build-meta/
+          if-no-files-found: error
+          retention-days: 7
+  csharp-build:
+    name: Compile C# modules against the pack's library source
+    if: ${{ inputs.build-csharp }}
+    runs-on: ubuntu-latest
+    needs: pin
+    steps:
+      - name: Check out the pack
+        uses: actions/checkout@v7
+        with:
+          path: pack-repo
+          persist-credentials: false
+      - name: Mint a token (read empire-pack-ci and Empire's config)
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: |
+            Empire-Sponsors
+            empire-pack-ci
+          permission-contents: read
+      - name: Check out empire-pack-ci at the pinned SHA
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/empire-pack-ci
+          ref: ${{ needs.pin.outputs.sha }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          path: ci
+      - name: Install MinGW-w64 (rebuilds the CS_COFFLoader beacon object)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Install PyYAML
+        run: python -m pip install pyyaml
+      - name: Read the engine release Empire pins
+        id: engine-ref
+        env:
+          TOKEN: ${{ steps.app-token.outputs.token }}
+          REF: ${{ inputs.empire-ref }}
+        run: |
+          echo "::add-mask::$TOKEN"
+          curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.raw" \
+            "https://api.github.com/repos/BC-SECURITY/Empire-Sponsors/contents/empire/server/config.yaml?ref=$REF" \
+            -o empire-config.yaml
+          python - >> "$GITHUB_OUTPUT" <<'PY'
+          import yaml
+          c = yaml.safe_load(open("empire-config.yaml"))["empire_compiler"]
+          print(f"repo={c['repo']}")
+          print(f"ref={c['ref']}")
+          PY
+      - name: Download the engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENGINE_REPO: ${{ steps.engine-ref.outputs.repo }}
+          ENGINE_REF: ${{ steps.engine-ref.outputs.ref }}
+        run: |
+          gh release download "$ENGINE_REF" --repo "$ENGINE_REPO" \
+            --pattern "EmpireCompiler-linux-x64-$ENGINE_REF.tgz" --dir engine-dl
+          mkdir engine
+          tar -xzf engine-dl/*.tgz -C engine
+      - name: Scrub credentials before pack content is compiled
+        uses: ./ci/.github/actions/scrub-credentials
+      - name: Fetch pinned reference assemblies
+        run: |
+          mkdir -p csharp-build-meta
+          python ci/ci/fetch_references.py pack-repo --manifest csharp-build-meta/references.manifest
+      - name: Upload fetched reference assemblies
+        uses: actions/upload-artifact@v4
+        with:
+          name: csharp-references
+          path: pack-repo/pack/module_source/references/nuget/
+          # Packs that pin no reference assemblies fetch nothing.
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Compile with the engine's bundled copies of the pack's libraries hidden
+        env:
+          RELEASE: ${{ inputs.release }}
+          ENGINE_REF: ${{ steps.engine-ref.outputs.ref }}
+        run: |
+          engine_dir=$(dirname "$(find engine -maxdepth 3 -type f -name EmpireCompiler | head -n1)")
+          [ -x "$engine_dir/EmpireCompiler" ] || { echo "::error::no EmpireCompiler in the engine release"; exit 1; }
+          mkdir -p csharp-build-meta
+          args=(pack-repo --engine "$engine_dir" --manifest engine.manifest
+            --prebuilt-manifest csharp-build-meta/csharp.manifest)
+          [ "$RELEASE" != true ] || args+=(--release)
+          python ci/ci/compile_csharp.py "${args[@]}"
+          { echo "ref: $ENGINE_REF"; cat engine.manifest; } > csharp-build-meta/engine.manifest
+          cat csharp-build-meta/engine.manifest
+      - name: Upload built prebuilt .exe files
+        uses: actions/upload-artifact@v4
+        with:
+          name: csharp-build
+          path: pack-repo/pack/module_source/csharp/prebuilt/
+          # Packs that declare no csharp.Prebuilt produce nothing here.
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload the engine record and prebuilt manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: csharp-build-meta
+          path: csharp-build-meta/
+          if-no-files-found: error
+          retention-days: 7
+  validate:
+    runs-on: ubuntu-latest
+    # bof-build / csharp-build may be skipped (other packs) or must have succeeded.
+    # `plugin validate` loads the modules, so it sees the built files too.
+    if: ${{ always() && (needs.bof-build.result == 'success' || needs.bof-build.result
+      == 'skipped') && (needs.csharp-build.result == 'success' || needs.csharp-build.result
+      == 'skipped') }}
+    needs: [pin, bof-build, csharp-build]
+    steps:
+      - name: Check out the pack
+        uses: actions/checkout@v7
+        with:
+          path: pack-repo
+          persist-credentials: false
+      - name: Restore built .o into the pack
+        if: ${{ inputs.build-bofs }}
+        uses: actions/download-artifact@v4
+        with:
+          name: bof-build
+          path: pack-repo/pack/module_source/bof
+      - name: Download the C# prebuilt manifest
+        if: ${{ inputs.build-csharp }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-build-meta
+          path: csharp-build-meta
+      - name: Check for built C# prebuilt files
+        id: csharp-prebuilt
+        if: ${{ inputs.build-csharp }}
+        run: |
+          if [ -s csharp-build-meta/csharp.manifest ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore built C# prebuilt .exe into the pack
+        if: ${{ inputs.build-csharp && steps.csharp-prebuilt.outputs.present == 'true'
+          }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-build
+          path: pack-repo/pack/module_source/csharp/prebuilt
+      - name: Check for fetched references
+        id: csharp-references
+        if: ${{ inputs.build-csharp }}
+        run: |
+          if [ -s csharp-build-meta/references.manifest ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore fetched reference assemblies
+        if: ${{ inputs.build-csharp && steps.csharp-references.outputs.present ==
+          'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-references
+          path: pack-repo/pack/module_source/references/nuget
+      - name: Mint a token (clone empire-pack-ci and Empire)
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: |
+            Empire-Sponsors
+            empire-pack-ci
+          permission-contents: read
+      - name: Check out empire-pack-ci at the pinned SHA
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/empire-pack-ci
+          ref: ${{ needs.pin.outputs.sha }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          path: ci
+          fetch-depth: 0
+      - name: Python and poetry
+        uses: ./ci/.github/actions/poetry
+      - name: Empire
+        uses: ./ci/.github/actions/empire
+        with:
+          ref: ${{ inputs.empire-ref }}
+          token: ${{ steps.app-token.outputs.token }}
+      - name: Scrub credentials before pack code runs
+        uses: ./ci/.github/actions/scrub-credentials
+      - name: Validate
+        run: poetry -P empire run python ci/ci/validate.py pack-repo --empire empire
+  drift:
+    runs-on: ubuntu-latest
+    needs: pin
+    steps:
+      - name: Check out the pack
+        uses: actions/checkout@v7
+        with:
+          path: pack-repo
+          persist-credentials: false
+      - name: Mint a token (clone empire-pack-ci)
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: empire-pack-ci
+          permission-contents: read
+      - name: Check out empire-pack-ci at the pinned SHA
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/empire-pack-ci
+          ref: ${{ needs.pin.outputs.sha }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          path: ci
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Install PyYAML
+        run: python -m pip install pyyaml
+      - name: Drift
+        run: python ci/ci/drift.py pack-repo --ci-repo ci
+  generate:
+    name: generate (${{ matrix.empire-ref }})
+    runs-on: ubuntu-latest
+    if: ${{ always() && (needs.bof-build.result == 'success' || needs.bof-build.result
+      == 'skipped') && (needs.csharp-build.result == 'success' || needs.csharp-build.result
+      == 'skipped') }}
+    needs: [pin, bof-build, csharp-build]
+    strategy:
+      fail-fast: false
+      matrix:
+        empire-ref: ['${{ inputs.empire-ref }}', latest-tag]
+    steps:
+      - name: Check out the pack
+        uses: actions/checkout@v7
+        with:
+          path: pack-repo
+          persist-credentials: false
+      - name: Restore built .o into the pack
+        if: ${{ inputs.build-bofs }}
+        uses: actions/download-artifact@v4
+        with:
+          name: bof-build
+          path: pack-repo/pack/module_source/bof
+      - name: Download the C# prebuilt manifest
+        if: ${{ inputs.build-csharp }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-build-meta
+          path: csharp-build-meta
+      - name: Check for built C# prebuilt files
+        id: csharp-prebuilt
+        if: ${{ inputs.build-csharp }}
+        run: |
+          if [ -s csharp-build-meta/csharp.manifest ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore built C# prebuilt .exe into the pack
+        if: ${{ inputs.build-csharp && steps.csharp-prebuilt.outputs.present == 'true'
+          }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-build
+          path: pack-repo/pack/module_source/csharp/prebuilt
+      - name: Check for fetched references
+        id: csharp-references
+        if: ${{ inputs.build-csharp }}
+        run: |
+          if [ -s csharp-build-meta/references.manifest ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore fetched reference assemblies
+        if: ${{ inputs.build-csharp && steps.csharp-references.outputs.present ==
+          'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-references
+          path: pack-repo/pack/module_source/references/nuget
+      - name: Mint a token (clone empire-pack-ci and Empire)
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: |
+            Empire-Sponsors
+            empire-pack-ci
+          permission-contents: read
+      - name: Check out empire-pack-ci at the pinned SHA
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/empire-pack-ci
+          ref: ${{ needs.pin.outputs.sha }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          path: ci
+          fetch-depth: 0
+      - name: Python and poetry
+        uses: ./ci/.github/actions/poetry
+      - name: Empire
+        id: empire
+        uses: ./ci/.github/actions/empire
+        with:
+          ref: ${{ matrix.empire-ref }}
+          token: ${{ steps.app-token.outputs.token }}
+      - name: Scrub credentials before pack code runs
+        if: steps.empire.outputs.skip != 'true'
+        uses: ./ci/.github/actions/scrub-credentials
+      - name: Generate against a checkout with core module_source removed
+        if: steps.empire.outputs.skip != 'true'
+        run: poetry -P empire run python ci/ci/generate.py pack-repo --empire empire
+          --prune
+  metadata:
+    runs-on: ubuntu-latest
+    needs: pin
+    steps:
+      - name: Check out the pack
+        uses: actions/checkout@v7
+        with:
+          path: pack-repo
+          persist-credentials: false
+      - name: Mint a token (clone empire-pack-ci and the registry)
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: |
+            empire-pack-ci
+            Empire-Plugin-Registry-Sponsors
+          permission-contents: read
+      - name: Check out empire-pack-ci at the pinned SHA
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/empire-pack-ci
+          ref: ${{ needs.pin.outputs.sha }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          path: ci
+          fetch-depth: 0
+      - name: Check out the registry (8.x)
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/Empire-Plugin-Registry-Sponsors
+          ref: 8.x
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          path: registry
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Install PyYAML
+        run: python -m pip install pyyaml
+      - name: Version and changelog checks (newer than the registry and the tag only
+          on a release)
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          args=()
+          if [ "$RELEASE" = true ]; then
+            [ -n "$TAG" ] || { echo "::error::a release runs on a v* tag"; exit 1; }
+            args+=(--release)
+          fi
+          [ -z "$TAG" ] || args+=(--tag "$TAG")
+          python ci/ci/metadata.py pack-repo --registry registry/registry.yaml "${args[@]}"
+  package:
+    # bof-build / csharp-build may be skipped (packs of other languages) or must
+    # have succeeded. The !cancelled() guard is required: without a status
+    # function, a skipped build would propagate the skip to this job despite the
+    # explicit checks.
+    if: >-
+      ${{ !cancelled() && inputs.release && needs.validate.result == 'success' &&
+      needs.drift.result == 'success' && needs.generate.result == 'success' && needs.metadata.result
+      == 'success' && (needs.bof-build.result == 'success' || needs.bof-build.result
+      == 'skipped') && (needs.csharp-build.result == 'success' || needs.csharp-build.result
+      == 'skipped') }}
+    runs-on: ubuntu-latest
+    needs: [pin, validate, drift, generate, metadata, bof-build, csharp-build]
+    outputs:
+      asset-url: ${{ steps.upload.outputs.asset-url }}
+      sha256: ${{ steps.build.outputs.sha256 }}
+      modules: ${{ steps.modules.outputs.json }}
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - name: Check out the pack
+        uses: actions/checkout@v7
+        with:
+          path: pack-repo
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Mint a token (release on this repo, read empire-pack-ci and Empire)
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: |
+            ${{ github.event.repository.name }}
+            empire-pack-ci
+            Empire-Sponsors
+          permission-contents: write
+      - name: Check out empire-pack-ci at the pinned SHA
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/empire-pack-ci
+          ref: ${{ needs.pin.outputs.sha }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          path: ci
+          fetch-depth: 0
+      - name: Export the marketplace token for Empire
+        env:
+          TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          echo "::add-mask::$TOKEN"
+          echo "EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
+      - name: Python and poetry
+        uses: ./ci/.github/actions/poetry
+      - name: Empire (for the prove step)
+        uses: ./ci/.github/actions/empire
+        with:
+          ref: ${{ inputs.empire-ref }}
+          token: ${{ steps.app-token.outputs.token }}
+      - name: Download built .o into the pack tree
+        if: ${{ inputs.build-bofs }}
+        uses: actions/download-artifact@v4
+        with:
+          name: bof-build
+          path: pack-repo/pack/module_source/bof
+      - name: Download the bof manifest and toolchain record
+        if: ${{ inputs.build-bofs }}
+        uses: actions/download-artifact@v4
+        with:
+          name: bof-build-meta
+          path: bof-build-meta
+      - name: Download the C# engine record and prebuilt manifest
+        if: ${{ inputs.build-csharp }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-build-meta
+          path: csharp-build-meta
+      - name: Check for built C# prebuilt files
+        id: csharp-prebuilt
+        if: ${{ inputs.build-csharp }}
+        run: |
+          if [ -s csharp-build-meta/csharp.manifest ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download built C# prebuilt .exe into the pack tree
+        if: ${{ inputs.build-csharp && steps.csharp-prebuilt.outputs.present == 'true'
+          }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-build
+          path: pack-repo/pack/module_source/csharp/prebuilt
+      - name: Check for fetched references
+        id: csharp-references
+        if: ${{ inputs.build-csharp }}
+        run: |
+          if [ -s csharp-build-meta/references.manifest ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore fetched reference assemblies
+        if: ${{ inputs.build-csharp && steps.csharp-references.outputs.present ==
+          'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-references
+          path: pack-repo/pack/module_source/references/nuget
+      - name: Build the source + BOF archive
+        id: build
+        env:
+          BUILD_BOFS: ${{ inputs.build-bofs }}
+          BUILD_CSHARP: ${{ inputs.build-csharp }}
+        run: |
+          args=(pack-repo --tag "$GITHUB_REF_NAME" --out dist)
+          # package.py takes one --built-manifest: concatenate the BOF, C#
+          # prebuilt and reference manifests (all list pack/-prefixed paths).
+          : > built.manifest
+          if [ "$BUILD_BOFS" = true ]; then
+            cat bof-build-meta/bofs.manifest >> built.manifest
+          fi
+          if [ "$BUILD_CSHARP" = true ]; then
+            cat csharp-build-meta/csharp.manifest >> built.manifest
+            cat csharp-build-meta/references.manifest >> built.manifest
+          fi
+          if [ -s built.manifest ]; then
+            args+=(--built-manifest built.manifest)
+          fi
+          poetry -P empire run python ci/ci/package.py "${args[@]}"
+          archive=$(ls dist/*.tar.gz)
+          echo "sha256=$(cut -d' ' -f1 "$archive.sha256")" >> "$GITHUB_OUTPUT"
+          echo "archive=$(basename "$archive")" >> "$GITHUB_OUTPUT"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - name: List the archive's module ids
+        id: modules
+        run: |
+          json=$(poetry -P empire run python ci/ci/list_modules.py "dist/${{ steps.build.outputs.archive }}")
+          echo "json=$json" >> "$GITHUB_OUTPUT"
+      - name: Prove the release tarball installs and generates every module
+        # Must run BEFORE "Upload to the private release": extract the
+        # just-built tarball into artifact/ and run generate against the
+        # extracted plugin root with --prune so the pack's files are the
+        # ones generated even before PR 5b lands. If this step fails, no
+        # GitHub release is created, so a broken artifact never ships.
+        run: |
+          mkdir -p artifact
+          tar -xzf "dist/${{ steps.build.outputs.archive }}" -C artifact
+          poetry -P empire run python ci/ci/generate.py artifact --empire empire --prune --artifact
+      - name: Upload to the private release
+        id: upload
+        working-directory: pack-repo
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          ARCHIVE: ${{ steps.build.outputs.archive }}
+          BUILD_BOFS: ${{ inputs.build-bofs }}
+        run: |
+          assets=("../dist/$ARCHIVE" "../dist/$ARCHIVE.sha256")
+          notes="Release $GITHUB_REF_NAME"
+          if [ "$BUILD_BOFS" = true ] && [ -f ../bof-build-meta/bofs.toolchain ]; then
+            # Record the MinGW toolchain and runner image that built this
+            # release's .o objects in the release notes. The registry entry
+            # pins the exact byte-identical archive by sha256; byte-for-byte
+            # reproducibility across runner images is not required.
+            notes="$(printf '%s\n\nBOF toolchain:\n\n```\n%s\n```\n' \
+              "$notes" "$(cat ../bof-build-meta/bofs.toolchain)")"
+          fi
+          if [ -f ../csharp-build-meta/engine.manifest ]; then
+            # The engine release every C# module in this pack compiled with,
+            # against the pack's own library source.
+            notes="$(printf '%s\n\nC# build:\n\n```\n%s\n```\n' \
+              "$notes" "$(cat ../csharp-build-meta/engine.manifest)")"
+          fi
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "$notes"
+          url=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" \
+            --jq ".assets[] | select(.name == \"$ARCHIVE\") | .url")
+          [ -n "$url" ] || { echo "::error::asset $ARCHIVE not found on the release"; exit 1; }
+          echo "asset-url=$url" >> "$GITHUB_OUTPUT"
+  publish:
+    # !cancelled() is required: package sits downstream of a possibly-skipped
+    # bof-build, and without a status function that skip propagates here.
+    if: >-
+      ${{ !cancelled() && inputs.release && !inputs.skip-publish && needs.package.result
+      == 'success' }}
+    runs-on: ubuntu-latest
+    needs: [pin, package]
+    steps:
+      - name: Check out the pack
+        uses: actions/checkout@v7
+        with:
+          path: pack-repo
+          persist-credentials: false
+      - name: Mint a token (open the registry PR)
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: BC-SECURITY
+          repositories: |
+            empire-pack-ci
+            Empire-Plugin-Registry-Sponsors
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Check out empire-pack-ci at the pinned SHA
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/empire-pack-ci
+          ref: ${{ needs.pin.outputs.sha }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          path: ci
+          fetch-depth: 0
+      - name: Export the marketplace token for Empire
+        env:
+          TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          echo "::add-mask::$TOKEN"
+          echo "EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
+      - name: Check out the registry (8.x)
+        uses: actions/checkout@v7
+        with:
+          repository: BC-SECURITY/Empire-Plugin-Registry-Sponsors
+          ref: 8.x
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          path: registry
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Install PyYAML
+        run: python -m pip install pyyaml
+      - name: Add the registry entry and open a PR on 8.x
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TOKEN: ${{ steps.app-token.outputs.token }}
+          ASSET_URL: ${{ needs.package.outputs.asset-url }}
+          SHA256: ${{ needs.package.outputs.sha256 }}
+          VERSION: ${{ needs.package.outputs.version }}
+          MODULES: ${{ needs.package.outputs.modules }}
+        run: |
+          python ci/ci/publish_entry.py --asset-url "$ASSET_URL" --sha256 "$SHA256" \
+            --modules "$MODULES" \
+            --pack-yaml pack-repo/pack/plugin.yaml --registry registry/registry.yaml
+          name=$(basename "$GITHUB_REPOSITORY")
+          branch="pack/$name-$VERSION"
+          # Push over HTTPS with command-scoped auth so no token persists in the
+          # registry clone's config; origin stays tokenless.
+          b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$b64"
+          cd registry
+          git config user.name "empire-pack-ci"
+          git config user.email "noreply@bc-security.org"
+          git checkout -b "$branch"
+          git commit -am "$name $VERSION"
+          git -c http.extraheader="AUTHORIZATION: basic $b64" push origin "$branch"
+          # Opened for review: nothing merges automatically.
+          gh pr create --repo BC-SECURITY/Empire-Plugin-Registry-Sponsors --base 8.x \
+            --head "$branch" --title "$name $VERSION" \
+            --body "Registry entry for $name $VERSION, from $GITHUB_REPOSITORY@$GITHUB_REF_NAME."

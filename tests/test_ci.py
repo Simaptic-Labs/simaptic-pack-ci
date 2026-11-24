@@ -19,15 +19,18 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
 
+import ci_common  # noqa: E402
 import drift  # noqa: E402
 import generate  # noqa: E402
 import metadata  # noqa: E402
 import package  # noqa: E402
+import prove_plugin  # noqa: E402
 import publish_entry  # noqa: E402
 import run_all  # noqa: E402
 import validate  # noqa: E402
 
 FIXTURE = ROOT / "tests/fixtures/pack-ok"
+PLUGIN_FIXTURE = ROOT / "tests/fixtures/plugin-ok"
 EMPIRE = Path(
     os.environ.get(
         "EMPIRE_CHECKOUT", ROOT.parent.parent / "Empire-Sponsors/blenny"
@@ -82,6 +85,18 @@ def pack(tmp_path, ci_repo):
 
 
 @pytest.fixture
+def plugin_pack(tmp_path):
+    """A fresh copy of plugin-ok as a git repo tagged v1.0.0."""
+    repo = tmp_path / "plugin-pack-repo"
+    shutil.copytree(PLUGIN_FIXTURE, repo)
+    git(repo, "init", "-q")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "fixture")
+    git(repo, "tag", "v1.0.0")
+    return repo
+
+
+@pytest.fixture
 def registry(tmp_path):
     path = tmp_path / "registry.yaml"
     path.write_text("{}\n")
@@ -100,6 +115,53 @@ def run_validate(pack):
 
 def run_drift(pack, ci_repo):
     return drift.main([str(pack), "--ci-repo", str(ci_repo[0])])
+
+
+def run_validate_plugin(pack):
+    return validate.main([str(pack), "--empire", str(EMPIRE), "--plugin"])
+
+
+# --- plugin packs ---------------------------------------------------------
+
+
+def test_pack_kind_plugin(plugin_pack):
+    assert ci_common.pack_kind(plugin_pack) == "plugin"
+
+
+def test_pack_kind_modules(pack):
+    assert ci_common.pack_kind(pack) == "modules"
+
+
+def test_pack_kind_main_and_modules_is_modules(pack):
+    edit(pack / "pack/plugin.yaml", "modules_dir:", "main: plugin.py\nmodules_dir:")
+    assert ci_common.pack_kind(pack) == "modules"
+
+
+@pytest.mark.slow
+@needs_empire
+def test_plugin_pack_validates_with_flag(plugin_pack, capsys):
+    assert run_validate_plugin(plugin_pack) == 0, capsys.readouterr().err
+
+
+@needs_empire
+def test_plugin_pack_without_flag_fails(plugin_pack, capsys):
+    assert run_validate(plugin_pack) == 1
+    assert "shared-sources.lock" in capsys.readouterr().err
+
+
+@needs_empire
+def test_module_pack_with_plugin_flag_fails(pack, capsys):
+    assert run_validate_plugin(pack) == 1
+    err = capsys.readouterr().err
+    assert "not a plugin pack" in err
+
+
+@pytest.mark.slow
+@needs_empire
+def test_plugin_flag_missing_main_file_fails(plugin_pack, capsys):
+    (plugin_pack / "pack/plugin.py").unlink()
+    assert run_validate_plugin(plugin_pack) == 1
+    assert "does not have a valid main file" in capsys.readouterr().err
 
 
 # --- pack-ok passes -------------------------------------------------------
@@ -599,3 +661,86 @@ def test_package_concatenates_references_manifest():
     run = _step("package", "Build the source + BOF archive")["run"]
     assert "csharp-build-meta/references.manifest" in run
     assert ">> built.manifest" in run.split("references.manifest", 1)[1].split("\n", 1)[0]
+
+
+# --- prove_plugin ---------------------------------------------------------
+
+
+def _extract_plugin(repo, tmp_path):
+    import tarfile
+
+    out = tmp_path / "out"
+    assert package.main([str(repo), "--tag", "v1.0.0", "--out", str(out)]) == 0
+    root = tmp_path / "extracted"
+    with tarfile.open(next(out.glob("*.tar.gz"))) as tar:
+        tar.extractall(root, filter="data")
+    return root
+
+
+def _prove(root):
+    return prove_plugin.main([str(root), "--empire", str(EMPIRE)])
+
+
+@pytest.mark.slow
+@needs_empire
+def test_prove_plugin_ok(plugin_pack, tmp_path, capsys):
+    assert _prove(_extract_plugin(plugin_pack, tmp_path)) == 0, capsys.readouterr().err
+
+
+@pytest.mark.slow
+@needs_empire
+def test_prove_plugin_import_error_fails(plugin_pack, tmp_path, capsys):
+    (plugin_pack / "pack/plugin.py").write_text("import does_not_exist_xyz\n")
+    git(plugin_pack, "commit", "-qam", "bad")
+    git(plugin_pack, "tag", "-f", "v1.0.0")
+    assert _prove(_extract_plugin(plugin_pack, tmp_path)) == 1
+    assert "does_not_exist_xyz" in capsys.readouterr().err
+
+
+@pytest.mark.slow
+@needs_empire
+def test_prove_plugin_no_main_class_fails(plugin_pack, tmp_path, capsys):
+    (plugin_pack / "pack/plugin.py").write_text("X = 1\n")
+    git(plugin_pack, "commit", "-qam", "bad")
+    git(plugin_pack, "tag", "-f", "v1.0.0")
+    assert _prove(_extract_plugin(plugin_pack, tmp_path)) == 1
+    assert "defines no Plugin class" in capsys.readouterr().err
+
+
+@pytest.mark.slow
+@needs_empire
+def test_prove_plugin_sibling_syntax_error_fails(plugin_pack, tmp_path, capsys):
+    (plugin_pack / "pack/helper.py").write_text("def broken(:\n")
+    git(plugin_pack, "add", "pack/helper.py")
+    git(plugin_pack, "commit", "-qm", "bad sibling")
+    git(plugin_pack, "tag", "-f", "v1.0.0")
+    assert _prove(_extract_plugin(plugin_pack, tmp_path)) == 1
+    assert "helper.py" in capsys.readouterr().err
+
+
+@pytest.mark.slow
+@needs_empire
+def test_prove_plugin_unreadable_py_is_reported_not_a_traceback(plugin_pack, tmp_path, capsys):
+    root = _extract_plugin(plugin_pack, tmp_path)
+    (root / "broken.py").symlink_to(root / "does_not_exist.py")
+    assert _prove(root) == 1
+    err = capsys.readouterr().err
+    assert "broken.py" in err
+    assert "Traceback" not in err
+
+
+@pytest.mark.slow
+@needs_empire
+def test_prove_plugin_unexpected_config_error_is_reported(
+    plugin_pack, tmp_path, capsys, monkeypatch
+):
+    root = _extract_plugin(plugin_pack, tmp_path)
+
+    def boom(path):
+        raise KeyError("name")
+
+    monkeypatch.setattr(prove_plugin, "load_yaml", boom)
+    assert _prove(root) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error: ")
+    assert "KeyError" in err
