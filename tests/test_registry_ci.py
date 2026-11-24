@@ -259,6 +259,40 @@ def test_form_refuses_modules_on_a_metapackage():
     )
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"contents": ["main"]},
+        {"contents": ["main", "modules"], "modules": ["x"]},
+        {"contents": ["parsers"]},
+        {
+            "contents": ["main"],
+            "dependencies": [{"name": "csharp-core", "version": ">=1.0.0"}],
+        },
+    ],
+)
+def test_form_accepts_plugin_contents(extra):
+    doc = document(("pack-a", [{**_form_entry(), **extra}]))
+    assert check.check_form(doc, local=False) == []
+
+
+def test_form_refuses_modules_without_modules_contents():
+    entry = {**_form_entry(), "contents": ["main"], "modules": ["x"]}
+    doc = document(("pack-a", [entry]))
+    assert any("modules" in p for p in check.check_form(doc, local=False))
+
+
+@pytest.mark.parametrize("contents", [["bogus"], ["main", "main"]])
+def test_form_refuses_bad_contents(contents):
+    doc = document(("pack-a", [{**_form_entry(), "contents": contents}]))
+    assert any("contents" in p for p in check.check_form(doc, local=False))
+
+
+def test_form_refuses_empty_contents_without_dependencies():
+    doc = document(("pack-a", [{**_form_entry(), "contents": []}]))
+    assert any("needs contents" in p for p in check.check_form(doc, local=False))
+
+
 def test_modules_backfill_passes_the_gate(tmp_path, capsys):
     plain = entry(tmp_path, "pack-a", module_ids=["x", "y"])
     base_doc = document(("pack-a", [plain]))
@@ -705,6 +739,15 @@ def test_published_plugin_pack_entry_has_main_contents(tmp_path, capsys):
     )
     assert entry["contents"] == ["main"]
     assert "modules" not in entry
+
+
+def test_published_plugin_pack_entry_passes_check_form(tmp_path, capsys):
+    doc, _ = _publish_single(
+        tmp_path,
+        {"name": "agent-c", "version": "1.0.0", "main": "plugin.py", "plugin_api": 1},
+        capsys,
+    )
+    assert check.check_form(doc, local=False) == []
 
 
 def test_published_plugin_pack_with_dependencies_is_not_a_metapackage(tmp_path, capsys):

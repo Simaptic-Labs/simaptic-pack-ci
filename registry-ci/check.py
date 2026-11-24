@@ -13,8 +13,9 @@ Checks, all run so every problem is listed:
    ``filter_v2_registry`` drops nothing (its error log is captured).
 2. Form: every entry is ``tar_url`` under ``https://api.github.com/repos/
    BC-SECURITY/``, with no ``git_url`` and no ``subdirectory``. A pack carries
-   ``plugin_api: 1`` and ``contents: [modules]`` (and may list ``dependencies``
-   with no ``registry``); a metapackage (``dependencies`` and no ``contents``)
+   ``plugin_api: 1`` and non-empty ``contents`` that is a subset of ``main``,
+   ``modules``, ``parsers`` (and may list ``dependencies`` with no
+   ``registry``; a ``modules`` id list needs ``modules`` in ``contents``); a metapackage (``dependencies`` and no ``contents``)
    lists only exact pins with no ``registry``.
 3. Immutability: no base plugin or version is removed or changed, and no plugin
    or version name repeats. The one exception: a version with no ``modules`` may
@@ -47,6 +48,7 @@ BC_ASSET = re.compile(
     r"https://api\.github\.com/repos/BC-SECURITY/[A-Za-z0-9._-]+/releases/assets/\d+"
 )
 EXACT_PIN = re.compile(r"==\d+\.\d+\.\d+")
+CONTENT_KINDS = {"main", "modules", "parsers"}
 REGISTRY_NAME = "BC-SECURITY-8"
 SCHEMA_LOGGER = "empire.server.core.plugin_registry_schema"
 
@@ -140,18 +142,30 @@ def check_form(head: dict, *, local: bool) -> list[str]:
             )
         if v.get("plugin_api") != 1:
             problems.append(f"{label} needs plugin_api: 1")
+        contents = v.get("contents")
+        is_content_pack = (
+            isinstance(contents, list)
+            and bool(contents)
+            and len(set(map(str, contents))) == len(contents)
+            and all(c in CONTENT_KINDS for c in contents)
+        )
+        if contents and not is_content_pack:
+            problems.append(
+                f"{label} contents must be a subset of main, modules, parsers"
+            )
         if "modules" in v:
             modules = v["modules"]
             if not isinstance(modules, list) or not all(
                 isinstance(m, str) and m for m in modules
             ):
                 problems.append(f"{label} modules must be a list of non-empty strings")
-            elif not v.get("contents"):
+            elif not contents:
                 problems.append(f"{label} is a metapackage: modules must be absent")
+            elif is_content_pack and "modules" not in contents:
+                problems.append(f"{label} lists modules but contents has no modules")
         deps = v.get("dependencies") or []
-        is_content_pack = v.get("contents") == ["modules"]
         if deps and not is_content_pack:
-            if v.get("contents"):
+            if contents:
                 problems.append(f"{label} is a metapackage: contents must be empty")
             for dep in deps:
                 if not isinstance(dep, dict) or not EXACT_PIN.fullmatch(
@@ -169,7 +183,9 @@ def check_form(head: dict, *, local: bool) -> list[str]:
                 elif dep.get("registry"):
                     problems.append(f"{label} dependency {dep['name']} sets registry")
         elif not is_content_pack:
-            problems.append(f"{label} needs contents: [modules]")
+            problems.append(
+                f"{label} needs contents (a subset of main, modules, parsers)"
+            )
     return problems
 
 
