@@ -15,8 +15,9 @@ Checks, all run so every problem is listed:
    BC-SECURITY/``, with no ``git_url`` and no ``subdirectory``. A pack carries
    ``plugin_api: 1`` and non-empty ``contents`` that is a subset of ``main``,
    ``modules``, ``parsers`` (and may list ``dependencies`` with no
-   ``registry``; a ``modules`` id list needs ``modules`` in ``contents``); a metapackage (``dependencies`` and no ``contents``)
-   lists only exact pins with no ``registry``.
+   ``registry``; a ``modules`` id list needs ``modules`` in ``contents``); a
+   metapackage (``dependencies`` and no ``contents``) lists only exact pins
+   with no ``registry``.
 3. Immutability: no base plugin or version is removed or changed, and no plugin
    or version name repeats. The one exception: a version with no ``modules`` may
    gain it (a backfill), with every other key equal.
@@ -147,7 +148,7 @@ def check_form(head: dict, *, local: bool) -> list[str]:
             isinstance(contents, list)
             and bool(contents)
             and len(set(map(str, contents))) == len(contents)
-            and all(c in CONTENT_KINDS for c in contents)
+            and all(isinstance(c, str) and c in CONTENT_KINDS for c in contents)
         )
         if contents and not is_content_pack:
             problems.append(

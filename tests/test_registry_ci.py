@@ -299,6 +299,13 @@ def test_form_reports_only_the_contents_problem_for_invalid_contents():
     assert "contents must be a subset of main, modules, parsers" in problems[0]
 
 
+def test_form_unhashable_contents_item_is_a_problem_not_a_crash():
+    entry = {**_form_entry(), "contents": [["main"]]}
+    problems = check.check_form(document(("pack-a", [entry])), local=False)
+    assert len(problems) == 1
+    assert "contents must be a subset of main, modules, parsers" in problems[0]
+
+
 def test_form_refuses_empty_contents_without_dependencies():
     doc = document(("pack-a", [{**_form_entry(), "contents": []}]))
     assert any("needs contents" in p for p in check.check_form(doc, local=False))

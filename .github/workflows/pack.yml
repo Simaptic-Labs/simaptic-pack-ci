@@ -1,6 +1,6 @@
 name: Pack CI
-# Reusable workflow for the module pack repositories (spec R3). Callers pin it
-# by full commit SHA; the jobs check out their helper scripts at that same SHA
+# Reusable workflow for the module and plugin pack repositories (spec R3).
+# Callers pin it by full commit SHA; the jobs check out their helper scripts at that same SHA
 # (read back from the caller's own `uses:` line), so a pack's CI is exactly the
 # pinned commit. Credentials: a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner
 # BC-SECURITY). Each job mints a short-lived, least-privilege installation token

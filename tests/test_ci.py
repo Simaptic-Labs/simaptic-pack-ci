@@ -153,7 +153,7 @@ def test_plugin_pack_without_flag_fails(plugin_pack, capsys):
 def test_module_pack_with_plugin_flag_fails(pack, capsys):
     assert run_validate_plugin(pack) == 1
     err = capsys.readouterr().err
-    assert "--plugin" in err and "modules" in err
+    assert "not a plugin pack" in err
 
 
 @pytest.mark.slow
@@ -161,6 +161,7 @@ def test_module_pack_with_plugin_flag_fails(pack, capsys):
 def test_plugin_flag_missing_main_file_fails(plugin_pack, capsys):
     (plugin_pack / "pack/plugin.py").unlink()
     assert run_validate_plugin(plugin_pack) == 1
+    assert "does not have a valid main file" in capsys.readouterr().err
 
 
 # --- pack-ok passes -------------------------------------------------------
@@ -703,4 +704,15 @@ def test_prove_plugin_no_main_class_fails(plugin_pack, tmp_path, capsys):
     git(plugin_pack, "commit", "-qam", "bad")
     git(plugin_pack, "tag", "-f", "v1.0.0")
     assert _prove(_extract_plugin(plugin_pack, tmp_path)) == 1
-    assert "Plugin" in capsys.readouterr().err
+    assert "defines no Plugin class" in capsys.readouterr().err
+
+
+@pytest.mark.slow
+@needs_empire
+def test_prove_plugin_sibling_syntax_error_fails(plugin_pack, tmp_path, capsys):
+    (plugin_pack / "pack/helper.py").write_text("def broken(:\n")
+    git(plugin_pack, "add", "pack/helper.py")
+    git(plugin_pack, "commit", "-qm", "bad sibling")
+    git(plugin_pack, "tag", "-f", "v1.0.0")
+    assert _prove(_extract_plugin(plugin_pack, tmp_path)) == 1
+    assert "helper.py" in capsys.readouterr().err
