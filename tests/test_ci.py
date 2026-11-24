@@ -716,3 +716,31 @@ def test_prove_plugin_sibling_syntax_error_fails(plugin_pack, tmp_path, capsys):
     git(plugin_pack, "tag", "-f", "v1.0.0")
     assert _prove(_extract_plugin(plugin_pack, tmp_path)) == 1
     assert "helper.py" in capsys.readouterr().err
+
+
+@pytest.mark.slow
+@needs_empire
+def test_prove_plugin_unreadable_py_is_reported_not_a_traceback(plugin_pack, tmp_path, capsys):
+    root = _extract_plugin(plugin_pack, tmp_path)
+    (root / "broken.py").symlink_to(root / "does_not_exist.py")
+    assert _prove(root) == 1
+    err = capsys.readouterr().err
+    assert "broken.py" in err
+    assert "Traceback" not in err
+
+
+@pytest.mark.slow
+@needs_empire
+def test_prove_plugin_unexpected_config_error_is_reported(
+    plugin_pack, tmp_path, capsys, monkeypatch
+):
+    root = _extract_plugin(plugin_pack, tmp_path)
+
+    def boom(path):
+        raise KeyError("name")
+
+    monkeypatch.setattr(prove_plugin, "load_yaml", boom)
+    assert _prove(root) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error: ")
+    assert "KeyError" in err

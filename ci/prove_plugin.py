@@ -45,6 +45,9 @@ def _compile_problems(plugin_dir: Path) -> list[str]:
         except (SyntaxError, ValueError) as e:
             rel = path.relative_to(plugin_dir)
             problems.append(f"{rel} does not compile: {type(e).__name__}: {e}")
+        except (OSError, RecursionError, MemoryError) as e:
+            rel = path.relative_to(plugin_dir)
+            problems.append(f"{rel} could not be checked: {type(e).__name__}: {e}")
     return problems
 
 
@@ -57,7 +60,12 @@ def _import_main(empire: Path, plugin_dir: Path, config: dict) -> list[str]:
         from empire.server.core import plugin_imports
     except Exception as e:  # noqa: BLE001
         return [f"cannot import Empire's plugin loader from {empire}: {e!r}"]
-    pid = plugin_id(config["name"])
+    try:
+        pid = plugin_id(config["name"])
+    except Exception as e:  # noqa: BLE001
+        return [
+            f"cannot derive the plugin id from plugin.yaml name: {type(e).__name__}: {e}"
+        ]
     plugin_imports.register(pid, plugin_dir.name, plugin_dir, main=main)
     try:
         module = plugin_imports.load_main(pid, main, plugin_dir / main)
@@ -84,8 +92,11 @@ def main(argv: list[str] | None = None) -> int:
         problems = validate.plugin_validate(Path(tmp), empire)
     if problems:
         return report(problems)
-    config = load_yaml(plugin_dir / "plugin.yaml")
-    problems = _compile_problems(plugin_dir)
+    try:
+        config = load_yaml(plugin_dir / "plugin.yaml")
+        problems = _compile_problems(plugin_dir)
+    except Exception as e:  # noqa: BLE001
+        return report([f"unexpected error reading the plugin: {type(e).__name__}: {e}"])
     if problems:
         return report(problems)
     return report(_import_main(empire, plugin_dir, config))
