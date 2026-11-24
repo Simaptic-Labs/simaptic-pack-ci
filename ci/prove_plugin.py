@@ -3,7 +3,8 @@
 Run under the Empire checkout's poetry environment, on the directory a plugin
 pack's tarball extracts to (the plugin root: ``plugin.yaml`` at its top; a
 repo-style ``pack/plugin.yaml`` is accepted too). Before the release uploads
-the tarball this proves it works as shipped:
+the tarball this proves it loads as shipped (an import check, not a run of its
+runtime behavior):
 
 - ``ps-empire plugin validate`` passes on the extracted tree, and
 - every ``.py`` file under it compiles (siblings may be imported lazily), and
@@ -11,7 +12,9 @@ the tarball this proves it works as shipped:
   (``plugin_imports.register`` + ``load_main``, so ``from . import x`` and
   ``from <package>.x import y`` resolve) and defines ``Plugin``.
 
-``Plugin`` is not instantiated: ``on_load`` needs a live main_menu.
+``Plugin`` is not instantiated: ``on_load`` needs a live main_menu. A sibling
+imported only inside ``on_load`` is compiled but not imported here, so its
+runtime behavior is the pack's own ``ci.yml``'s job, not this gate's.
 """
 
 import argparse

@@ -46,7 +46,10 @@ def evaluate(expr, needs, inputs):
 
     Like Actions, an expression with no status function (``always``,
     ``success``, ``failure``, ``cancelled``) gets an implicit ``success()``:
-    it only runs when every needed job succeeded.
+    it only runs when every needed job succeeded. The implicit check is applied
+    to *every* key in ``needs`` here, whereas Actions scopes it to the job's own
+    ``needs`` list; so a caller must pass only the evaluated job's actual needs
+    (an unrelated non-success key would wrongly fail an implicit-success job).
     """
     if expr is None:
         expr = "${{ true }}"
@@ -86,12 +89,6 @@ def test_if_text(cur):
     assert "needs.pin.result == 'success'" in package_if
     for job in ("drift", "generate"):
         assert f"(inputs.plugin-pack && needs.{job}.result == 'skipped')" in package_if
-
-
-def _strip_steps(job, names):
-    job = copy.deepcopy(job)
-    job["steps"] = [s for s in job["steps"] if s.get("name") not in names]
-    return job
 
 
 def test_unchanged_jobs_identical(cur, base):
