@@ -288,6 +288,17 @@ def test_form_refuses_bad_contents(contents):
     assert any("contents" in p for p in check.check_form(doc, local=False))
 
 
+def test_form_reports_only_the_contents_problem_for_invalid_contents():
+    entry = {
+        **_form_entry(),
+        "contents": ["bogus"],
+        "dependencies": [{"name": "pack-b", "version": ">=1.0.0"}],
+    }
+    problems = check.check_form(document(("pack-a", [entry])), local=False)
+    assert len(problems) == 1
+    assert "contents must be a subset of main, modules, parsers" in problems[0]
+
+
 def test_form_refuses_empty_contents_without_dependencies():
     doc = document(("pack-a", [{**_form_entry(), "contents": []}]))
     assert any("needs contents" in p for p in check.check_form(doc, local=False))
@@ -457,7 +468,7 @@ def test_subdirectory_and_missing_contents_fail(reg, capsys):
     assert run(tmp_path, base, head, "--local-rehearsal") == 1
     err = capsys.readouterr().err
     assert "subdirectory" in err
-    assert "contents: [modules]" in err
+    assert "needs contents" in err
 
 
 def test_metapackage_pin_with_registry_key_fails(reg, capsys):

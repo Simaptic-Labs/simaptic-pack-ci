@@ -153,6 +153,7 @@ def check_form(head: dict, *, local: bool) -> list[str]:
             problems.append(
                 f"{label} contents must be a subset of main, modules, parsers"
             )
+            continue
         if "modules" in v:
             modules = v["modules"]
             if not isinstance(modules, list) or not all(
