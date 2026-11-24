@@ -24,6 +24,7 @@ import drift  # noqa: E402
 import generate  # noqa: E402
 import metadata  # noqa: E402
 import package  # noqa: E402
+import prove_plugin  # noqa: E402
 import publish_entry  # noqa: E402
 import run_all  # noqa: E402
 import validate  # noqa: E402
@@ -659,3 +660,47 @@ def test_package_concatenates_references_manifest():
     run = _step("package", "Build the source + BOF archive")["run"]
     assert "csharp-build-meta/references.manifest" in run
     assert ">> built.manifest" in run.split("references.manifest", 1)[1].split("\n", 1)[0]
+
+
+# --- prove_plugin ---------------------------------------------------------
+
+
+def _extract_plugin(repo, tmp_path):
+    import tarfile
+
+    out = tmp_path / "out"
+    assert package.main([str(repo), "--tag", "v1.0.0", "--out", str(out)]) == 0
+    root = tmp_path / "extracted"
+    with tarfile.open(next(out.glob("*.tar.gz"))) as tar:
+        tar.extractall(root, filter="data")
+    return root
+
+
+def _prove(root):
+    return prove_plugin.main([str(root), "--empire", str(EMPIRE)])
+
+
+@pytest.mark.slow
+@needs_empire
+def test_prove_plugin_ok(plugin_pack, tmp_path, capsys):
+    assert _prove(_extract_plugin(plugin_pack, tmp_path)) == 0, capsys.readouterr().err
+
+
+@pytest.mark.slow
+@needs_empire
+def test_prove_plugin_import_error_fails(plugin_pack, tmp_path, capsys):
+    (plugin_pack / "pack/plugin.py").write_text("import does_not_exist_xyz\n")
+    git(plugin_pack, "commit", "-qam", "bad")
+    git(plugin_pack, "tag", "-f", "v1.0.0")
+    assert _prove(_extract_plugin(plugin_pack, tmp_path)) == 1
+    assert "does_not_exist_xyz" in capsys.readouterr().err
+
+
+@pytest.mark.slow
+@needs_empire
+def test_prove_plugin_no_main_class_fails(plugin_pack, tmp_path, capsys):
+    (plugin_pack / "pack/plugin.py").write_text("X = 1\n")
+    git(plugin_pack, "commit", "-qam", "bad")
+    git(plugin_pack, "tag", "-f", "v1.0.0")
+    assert _prove(_extract_plugin(plugin_pack, tmp_path)) == 1
+    assert "Plugin" in capsys.readouterr().err
