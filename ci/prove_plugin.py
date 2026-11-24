@@ -18,6 +18,7 @@ runtime behavior is the pack's own ``ci.yml``'s job, not this gate's.
 """
 
 import argparse
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -56,6 +57,10 @@ def _import_main(empire: Path, plugin_dir: Path, config: dict) -> list[str]:
     if not main:
         return ["plugin.yaml sets no main"]
     sys.path.insert(0, str(empire))
+    # Importing Empire core opens its database at import time, and the default
+    # is MySQL, which a CI runner has none of. generate.py forces sqlite the
+    # same way for module packs.
+    os.environ["DATABASE_USE"] = "sqlite"
     try:
         from empire.server.core import plugin_imports
     except Exception as e:  # noqa: BLE001
