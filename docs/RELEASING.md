@@ -24,6 +24,25 @@
    `empire-default` bump and release, the bundle, then the core pin PR. The
    owner merges the core pin PR; nothing merges it automatically.
 
+## Plugin packs
+
+A plugin pack has `main` in `pack/plugin.yaml` and no `modules_dir`: it ships
+code that Empire loads as a plugin, not modules. Its `ci.yml` and `release.yml`
+call `pack.yml` with `plugin-pack: true`. Otherwise the release above applies,
+with these differences:
+
+- `drift` and `generate` are skipped (there are no shared module sources and
+  no modules to generate), and `package` accepts the skip only in this mode.
+  `validate` runs with `--plugin`.
+- `package` proves the tarball before it uploads: the extracted tree must pass
+  `plugin validate`, and its `main` must import and define `Plugin`
+  (`ci/prove_plugin.py`). A failure ends the release before the GitHub
+  release exists.
+- `pack.yml` does not run the pack's own tests. The pack's `ci.yml` must call
+  `pack.yml` (with `release` off) and also run its tests.
+- The registry entry lists `main` in `contents`. A new pack's first registry
+  PR is left for a human to merge; the gate does not merge it.
+
 ## empire-default
 
 `empire-default` pins exact pack versions. Its `bump.yml` runs
