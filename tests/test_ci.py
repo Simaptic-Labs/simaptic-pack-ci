@@ -699,6 +699,20 @@ def test_prove_plugin_import_error_fails(plugin_pack, tmp_path, capsys):
 
 @pytest.mark.slow
 @needs_empire
+def test_prove_plugin_imports_main_under_sqlite(plugin_pack, tmp_path, monkeypatch, capsys):
+    # A runner has no MySQL: importing Empire core must not reach for it.
+    monkeypatch.setenv("DATABASE_USE", "mysql")
+    plugin = plugin_pack / "pack/plugin.py"
+    plugin.write_text(
+        'import os\nassert os.environ["DATABASE_USE"] == "sqlite"\n' + plugin.read_text()
+    )
+    git(plugin_pack, "commit", "-qam", "assert sqlite")
+    git(plugin_pack, "tag", "-f", "v1.0.0")
+    assert _prove(_extract_plugin(plugin_pack, tmp_path)) == 0, capsys.readouterr().err
+
+
+@pytest.mark.slow
+@needs_empire
 def test_prove_plugin_no_main_class_fails(plugin_pack, tmp_path, capsys):
     (plugin_pack / "pack/plugin.py").write_text("X = 1\n")
     git(plugin_pack, "commit", "-qam", "bad")
