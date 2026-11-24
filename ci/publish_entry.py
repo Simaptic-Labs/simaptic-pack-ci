@@ -72,21 +72,30 @@ def add_entry(
         "plugin_api": config.get("plugin_api", 1),
     }
     dependencies = config.get("dependencies")
-    if dependencies and not config.get("modules_dir"):
+    # `contents` is derived from plugin.yaml exactly as core's
+    # plugin_pack.build_entry does: "main" if main is set, "modules" if
+    # modules_dir is set, in that order.
+    contents = []
+    if config.get("main"):
+        contents.append("main")
+    if config.get("modules_dir"):
+        contents.append("modules")
+    if dependencies and not contents:
         # A metapackage (empire-default): core recognises it by an entry that
         # lists no modules/parsers/main in `contents` and exact-pin
         # dependencies (plugin_registry_service._listed_metapackage), so the key
         # is omitted and the dependencies are copied exactly from plugin.yaml.
         new["dependencies"] = copy.deepcopy(dependencies)
     else:
-        new["contents"] = ["modules"]
+        if contents:
+            new["contents"] = contents
         if dependencies:
-            # A content pack's dependencies must reach the entry too: core
-            # refuses a staged plugin whose plugin.yaml lists dependencies the
-            # entry lacks, and the resolver installs from the entry. `contents`
-            # lists modules, so it is never taken for a metapackage.
+            # A pack's dependencies must reach the entry too: core refuses a
+            # staged plugin whose plugin.yaml lists dependencies the entry
+            # lacks, and the resolver installs from the entry. `contents` is
+            # non-empty here, so it is never taken for a metapackage.
             new["dependencies"] = copy.deepcopy(dependencies)
-        if modules:
+        if modules and "modules" in contents:
             # Lets the server tell which pack ships a module without
             # downloading it. Never written for a metapackage.
             new["modules"] = list(modules)

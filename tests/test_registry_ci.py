@@ -697,6 +697,68 @@ def test_published_content_pack_without_dependencies_has_no_key(tmp_path, capsys
     assert "dependencies" not in entry
 
 
+def test_published_plugin_pack_entry_has_main_contents(tmp_path, capsys):
+    _, entry = _publish_single(
+        tmp_path,
+        {"name": "agent-c", "version": "1.0.0", "main": "plugin.py", "plugin_api": 1},
+        capsys,
+    )
+    assert entry["contents"] == ["main"]
+    assert "modules" not in entry
+
+
+def test_published_plugin_pack_with_dependencies_is_not_a_metapackage(tmp_path, capsys):
+    deps = [{"name": "csharp-core", "version": ">=1.0.0"}]
+    _, entry = _publish_single(
+        tmp_path,
+        {
+            "name": "agent-c",
+            "version": "1.0.0",
+            "main": "plugin.py",
+            "plugin_api": 1,
+            "dependencies": deps,
+        },
+        capsys,
+    )
+    assert entry["contents"] == ["main"]
+    assert entry["dependencies"] == deps
+
+
+def test_published_main_and_modules_pack(tmp_path):
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    (pack / "plugin.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "name": "mixed",
+                "version": "1.0.0",
+                "main": "plugin.py",
+                "modules_dir": "modules",
+            }
+        )
+    )
+    registry = tmp_path / "registry.yaml"
+    publish = _load("publish_entry_mod", ROOT / "ci/publish_entry.py")
+    code = publish.main(
+        [
+            "--asset-url",
+            ASSET,
+            "--sha256",
+            "a" * 64,
+            "--pack-yaml",
+            str(pack / "plugin.yaml"),
+            "--registry",
+            str(registry),
+            "--modules",
+            '["x"]',
+        ]
+    )
+    assert code == 0
+    entry = yaml.safe_load(registry.read_text())["plugins"][0]["versions"][0]
+    assert entry["contents"] == ["main", "modules"]
+    assert entry["modules"] == ["x"]
+
+
 def test_bof_pack_in_registry_empire_default_entry_ok(reg, capsys):
     """Plan 3 Task 8: BOF packs may be dependencies of the registry's
     empire-default metapackage. The form check used to reject bof-*; it
