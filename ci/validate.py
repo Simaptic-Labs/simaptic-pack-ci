@@ -31,6 +31,7 @@ import references  # noqa: E402
 from ci_common import (  # noqa: E402
     CIError,
     load_yaml,
+    pack_kind,
     pack_root,
     plugin_config,
     read_lock,
@@ -256,12 +257,37 @@ def check_references(repo: Path, modules: Path) -> list[str]:
     return problems
 
 
+def validate_plugin_pack(repo: Path, empire: Path) -> int:
+    try:
+        kind = pack_kind(repo)
+    except CIError as e:
+        return report([str(e)])
+    if kind != "plugin":
+        return report(
+            [
+                "--plugin given but pack/plugin.yaml is not a plugin pack "
+                "(needs main and no modules_dir)"
+            ]
+        )
+    problems = plugin_validate(repo, empire)
+    if provenance.has_sources(repo):
+        problems += provenance.check(repo)
+    return report(problems)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("pack_dir", type=Path)
     parser.add_argument("--empire", required=True, type=Path)
+    parser.add_argument(
+        "--plugin",
+        action="store_true",
+        help="validate a plugin pack (plugin.yaml sets main, no modules_dir)",
+    )
     args = parser.parse_args(argv)
     repo, empire = args.pack_dir.resolve(), args.empire.resolve()
+    if args.plugin:
+        return validate_plugin_pack(repo, empire)
     try:
         root = pack_root(repo)
         lock = read_lock(repo)

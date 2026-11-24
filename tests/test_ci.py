@@ -19,6 +19,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
 
+import ci_common  # noqa: E402
 import drift  # noqa: E402
 import generate  # noqa: E402
 import metadata  # noqa: E402
@@ -28,6 +29,7 @@ import run_all  # noqa: E402
 import validate  # noqa: E402
 
 FIXTURE = ROOT / "tests/fixtures/pack-ok"
+PLUGIN_FIXTURE = ROOT / "tests/fixtures/plugin-ok"
 EMPIRE = Path(
     os.environ.get(
         "EMPIRE_CHECKOUT", ROOT.parent.parent / "Empire-Sponsors/blenny"
@@ -82,6 +84,18 @@ def pack(tmp_path, ci_repo):
 
 
 @pytest.fixture
+def plugin_pack(tmp_path):
+    """A fresh copy of plugin-ok as a git repo tagged v1.0.0."""
+    repo = tmp_path / "plugin-pack-repo"
+    shutil.copytree(PLUGIN_FIXTURE, repo)
+    git(repo, "init", "-q")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "fixture")
+    git(repo, "tag", "v1.0.0")
+    return repo
+
+
+@pytest.fixture
 def registry(tmp_path):
     path = tmp_path / "registry.yaml"
     path.write_text("{}\n")
@@ -100,6 +114,52 @@ def run_validate(pack):
 
 def run_drift(pack, ci_repo):
     return drift.main([str(pack), "--ci-repo", str(ci_repo[0])])
+
+
+def run_validate_plugin(pack):
+    return validate.main([str(pack), "--empire", str(EMPIRE), "--plugin"])
+
+
+# --- plugin packs ---------------------------------------------------------
+
+
+def test_pack_kind_plugin(plugin_pack):
+    assert ci_common.pack_kind(plugin_pack) == "plugin"
+
+
+def test_pack_kind_modules(pack):
+    assert ci_common.pack_kind(pack) == "modules"
+
+
+def test_pack_kind_main_and_modules_is_modules(pack):
+    edit(pack / "pack/plugin.yaml", "modules_dir:", "main: plugin.py\nmodules_dir:")
+    assert ci_common.pack_kind(pack) == "modules"
+
+
+@pytest.mark.slow
+@needs_empire
+def test_plugin_pack_validates_with_flag(plugin_pack, capsys):
+    assert run_validate_plugin(plugin_pack) == 0, capsys.readouterr().err
+
+
+@needs_empire
+def test_plugin_pack_without_flag_fails(plugin_pack, capsys):
+    assert run_validate(plugin_pack) == 1
+    assert "shared-sources.lock" in capsys.readouterr().err
+
+
+@needs_empire
+def test_module_pack_with_plugin_flag_fails(pack, capsys):
+    assert run_validate_plugin(pack) == 1
+    err = capsys.readouterr().err
+    assert "--plugin" in err and "modules" in err
+
+
+@pytest.mark.slow
+@needs_empire
+def test_plugin_flag_missing_main_file_fails(plugin_pack, capsys):
+    (plugin_pack / "pack/plugin.py").unlink()
+    assert run_validate_plugin(plugin_pack) == 1
 
 
 # --- pack-ok passes -------------------------------------------------------

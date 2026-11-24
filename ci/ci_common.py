@@ -70,6 +70,14 @@ def plugin_config(repo: Path) -> dict:
     return config
 
 
+def pack_kind(repo: Path) -> str:
+    """``plugin`` when plugin.yaml sets ``main`` and no ``modules_dir``, else ``modules``."""
+    config = plugin_config(repo)
+    if config.get("main") and not config.get("modules_dir"):
+        return "plugin"
+    return "modules"
+
+
 def read_lock(repo: Path) -> dict:
     path = Path(repo) / "shared-sources.lock"
     if not path.is_file():
