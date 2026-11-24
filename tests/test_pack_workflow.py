@@ -42,14 +42,26 @@ def base():
 
 
 def evaluate(expr, needs, inputs):
-    """Evaluate a GitHub Actions ``if:`` string for the subset used here."""
+    """Evaluate a GitHub Actions ``if:`` string for the subset used here.
+
+    Like Actions, an expression with no status function (``always``,
+    ``success``, ``failure``, ``cancelled``) gets an implicit ``success()``:
+    it only runs when every needed job succeeded.
+    """
     if expr is None:
-        return True
+        expr = "${{ true }}"
     text = str(expr).strip()
     m = re.fullmatch(r"\$\{\{(.*)\}\}", text, re.S)
     if m:
         text = m.group(1)
     text = re.sub(r"\s+", " ", text.strip())
+    # Python's `not` binds looser than `==`; Actions' `!` binds tighter.
+    assert not re.search(r"!\s*[\w.'-]+\s*==", text), f"! on an == operand: {text}"
+    if not re.search(r"\b(always|success|failure|cancelled)\(\)", text):
+        if not all(v == "success" for v in needs.values()):
+            return False
+    if text == "true":
+        return True
     text = re.sub(r"\balways\(\)", "True", text)
     text = re.sub(r"\bcancelled\(\)", "False", text)
     text = text.replace("&&", " and ").replace("||", " or ")
@@ -115,10 +127,29 @@ def test_module_steps_unchanged_text(cur, base):
         step(base, "validate", "Validate")["run"]
         + "${{ inputs.plugin-pack && ' --plugin' || '' }}"
     )
-    # Prove: the module branch keeps today's command line.
-    prove = step(cur, "package", PROVE_STEP)["run"]
-    base_cmd = step(base, "package", PROVE_STEP)["run"].splitlines()
-    assert all(line.strip() in prove for line in base_cmd)
+    # Prove: the exact text. The else branch is today's command line.
+    prove = step(cur, "package", PROVE_STEP)
+    assert prove["env"] == {"PLUGIN_PACK": "${{ inputs.plugin-pack }}"}
+    base_run = step(base, "package", PROVE_STEP)["run"].splitlines()
+    assert base_run[:2] == [
+        "mkdir -p artifact",
+        'tar -xzf "dist/${{ steps.build.outputs.archive }}" -C artifact',
+    ]
+    assert prove["run"] == (
+        "\n".join(base_run[:2])
+        + """
+if [ "$PLUGIN_PACK" = true ]; then
+  poetry -P empire run python ci/ci/prove_plugin.py artifact --empire empire
+else
+  """
+        + base_run[2]
+        + "\nfi\n"
+    )
+
+
+def test_validate_and_drift_if_exact(cur, base):
+    assert cur["jobs"]["validate"]["if"] == base["jobs"]["validate"]["if"]
+    assert cur["jobs"]["drift"]["if"] == "${{ !inputs.plugin-pack }}"
 
 
 STATUSES = ["success", "failure", "skipped"]
@@ -198,10 +229,9 @@ def test_package_scenarios_not_plugin(cur, base):
         ),
     }
     for label, needs in scenarios.items():
-        for plugin in (False,):
-            assert evaluate(
-                cur["jobs"]["package"]["if"], needs, _inputs(plugin)
-            ) == evaluate(base["jobs"]["package"]["if"], needs, _inputs(plugin)), label
+        assert evaluate(
+            cur["jobs"]["package"]["if"], needs, _inputs(False)
+        ) == evaluate(base["jobs"]["package"]["if"], needs, _inputs(False)), label
 
 
 def test_package_plugin_mode(cur):
@@ -245,3 +275,10 @@ def test_generate_skipped_in_plugin_mode(cur):
         evaluate(cur["jobs"]["generate"]["if"], _needs(drift="skipped"), _inputs(True))
         is False
     )
+
+
+def test_drift_not_run_after_failed_pin(cur):
+    # Implicit success(): drift only runs when pin succeeded.
+    failed = _needs(pin="failure")
+    assert evaluate(cur["jobs"]["drift"]["if"], failed, _inputs(False)) is False
+    assert evaluate(cur["jobs"]["drift"]["if"], _needs(), _inputs(False)) is True
