@@ -21,9 +21,10 @@ Checks, all run so every problem is listed:
    and its ``language`` a non-empty string.
 3. Immutability: no base plugin or version is removed or changed, and no plugin
    or version name repeats. The one exception: a version with no ``modules`` may
-   gain it (a backfill), with every other key equal. Plugin-level keys (``kind``,
-   ``language``, ``description``) are never compared, so adding, changing, or
-   removing them on an existing plugin passes.
+   gain it (a backfill), with every other key equal. Plugin-level keys are never
+   compared (the index is built from version entries only), so adding, changing,
+   or removing ``kind``, ``language`` or ``description`` on an existing plugin
+   passes.
 4. Export dry run: ``marketplace export --plugin <changed> --relative`` against
    a throwaway ``location:`` config named ``BC-SECURITY-8`` must succeed with
    nothing failed or pruned. Assets download with the token the environment
@@ -134,13 +135,15 @@ def check_form(head: dict, *, local: bool) -> list[str]:
                 f"form: {p.get('name')} kind must be one of {', '.join(KINDS)}, "
                 f"not {p['kind']!r}"
             )
-        if "language" in p and not (
-            isinstance(p["language"], str) and p["language"].strip()
-        ):
-            problems.append(
-                f"form: {p.get('name')} language must be a non-empty string, "
-                f"not {p['language']!r}"
-            )
+        if "language" in p:
+            lang = p["language"]
+            if not (
+                isinstance(lang, str) and lang.strip() and lang == lang.strip()
+            ):
+                problems.append(
+                    f"form: {p.get('name')} language must be a non-empty string "
+                    f"with no surrounding whitespace, not {lang!r}"
+                )
     for plugin, v in _entries(head):
         label = f"form: {plugin} {v.get('name') if isinstance(v, dict) else v!r}"
         if not isinstance(v, dict):

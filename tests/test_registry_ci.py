@@ -208,6 +208,7 @@ def _labelled(**labels):
         ({"language": 5}, "language"),
         ({"language": ""}, "language"),
         ({"language": "   "}, "language"),
+        ({"language": " c "}, "language"),
     ],
 )
 def test_form_refuses_bad_kind_or_language(labels, field):
