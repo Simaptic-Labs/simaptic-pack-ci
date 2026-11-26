@@ -137,9 +137,7 @@ def check_form(head: dict, *, local: bool) -> list[str]:
             )
         if "language" in p:
             lang = p["language"]
-            if not (
-                isinstance(lang, str) and lang.strip() and lang == lang.strip()
-            ):
+            if not (isinstance(lang, str) and lang and lang == lang.strip()):
                 problems.append(
                     f"form: {p.get('name')} language must be a non-empty string "
                     f"with no surrounding whitespace, not {lang!r}"

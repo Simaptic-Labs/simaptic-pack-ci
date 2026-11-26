@@ -201,18 +201,18 @@ def _labelled(**labels):
 
 
 @pytest.mark.parametrize(
-    "labels,field",
+    "field,value",
     [
-        ({"kind": "widget"}, "kind"),
-        ({"kind": 5}, "kind"),
-        ({"language": 5}, "language"),
-        ({"language": ""}, "language"),
-        ({"language": "   "}, "language"),
-        ({"language": " c "}, "language"),
+        ("kind", "widget"),
+        ("kind", 5),
+        ("language", 5),
+        ("language", ""),
+        ("language", "   "),
+        ("language", " c "),
     ],
 )
-def test_form_refuses_bad_kind_or_language(labels, field):
-    problems = check.check_form(_labelled(**labels), local=False)
+def test_form_refuses_bad_kind_or_language(field, value):
+    problems = check.check_form(_labelled(**{field: value}), local=False)
     assert any("pack-a" in p and field in p for p in problems)
 
 
@@ -242,7 +242,7 @@ def test_form_isolates_bad_labels_to_their_plugin():
 
 def test_plugin_level_kind_language_backfill_passes_immutability():
     version = {"name": "1.0.0", "sha256": "a" * 64}
-    base = {"plugins": [{"name": "pack-a", "versions": [version]}]}
+    base = _doc_with(version)
     head = {"plugins": [{"name": "pack-a", "kind": "pack", "language": "bof", "versions": [version]}]}
     assert check.check_immutable(base, head) == []
 
