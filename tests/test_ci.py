@@ -570,7 +570,8 @@ def test_add_entry_existing_plugin_keeps_its_labels():
     registry = {"plugins": [{"name": "pack-x", "kind": "pack", "versions": []}]}
     config = _config(modules_dir="m", kind="agent", language="c")
     plugin = publish_entry.add_entry(registry, config, ASSET, SHA)["plugins"][0]
-    assert plugin["kind"] == "pack" and "language" not in plugin
+    assert plugin["kind"] == "pack"
+    assert "language" not in plugin
 
 
 def _publish_args(pack, registry, *extra):
