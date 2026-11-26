@@ -196,6 +196,31 @@ def test_modules_immutability(base_v, head_v, changed):
     assert changed or problems == []
 
 
+def _labelled(**labels):
+    return {"plugins": [{"name": "pack-a", **labels, "versions": [_form_entry()]}]}
+
+
+@pytest.mark.parametrize(
+    "labels,field",
+    [({"kind": "widget"}, "kind"), ({"kind": 5}, "kind"), ({"language": 5}, "language"), ({"language": ""}, "language")],
+)
+def test_form_refuses_bad_kind_or_language(labels, field):
+    problems = check.check_form(_labelled(**labels), local=False)
+    assert any("pack-a" in p and field in p for p in problems)
+
+
+@pytest.mark.parametrize("kind", check.KINDS)
+def test_form_accepts_good_kind_and_language(kind):
+    assert check.check_form(_labelled(kind=kind, language="c"), local=False) == []
+
+
+def test_plugin_level_kind_language_backfill_passes_immutability():
+    version = {"name": "1.0.0", "sha256": "a" * 64}
+    base = {"plugins": [{"name": "pack-a", "versions": [version]}]}
+    head = {"plugins": [{"name": "pack-a", "kind": "pack", "language": "bof", "versions": [version]}]}
+    assert check.check_immutable(base, head) == []
+
+
 def test_check_modules_mismatch():
     assert check.check_modules(
         {"pack-a": {"1.0.0": {"name": "1.0.0", "modules": ["x"]}}},

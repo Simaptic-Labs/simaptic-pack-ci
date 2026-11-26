@@ -61,6 +61,10 @@ def add_entry(
             "authors": config.get("authors", []),
             "versions": [],
         }
+        # Display labels are written on creation only, like description.
+        for key in ("kind", "language"):
+            if config.get(key):
+                plugin[key] = config[key]
         plugins.append(plugin)
     versions = plugin.setdefault("versions", [])
     if any(str(v.get("name")) == version for v in versions):
