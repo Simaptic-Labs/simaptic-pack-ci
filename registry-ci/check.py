@@ -17,10 +17,14 @@ Checks, all run so every problem is listed:
    ``modules``, ``parsers`` (and may list ``dependencies`` with no
    ``registry``; a ``modules`` id list needs ``modules`` in ``contents``); a
    metapackage (``dependencies`` and no ``contents``) lists only exact pins
-   with no ``registry``.
+   with no ``registry``. A plugin's optional ``kind`` must be one of ``KINDS``
+   and its ``language`` a non-empty string.
 3. Immutability: no base plugin or version is removed or changed, and no plugin
    or version name repeats. The one exception: a version with no ``modules`` may
-   gain it (a backfill), with every other key equal.
+   gain it (a backfill), with every other key equal. Plugin-level keys are never
+   compared (the index is built from version entries only), so adding, changing,
+   or removing ``kind``, ``language`` or ``description`` on an existing plugin
+   passes.
 4. Export dry run: ``marketplace export --plugin <changed> --relative`` against
    a throwaway ``location:`` config named ``BC-SECURITY-8`` must succeed with
    nothing failed or pruned. Assets download with the token the environment
@@ -49,6 +53,7 @@ BC_ASSET = re.compile(
     r"https://api\.github\.com/repos/BC-SECURITY/[A-Za-z0-9._-]+/releases/assets/\d+"
 )
 EXACT_PIN = re.compile(r"==\d+\.\d+\.\d+")
+KINDS = ("pack", "plugin", "agent", "bundle")
 CONTENT_KINDS = {"main", "modules", "parsers"}
 REGISTRY_NAME = "BC-SECURITY-8"
 SCHEMA_LOGGER = "empire.server.core.plugin_registry_schema"
@@ -122,6 +127,21 @@ def check_schema(head: dict, schema, *, local: bool) -> list[str]:
 def check_form(head: dict, *, local: bool) -> list[str]:
     """(2) Every entry is an API asset ``tar_url`` of the right shape."""
     problems = []
+    for p in head.get("plugins") or []:
+        if not isinstance(p, dict):
+            continue
+        if "kind" in p and p["kind"] not in KINDS:
+            problems.append(
+                f"form: {p.get('name')} kind must be one of {', '.join(KINDS)}, "
+                f"not {p['kind']!r}"
+            )
+        if "language" in p:
+            lang = p["language"]
+            if not (isinstance(lang, str) and lang and lang == lang.strip()):
+                problems.append(
+                    f"form: {p.get('name')} language must be a non-empty string "
+                    f"with no surrounding whitespace, not {lang!r}"
+                )
     for plugin, v in _entries(head):
         label = f"form: {plugin} {v.get('name') if isinstance(v, dict) else v!r}"
         if not isinstance(v, dict):

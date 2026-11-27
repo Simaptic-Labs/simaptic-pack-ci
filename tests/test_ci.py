@@ -555,6 +555,25 @@ def test_add_entry_omits_empty_modules(modules):
     assert "modules" not in entry
 
 
+def test_add_entry_copies_kind_and_language_on_create():
+    config = _config(kind="agent", language="c", main="plugin.py")
+    plugin = publish_entry.add_entry({}, config, ASSET, SHA)["plugins"][0]
+    assert (plugin["kind"], plugin["language"]) == ("agent", "c")
+
+
+def test_add_entry_omits_absent_kind_language():
+    plugin = publish_entry.add_entry({}, _config(modules_dir="m"), ASSET, SHA)["plugins"][0]
+    assert "kind" not in plugin and "language" not in plugin
+
+
+def test_add_entry_existing_plugin_keeps_its_labels():
+    registry = {"plugins": [{"name": "pack-x", "kind": "pack", "versions": []}]}
+    config = _config(modules_dir="m", kind="agent", language="c")
+    plugin = publish_entry.add_entry(registry, config, ASSET, SHA)["plugins"][0]
+    assert plugin["kind"] == "pack"
+    assert "language" not in plugin
+
+
 def _publish_args(pack, registry, *extra):
     return ["--asset-url", ASSET, "--sha256", SHA, *extra,
             "--pack-yaml", str(pack / "pack/plugin.yaml"), "--registry", str(registry)]

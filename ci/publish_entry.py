@@ -58,9 +58,14 @@ def add_entry(
         plugin = {
             "name": config["name"],
             "description": config.get("description", ""),
-            "authors": config.get("authors", []),
-            "versions": [],
         }
+        # Written on creation only: a later version push with a different
+        # label is ignored (edit the registry directly to change one).
+        for key in ("kind", "language"):
+            if config.get(key):
+                plugin[key] = config[key]
+        plugin["authors"] = config.get("authors", [])
+        plugin["versions"] = []
         plugins.append(plugin)
     versions = plugin.setdefault("versions", [])
     if any(str(v.get("name")) == version for v in versions):
