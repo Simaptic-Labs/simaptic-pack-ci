@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
         except CIError as e:
             return report([str(e)])
     if not (empire / TEST).is_file():
-        return report([f"{empire / TEST} not found: is --empire a v8 checkout?"])
+        return report([f"{empire / TEST} not found: is --empire a simaptic-ce checkout?"])
     if args.prune:
         prune(root, empire)
     env = {**os.environ, "DATABASE_USE": "sqlite"}

@@ -1,6 +1,6 @@
 """Nightly lag report: ``lag_report.py --packs-dir DIR [--ci-repo DIR]``.
 
-Lists every pack repo whose lock records an ``empire-pack-ci`` commit older
+Lists every pack repo whose lock records an ``simaptic-pack-ci`` commit older
 than the head of ``--ci-repo`` *and* whose shared files differ from the
 manifest at that head (spec R4: "packs whose lock lags the manifest's head").
 A pack whose recorded commit is merely older but has the same entries is
@@ -24,7 +24,7 @@ def lagging(packs_dir: Path, ci_repo: Path) -> list[str]:
     head = git(ci_repo, "rev-parse", "HEAD").stdout.strip()
     manifest = manifest_at(ci_repo, head)
     if manifest is None:
-        raise CIError(f"no shared-sources.yaml at empire-pack-ci {head}")
+        raise CIError(f"no shared-sources.yaml at simaptic-pack-ci {head}")
     out = []
     for repo in pack_repos(packs_dir):
         name, lock = plugin_config(repo)["name"], read_lock(repo)
@@ -34,7 +34,7 @@ def lagging(packs_dir: Path, ci_repo: Path) -> list[str]:
             if name in (e.get("packs") or [])
         }
         if (lock.get("files") or {}) != mine:
-            out.append(f"{name}: lock (empire-pack-ci {lock.get('empire_pack_ci')}) "
+            out.append(f"{name}: lock (simaptic-pack-ci {lock.get('empire_pack_ci')}) "
                        f"lags manifest head {head}")
     return out
 

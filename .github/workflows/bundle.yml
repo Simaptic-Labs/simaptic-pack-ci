@@ -1,13 +1,13 @@
 name: Bundle cut
 # Run by hand (spec R6) or dispatched by reconcile. Cuts the module bundle for an
 # Empire release candidate and verifies it. With `publish` it then creates the
-# release `bundle-<ref>` on BC-SECURITY/empire-module-bundle (bundle/publish.py:
+# release `bundle-<ref>` on Simaptic-Labs/simaptic-module-bundle (bundle/publish.py:
 # three assets, a published ref is never rebuilt, handoff.yaml is never uploaded)
 # and opens the rolling core pin PR (bundle/core_pin.py; a bot never merges it).
 # `core-pin-only` skips the cut and publish and pins an already published ref.
-# When the newest empire-default does not pin the selection (cut.py exit 2) the
-# cut dispatches empire-default bump.yml and stops cleanly.
-# Credentials (R3): a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner BC-SECURITY),
+# When the newest simaptic-default does not pin the selection (cut.py exit 2) the
+# cut dispatches simaptic-default bump.yml and stops cleanly.
+# Credentials (R3): a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner Simaptic-Labs),
 # one least-privilege installation token per job and purpose, never GITHUB_TOKEN
 # cross-repo. In the cut, one minted, read-only token clones Empire, the registry,
 # the default set and every selected pack over HTTPS (command-scoped, nothing
@@ -19,23 +19,23 @@ name: Bundle cut
 # code exists on the runner; the clones fetch exactly those commits and cut.py,
 # the only later holder of the token, origin-checks the same commits and strips
 # the token from the environment of the pack code it runs. The publish token
-# writes empire-module-bundle only; the core token writes Empire-Sponsors only;
-# the core pin's read token reads empire-module-bundle and the registry only; the
-# bump dispatch token holds actions:write on empire-default only. Publish and
+# writes simaptic-module-bundle only; the core token writes simaptic-ce only;
+# the core pin's read token reads simaptic-module-bundle and the registry only; the
+# bump dispatch token holds actions:write on simaptic-default only. Publish and
 # core pin never run pack code and run only from main.
 on:
   workflow_dispatch:
     inputs:
       empire-ref:
-        description: Empire-Sponsors release candidate (branch or tag)
+        description: simaptic-ce release candidate (branch or tag)
         required: true
-        default: v8
+        default: main
       registry-ref:
-        description: Empire-Plugin-Registry-Sponsors 8.x commit
+        description: simaptic-plugin-registry 8.x commit
         required: true
       current-ref:
         description: >-
-          empire-default version core pins now (stops with "pins unchanged"); empty
+          simaptic-default version core pins now (stops with "pins unchanged"); empty
           reads it from ModuleBundleConfig.ref at empire-ref
         required: false
       publish:
@@ -59,7 +59,7 @@ jobs:
     outputs:
       ref: ${{ steps.ref.outputs.ref }}
     steps:
-      - name: Check out empire-pack-ci
+      - name: Check out simaptic-pack-ci
         uses: actions/checkout@v7
         with:
           path: ci
@@ -72,7 +72,7 @@ jobs:
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
+          owner: Simaptic-Labs
           permission-contents: read
       - name: Export the marketplace token for Empire
         env:
@@ -102,7 +102,7 @@ jobs:
             )
           fi
           echo "current-ref=$CURRENT_REF" >> "$GITHUB_OUTPUT"
-      - name: Clone the registry and the empire-default repository
+      - name: Clone the registry and the simaptic-default repository
         env:
           TOKEN: ${{ steps.app-token.outputs.token }}
           REGISTRY_REF: ${{ inputs.registry-ref }}
@@ -110,16 +110,16 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
           echo "::add-mask::$b64"
           hdr="AUTHORIZATION: basic $b64"
-          git -c http.extraheader="$hdr" clone https://github.com/BC-SECURITY/Empire-Plugin-Registry-Sponsors.git registry
+          git -c http.extraheader="$hdr" clone https://github.com/Simaptic-Labs/simaptic-plugin-registry.git registry
           git -C registry checkout --detach "$REGISTRY_REF"
-          git -c http.extraheader="$hdr" clone --depth 1 https://github.com/BC-SECURITY/empire-default.git default
+          git -c http.extraheader="$hdr" clone --depth 1 https://github.com/Simaptic-Labs/simaptic-default.git default
       - name: Mint a read-only token for the release-origin check
         id: origin-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
+          owner: Simaptic-Labs
           permission-contents: read
           permission-pull-requests: read
           permission-actions: read
@@ -156,11 +156,11 @@ jobs:
               || { echo "::error::bad pack name in pins.txt"; exit 1; }
             printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
               || { echo "::error::bad version for $name"; exit 1; }
-            printf '%s' "$repo" | grep -Eq '^BC-SECURITY/[A-Za-z0-9._-]+$' \
+            printf '%s' "$repo" | grep -Eq '^Simaptic-Labs/[A-Za-z0-9._-]+$' \
               || { echo "::error::bad repository for $name"; exit 1; }
             printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$' \
               || { echo "::error::bad commit for $name"; exit 1; }
-            dir="packs/empire-pack-${name}"
+            dir="packs/simaptic-pack-${name}"
             git init -q "$dir"
             git -C "$dir" -c http.extraheader="$hdr" fetch -q --depth 1 \
               "https://github.com/${repo}.git" "$sha"
@@ -186,26 +186,26 @@ jobs:
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
           case "$rc" in
             0) ;;
-            2) echo "::notice::release needed; dispatching empire-default bump" ;;
+            2) echo "::notice::release needed; dispatching simaptic-default bump" ;;
             3) echo "::notice::the bundle ref already exists; nothing to cut" ;;
             *) exit "$rc" ;;
           esac
-      - name: Mint a token to dispatch the empire-default bump
+      - name: Mint a token to dispatch the simaptic-default bump
         id: bump-token
         if: steps.cut.outputs.rc == '2'
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
-          repositories: empire-default
+          owner: Simaptic-Labs
+          repositories: simaptic-default
           permission-actions: write
-      - name: Dispatch the empire-default bump
+      - name: Dispatch the simaptic-default bump
         if: steps.cut.outputs.rc == '2'
         env:
           GH_TOKEN: ${{ steps.bump-token.outputs.token }}
         run: |
-          gh workflow run bump.yml --repo BC-SECURITY/empire-default --ref main
+          gh workflow run bump.yml --repo Simaptic-Labs/simaptic-default --ref main
           echo "::notice::release needed; dispatched bump"
       - name: Name the cut ref
         id: ref
@@ -233,7 +233,7 @@ jobs:
         run: |
           [ "$GITHUB_REF" = refs/heads/main ] \
             || { echo "::error::publish runs only from main, not $GITHUB_REF"; exit 1; }
-      - name: Check out empire-pack-ci
+      - name: Check out simaptic-pack-ci
         uses: actions/checkout@v7
         with:
           path: ci
@@ -255,8 +255,8 @@ jobs:
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
-          repositories: empire-module-bundle
+          owner: Simaptic-Labs
+          repositories: simaptic-module-bundle
           permission-contents: write
       - name: Publish the bundle release
         env:
@@ -273,7 +273,7 @@ jobs:
         run: |
           [ "$GITHUB_REF" = refs/heads/main ] \
             || { echo "::error::core pin runs only from main, not $GITHUB_REF"; exit 1; }
-      - name: Check out empire-pack-ci
+      - name: Check out simaptic-pack-ci
         uses: actions/checkout@v7
         with:
           path: ci
@@ -284,14 +284,14 @@ jobs:
           python-version: '3.14'
       - name: Install pyyaml
         run: python3 -m pip install pyyaml==6.0.3
-      - name: Mint a token that writes Empire-Sponsors only
+      - name: Mint a token that writes simaptic-ce only
         id: core-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
-          repositories: Empire-Sponsors
+          owner: Simaptic-Labs
+          repositories: simaptic-ce
           permission-contents: write
           permission-pull-requests: write
       - name: Mint a token that reads the bundle repository and the registry only
@@ -300,8 +300,8 @@ jobs:
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
-          repositories: empire-module-bundle,Empire-Plugin-Registry-Sponsors
+          owner: Simaptic-Labs
+          repositories: simaptic-module-bundle,simaptic-plugin-registry
           permission-contents: read
       - name: Download the cut bundle
         if: inputs.core-pin-only == ''
@@ -320,7 +320,7 @@ jobs:
             ref="$PIN_ONLY"
             printf '%s' "$ref" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
               || { echo "::error::core-pin-only must be X.Y.Z"; exit 1; }
-            gh release download "bundle-$ref" --repo BC-SECURITY/empire-module-bundle \
+            gh release download "bundle-$ref" --repo Simaptic-Labs/simaptic-module-bundle \
               --pattern registry.yaml.sha256 --dir sha
             sha=$(awk '{print $1; exit}' sha/registry.yaml.sha256)
           else
@@ -334,14 +334,14 @@ jobs:
             || { echo "::error::no valid registry sha256 for bundle-$ref"; exit 1; }
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "sha256=$sha" >> "$GITHUB_OUTPUT"
-      - name: Clone Empire-Sponsors v8 with its history
+      - name: Clone simaptic-ce main with its history
         env:
           TOKEN: ${{ steps.core-token.outputs.token }}
         run: |
           b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
           echo "::add-mask::$b64"
-          git -c http.extraheader="AUTHORIZATION: basic $b64" clone --branch v8 \
-            https://github.com/BC-SECURITY/Empire-Sponsors.git empire
+          git -c http.extraheader="AUTHORIZATION: basic $b64" clone --branch main \
+            https://github.com/Simaptic-Labs/simaptic-ce.git empire
       - name: Fetch the registries of the pinned and the new bundle
         env:
           GH_TOKEN: ${{ steps.bundle-read-token.outputs.token }}
@@ -356,12 +356,12 @@ jobs:
           PY
           )
           printf '%s' "$old_ref" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
-            || { echo "::error::v8 pins an unexpected bundle ref: $old_ref"; exit 1; }
+            || { echo "::error::main pins an unexpected bundle ref: $old_ref"; exit 1; }
           for pair in "old:$old_ref" "new:$NEW_REF"; do
             dir=${pair%%:*}; ref=${pair#*:}
-            gh release download "bundle-$ref" --repo BC-SECURITY/empire-module-bundle \
-              --pattern "empire-module-bundle-$ref.tar.gz" --dir "$dir"
-            tar -xzf "$dir/empire-module-bundle-$ref.tar.gz" -C "$dir" registry.yaml
+            gh release download "bundle-$ref" --repo Simaptic-Labs/simaptic-module-bundle \
+              --pattern "simaptic-module-bundle-$ref.tar.gz" --dir "$dir"
+            tar -xzf "$dir/simaptic-module-bundle-$ref.tar.gz" -C "$dir" registry.yaml
           done
           echo "$NEW_SHA  new/registry.yaml" | sha256sum --check --strict
       - name: Fetch the 8.x registry for the per-pack release links
@@ -375,7 +375,7 @@ jobs:
             || { echo "::error::unexpected registry-ref"; exit 1; }
           mkdir links
           gh api -H 'Accept: application/vnd.github.raw' \
-            "repos/BC-SECURITY/Empire-Plugin-Registry-Sponsors/contents/registry.yaml?ref=$REGISTRY_REF" \
+            "repos/Simaptic-Labs/simaptic-plugin-registry/contents/registry.yaml?ref=$REGISTRY_REF" \
             > links/registry.yaml
       - name: Open or update the core pin PR
         env:

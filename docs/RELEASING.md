@@ -12,7 +12,7 @@
    bytes), checks it against `git archive <tag> pack/`, and uploads it with its
    `.sha256` to a private release of the pack repository.
 5. `publish` adds the registry entry (asset URL, sha256, plugin metadata), pushes
-   branch `pack/<name>-<version>` to `Empire-Plugin-Registry-Sponsors` and opens a
+   branch `pack/<name>-<version>` to `simaptic-plugin-registry` and opens a
    PR against `8.x`.
 6. The registry gate (`registry-ci/gate.py`, run from the registry's `main`)
    merges an App-authored `pack/*` PR once it touches only `registry.yaml`,
@@ -21,7 +21,7 @@
    CI is green on the PR head. It leaves any other PR, a human's included, for
    the owner, and marks a refusal with a failing `registry-gate` status.
 7. Reconcile (`registry-ci/reconcile.py`) carries the release on: the
-   `empire-default` bump and release, the bundle, then the core pin PR. The
+   `simaptic-default` bump and release, the bundle, then the core pin PR. The
    owner merges the core pin PR; nothing merges it automatically.
 
 ## Plugin packs
@@ -43,9 +43,9 @@ with these differences:
 - The registry entry lists `main` in `contents`. A new pack's first registry
   PR is left for a human to merge; the gate does not merge it.
 
-## empire-default
+## simaptic-default
 
-`empire-default` pins exact pack versions. Its `bump.yml` runs
+`simaptic-default` pins exact pack versions. Its `bump.yml` runs
 `ci/default_bump.py`: a routine bump moves the pins to the selection below and
 commits to `main`, and its release workflow tags, packages and opens the
 registry PR. A pack with a newer major gets a `bot/major-<pack>-<N>` PR, which
@@ -56,28 +56,28 @@ docs/BUNDLING.md).
 
 The offline bundle is cut by the `Bundle cut` workflow, dispatched by reconcile
 or by hand (or locally with `bundle/cut.py`), for an Empire release candidate. Inputs: the Empire ref, an `8.x`
-registry commit, and optionally the `empire-default` version core pins now.
+registry commit, and optionally the `simaptic-default` version core pins now.
 
 1. `cut.py` selects, for each pack in `default-set.yaml`, the newest version
-   within the major `empire-default` pins, never below the pin and with its
+   within the major `simaptic-default` pins, never below the pin and with its
    dependencies satisfied. A pack held at its pin gets a `::warning::`.
-2. The newest `empire-default` registry entry must pin exactly that selection.
-   If not, it prints the `empire-default` release that is needed and exits 2;
-   the workflow then dispatches the `empire-default` bump and stops cleanly. If the pins match the
+2. The newest `simaptic-default` registry entry must pin exactly that selection.
+   If not, it prints the `simaptic-default` release that is needed and exits 2;
+   the workflow then dispatches the `simaptic-default` bump and stops cleanly. If the pins match the
    current version it prints "pins unchanged" and stops.
 3. It runs the pack-generation tests over the selected packs, exports the bundle
    with a trimmed `registry.yaml`, and verifies that the bundle installs through
    core's bundle sync and that each tarball equals `git archive` of its pack.
-4. It writes `empire-module-bundle-<ref>.tar.gz`, `registry.yaml.sha256`,
+4. It writes `simaptic-module-bundle-<ref>.tar.gz`, `registry.yaml.sha256`,
    `SHA256SUMS` and `handoff.yaml`, and prints `ref`, `sha256` and `release_repo`.
 
 Before the cut, each selected pack's tag is resolved to a commit and
 release-origin checked, and the pack is fetched by that commit.
 
 With `publish` (from `main` only), the workflow then creates release
-`bundle-<ref>` on `BC-SECURITY/empire-module-bundle` with the tarball,
+`bundle-<ref>` on `Simaptic-Labs/simaptic-module-bundle` with the tarball,
 `registry.yaml.sha256` and `SHA256SUMS` (`bundle/publish.py`: a missing file is
 uploaded, an identical one kept, a differing one refused; `handoff.yaml` stays
 local). It then opens or updates the core pin PR from branch `bot/bundle-pin`
-against Empire-Sponsors `v8` (`bundle/core_pin.py`), which a bot never merges.
+against simaptic-ce `main` (`bundle/core_pin.py`), which a bot never merges.
 Without `publish` it only cuts and verifies. A published ref is never rebuilt.

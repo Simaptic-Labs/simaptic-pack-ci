@@ -1,5 +1,5 @@
 """Self-test of the registry CI (``registry-ci/check.py``) and of
-``empire-default/ci/pins.py``. Every deliberately bad registry or pack
+``simaptic-default/ci/pins.py``. Every deliberately bad registry or pack
 is rejected by the check that owns the rule.
 
     EMPIRE_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_registry_ci.py -v
@@ -7,7 +7,7 @@ is rejected by the check that owns the rule.
 The registries are built on tmp: pack tarballs are local ``file://`` copies, so
 check.py runs with ``--local-rehearsal`` (the only place ``file://`` is
 accepted) and the export dry run needs no network. ``EMPIRE_DEFAULT_REPO``
-points at ``empire-default`` (default: the sibling directory).
+points at ``simaptic-default`` (default: the sibling directory).
 """
 
 import copy
@@ -24,10 +24,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 EMPIRE = Path(
-    os.environ.get("EMPIRE_CHECKOUT", ROOT.parent.parent / "Empire-Sponsors/blenny")
+    os.environ.get("EMPIRE_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
 ).resolve()
 DEFAULT_REPO = Path(
-    os.environ.get("EMPIRE_DEFAULT_REPO", ROOT.parent / "empire-default")
+    os.environ.get("EMPIRE_DEFAULT_REPO", ROOT.parent / "simaptic-default")
 ).resolve()
 
 
@@ -41,7 +41,7 @@ def _load(name, path):
 check = _load("registry_check", ROOT / "registry-ci/check.py")
 pins = _load("empire_default_pins", DEFAULT_REPO / "ci/pins.py")
 
-ASSET = "https://api.github.com/repos/BC-SECURITY/empire-pack-x/releases/assets/7"
+ASSET = "https://api.github.com/repos/Simaptic-Labs/simaptic-pack-x/releases/assets/7"
 
 
 def make_pack(tmp_path: Path, name: str, version="1.0.0", deps=(), module_ids=()):
@@ -136,8 +136,8 @@ def test_good_metapackage_passes(reg):
     head["plugins"].append(
         document(
             (
-                "empire-default",
-                [entry(tmp_path, "empire-default", deps=[("pack-a", "1.0.0")])],
+                "simaptic-default",
+                [entry(tmp_path, "simaptic-default", deps=[("pack-a", "1.0.0")])],
             )
         )["plugins"][0]
     )
@@ -479,7 +479,7 @@ def test_git_url_entry_fails(reg, capsys):
             "versions": [
                 {
                     "name": "1.0.0",
-                    "git_url": "https://github.com/BC-SECURITY/pack-g.git",
+                    "git_url": "https://github.com/Simaptic-Labs/pack-g.git",
                     "ref": "c" * 40,
                     "plugin_api": 1,
                     "contents": ["modules"],
@@ -494,10 +494,10 @@ def test_git_url_entry_fails(reg, capsys):
 @pytest.mark.parametrize(
     "url",
     [
-        "https://github.com/BC-SECURITY/x/releases/download/v1/x.tar.gz",
+        "https://github.com/Simaptic-Labs/x/releases/download/v1/x.tar.gz",
         "https://api.github.com/repos/evil/x/releases/assets/1",
-        "https://api.github.com.evil/repos/BC-SECURITY/x/releases/assets/1",
-        "https://api.github.com/repos/BC-SECURITY/x/releases/assets/abc",
+        "https://api.github.com.evil/repos/Simaptic-Labs/x/releases/assets/1",
+        "https://api.github.com/repos/Simaptic-Labs/x/releases/assets/abc",
     ],
 )
 def test_wrong_url_form_fails(reg, capsys, url):
@@ -507,7 +507,7 @@ def test_wrong_url_form_fails(reg, capsys, url):
         document(("pack-b", [{**_form_entry(), "tar_url": url}]))["plugins"][0]
     )
     assert run(tmp_path, base, head) == 1
-    assert "tar_url must be https://api.github.com/repos/BC-SECURITY/" in (
+    assert "tar_url must be https://api.github.com/repos/Simaptic-Labs/" in (
         capsys.readouterr().err
     )
 
@@ -532,9 +532,9 @@ def test_subdirectory_and_missing_contents_fail(reg, capsys):
 def test_metapackage_pin_with_registry_key_fails(reg, capsys):
     tmp_path, base_doc, base = reg
     head = copy.deepcopy(base_doc)
-    meta = entry(tmp_path, "empire-default", deps=[("pack-a", "1.0.0")])
-    meta["dependencies"][0]["registry"] = "BC-SECURITY-8"
-    head["plugins"].append(document(("empire-default", [meta]))["plugins"][0])
+    meta = entry(tmp_path, "simaptic-default", deps=[("pack-a", "1.0.0")])
+    meta["dependencies"][0]["registry"] = "simaptic"
+    head["plugins"].append(document(("simaptic-default", [meta]))["plugins"][0])
     assert run(tmp_path, base, head, "--local-rehearsal") == 1
     assert "sets registry" in capsys.readouterr().err
 
@@ -559,7 +559,7 @@ def test_wrong_sha256_fails(reg, capsys):
     assert "export:" in capsys.readouterr().err
 
 
-# --- empire-default pins -----------------------------------------------------
+# --- simaptic-default pins -----------------------------------------------------
 
 
 @pytest.fixture
@@ -628,7 +628,7 @@ def test_pack_absent_from_registry_fails(tmp_path, default_repo, capsys):
 
 def test_bof_pack_pinned_ok(tmp_path, default_repo, capsys):
     """Plan 3 Task 8 drops the old "BOF stays core-owned until PR 5b" guard.
-    A BOF pack with a registry entry is now a valid empire-default dep,
+    A BOF pack with a registry entry is now a valid simaptic-default dep,
     provided default-set.yaml lists it (the pins/default-set check
     enforces that)."""
 
@@ -653,7 +653,7 @@ def test_bof_pack_pinned_ok(tmp_path, default_repo, capsys):
 
 def test_registry_key_fails(tmp_path, default_repo, capsys):
     edit_plugin_yaml(
-        default_repo, lambda c: c["dependencies"][0].update(registry="BC-SECURITY-8")
+        default_repo, lambda c: c["dependencies"][0].update(registry="simaptic")
     )
     code, err = run_pins(default_repo, pins_registry(tmp_path, default_repo), capsys)
     assert code == 1
@@ -697,7 +697,7 @@ def test_registry_entry_disagreeing_with_plugin_yaml_fails(
         "dependencies": [{"name": "powershell-credentials", "version": "==1.0.0"}],
     }
     doc["plugins"].append(
-        {"name": "empire-default", "description": "d", "versions": [meta]}
+        {"name": "simaptic-default", "description": "d", "versions": [meta]}
     )
     write(registry, doc)
     code, err = run_pins(default_repo, registry, capsys)
@@ -732,7 +732,7 @@ def test_published_empire_default_entry_passes_check_form_and_pins(
     registry = pins_registry(tmp_path, default_repo)
     assert _publish(tmp_path, default_repo, registry, capsys) == 0
     doc = yaml.safe_load(registry.read_text())
-    entry = next(p for p in doc["plugins"] if p["name"] == "empire-default")[
+    entry = next(p for p in doc["plugins"] if p["name"] == "simaptic-default")[
         "versions"
     ][0]
     config = yaml.safe_load((default_repo / "pack/plugin.yaml").read_text())
@@ -873,13 +873,13 @@ def test_published_main_and_modules_pack(tmp_path):
 
 def test_bof_pack_in_registry_empire_default_entry_ok(reg, capsys):
     """Plan 3 Task 8: BOF packs may be dependencies of the registry's
-    empire-default metapackage. The form check used to reject bof-*; it
+    simaptic-default metapackage. The form check used to reject bof-*; it
     no longer does."""
     tmp_path, base_doc, base = reg
     head = copy.deepcopy(base_doc)
-    meta = entry(tmp_path, "empire-default", deps=[("pack-a", "1.0.0")])
+    meta = entry(tmp_path, "simaptic-default", deps=[("pack-a", "1.0.0")])
     meta["dependencies"][0]["name"] = "bof-credentials"
-    head["plugins"].append(document(("empire-default", [meta]))["plugins"][0])
+    head["plugins"].append(document(("simaptic-default", [meta]))["plugins"][0])
     # The pack-a dep was renamed; also add a bof-credentials plugin entry so the
     # dep resolves.
     head["plugins"].append(

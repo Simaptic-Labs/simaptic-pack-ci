@@ -5,26 +5,26 @@ items below.
 
 ## Authentication: a GitHub App
 
-CI authenticates as a GitHub App, `empire-pack-ci`, owned by `BC-SECURITY`.
+CI authenticates as a GitHub App, `simaptic-pack-ci`, owned by `Simaptic-Labs`.
 
 - Each job mints its own short-lived installation token with
   `actions/create-github-app-token` (pinned to v2.2.2 by commit SHA), limited to
   the repositories and permissions that job needs (for example
-  `contents: read` on `empire-pack-ci` and Empire for `validate`;
+  `contents: read` on `simaptic-pack-ci` and Empire for `validate`;
   `contents: write` and `pull-requests: write` only for `publish`).
 - The App's private key is the one long-lived secret. The secrets are `CI_APP_ID`
-  and `CI_APP_PRIVATE_KEY`, set per repository: BC-SECURITY is on the Free plan,
+  and `CI_APP_PRIVATE_KEY`, set per repository: Simaptic-Labs is on the Free plan,
   where organization secrets do not reach private repositories.
 - `GITHUB_TOKEN` is not used across repositories.
 - The App is installed on every repository CI touches — Empire core
-  (`Empire-Sponsors`), `empire-pack-ci`, the pack repositories,
-  `empire-default`, `empire-module-bundle` and the registry —
+  (`simaptic-ce`), `simaptic-pack-ci`, the pack repositories,
+  `simaptic-default`, `simaptic-module-bundle` and the registry —
   and each job mints a token scoped to only the repositories and permissions it
   needs.
 
 ## The SHA pin is a trust boundary
 
-Callers pin `empire-pack-ci` by full commit SHA: a pack in its workflow `uses:`
+Callers pin `simaptic-pack-ci` by full commit SHA: a pack in its workflow `uses:`
 line, the registry in `EMPIRE_PACK_CI_SHA`. Both are files a same-repo PR can
 edit, and the pinned code runs with the App key. A PR that moves the pin to a
 commit it controls could mint and misuse a token with whatever scope that commit
@@ -43,14 +43,14 @@ asks for. This is inherent to pinning by SHA. Mitigations, per protected reposit
 ## Pack code and credentials
 
 The `validate` and `generate` jobs run pack-supplied code. In those jobs the
-minted token is only a step output, used command-scoped for the `empire-pack-ci`
+minted token is only a step output, used command-scoped for the `simaptic-pack-ci`
 and Empire clones. It is never written to `$GITHUB_ENV` or a persisted git remote,
 and the `scrub-credentials` action removes any git auth configuration from the
 checkouts and global git config before pack code runs. Checkouts use
 `persist-credentials: false`.
 
 `package` and `publish` (release only) hold write tokens, but run on tag pushes
-of the pack repository; they run packaging scripts from `empire-pack-ci` at the
+of the pack repository; they run packaging scripts from `simaptic-pack-ci` at the
 pinned SHA, not pack code.
 
 The bundle and registry workflows keep a read-only token as

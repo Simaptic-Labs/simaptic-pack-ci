@@ -12,7 +12,7 @@ from gh_api import GhApiError  # noqa: E402
 
 from conftest import FakeGhApi  # noqa: E402
 
-REPO = "BC-SECURITY/empire-pack-x"
+REPO = "Simaptic-Labs/simaptic-pack-x"
 PACK, VERSION = "pack-x", "1.1.0"
 C = "c" * 40
 OTHER = "d" * 40
@@ -106,7 +106,7 @@ def test_non_push_event_does_not_count():
 
 
 def test_run_from_other_repo_does_not_count():
-    fork = run(head_repository={"full_name": "someone/empire-pack-x"})
+    fork = run(head_repository={"full_name": "someone/simaptic-pack-x"})
     one(check(api(runs=[fork])), "no ci.yml run on main")
 
 
@@ -225,7 +225,7 @@ def test_repo_from_tar_url():
     assert ro.repo_from_tar_url(url) == REPO
     for bad in (
         "https://api.github.com/repos/evil/x/releases/assets/1",
-        "https://example.com/repos/BC-SECURITY/x/releases/assets/1",
+        "https://example.com/repos/Simaptic-Labs/x/releases/assets/1",
         f"{url}/extra",
         "",
     ):
@@ -256,4 +256,4 @@ def test_shipped_exemption_list_loads():
     root = Path(__file__).resolve().parent.parent
     exemptions = ro.load_exemptions(root / "release-origin-exempt.yaml")
     assert all(ro.COMMIT.fullmatch(e.commit) for e in exemptions)
-    assert all(e.pack != "empire-default" for e in exemptions)
+    assert all(e.pack != "simaptic-default" for e in exemptions)

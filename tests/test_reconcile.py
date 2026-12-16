@@ -46,7 +46,7 @@ def make_registry(alpha=("1.0.0",), beta=("1.0.0",), defaults=None):
     if defaults is not None:
         plugins.append(
             {
-                "name": "empire-default",
+                "name": "simaptic-default",
                 "versions": [_entry(v, alpha="1.0.0", beta="1.0.0") for v in defaults],
             }
         )
@@ -55,7 +55,7 @@ def make_registry(alpha=("1.0.0",), beta=("1.0.0",), defaults=None):
 
 def files(ref):
     return {
-        f"empire-module-bundle-{ref}.tar.gz",
+        f"simaptic-module-bundle-{ref}.tar.gz",
         "registry.yaml.sha256",
         "SHA256SUMS",
     }
@@ -113,7 +113,7 @@ def test_main_version_not_in_registry_dispatches_release():
 
 
 def test_open_release_pr_suppresses_release():
-    prs = [(7, "pack/empire-default-1.1.0", NOW - timedelta(minutes=5))]
+    prs = [(7, "pack/simaptic-default-1.1.0", NOW - timedelta(minutes=5))]
     s = state(default_main_version="1.1.0", open_registry_prs=prs)
     assert kinds(s) == []
 
@@ -184,9 +184,9 @@ def test_only_first_applicable_step_is_emitted_plus_regates():
 
 # ---- CLI --------------------------------------------------------------------
 
-REG = "/repos/BC-SECURITY/Empire-Plugin-Registry-Sponsors"
-DEF = "/repos/BC-SECURITY/empire-default"
-CORE = "/repos/BC-SECURITY/Empire-Sponsors"
+REG = "/repos/Simaptic-Labs/simaptic-plugin-registry"
+DEF = "/repos/Simaptic-Labs/simaptic-default"
+CORE = "/repos/Simaptic-Labs/simaptic-ce"
 CFG = f"{CORE}/contents/empire/server/core/config/config_manager.py"
 SHA = "c0ffee" * 6 + "abcd"
 BOT = "empire-ci[bot]"
@@ -233,9 +233,9 @@ def cli_api(registry, *, v8="1.0.0", branch="1.0.0", releases=None, prs=None):
         ("GET", f"{DEF}/contents/default-set.yaml?ref=main"): b64(yaml.safe_dump(DSET)),
         ("GET_ALL", f"{DEF}/pulls"): [],
         ("GET_ALL", f"{REG}/pulls"): prs or [],
-        ("GET_ALL", "/repos/BC-SECURITY/empire-module-bundle/releases"): releases,
+        ("GET_ALL", "/repos/Simaptic-Labs/simaptic-module-bundle/releases"): releases,
         ("GET", f"{CFG}?ref=bot/bundle-pin"): b64(config(branch)),
-        ("GET", f"{CFG}?ref=v8"): b64(config(v8)),
+        ("GET", f"{CFG}?ref=main"): b64(config(v8)),
         ("GET_ALL", f"{CORE}/pulls"): [],
     }
     return FakeGhApi(r), r, branch
@@ -290,7 +290,7 @@ def test_cli_dispatch_bodies(capsys):
         },
     ]
     api, _, _ = cli_api(registry, prs=prs, releases=[release("1.0.0", files("1.0.0"))])
-    wf = "/repos/BC-SECURITY/empire-pack-ci/actions/workflows/bundle.yml/dispatches"
+    wf = "/repos/Simaptic-Labs/simaptic-pack-ci/actions/workflows/bundle.yml/dispatches"
     gate = f"{REG}/actions/workflows/gate.yml/dispatches"
     api.responses[("POST", wf)] = None
     api.responses[("POST", gate)] = None
@@ -302,7 +302,7 @@ def test_cli_dispatch_bodies(capsys):
             wf,
             {
                 "ref": "main",
-                "inputs": {"registry-ref": SHA, "empire-ref": "v8", "publish": "true"},
+                "inputs": {"registry-ref": SHA, "empire-ref": "main", "publish": "true"},
             },
         ),
         (gate, {"ref": "main", "inputs": {"pr": "9"}}),
@@ -358,7 +358,7 @@ def test_cli_exact_post_bodies_release_and_core_pin(capsys):
     rels = [release("1.0.0", files("1.0.0")), release("1.1.0", files("1.1.0"))]
     api, _, _ = cli_api(registry, releases=rels)
     api.responses[("GET", f"{CFG}?ref=bot/bundle-pin")] = GhApiError(404, "x")
-    wf = "/repos/BC-SECURITY/empire-pack-ci/actions/workflows/bundle.yml/dispatches"
+    wf = "/repos/Simaptic-Labs/simaptic-pack-ci/actions/workflows/bundle.yml/dispatches"
     api.responses[("POST", wf)] = None
     assert run(api, ["--dispatch"]) == 0
     assert post_map(api) == {
@@ -431,7 +431,7 @@ def test_cli_reads_bundle_pin_pr_mergeable(capsys):
     assert run(api) == 0
     assert json.loads(capsys.readouterr().out) == [{"kind": "core-pin", "arg": "1.1.0"}]
     query = next(c[2] for c in api.calls if c[1] == f"{CORE}/pulls")
-    assert query == {"head": "BC-SECURITY:bot/bundle-pin", "state": "open"}
+    assert query == {"head": "Simaptic-Labs:bot/bundle-pin", "state": "open"}
     api.responses[("GET", f"{CORE}/pulls/12")] = {"number": 12, "mergeable": None}
     assert run(api) == 0
     assert json.loads(capsys.readouterr().out) == []

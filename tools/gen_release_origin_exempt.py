@@ -2,7 +2,7 @@
 
 ``gen_release_origin_exempt.py --registry <registry.yaml> --out <file>`` runs the
 release-origin check over every content-pack version in the registry (every
-plugin except ``empire-default``). Versions that fail *only* because their tag
+plugin except ``simaptic-default``). Versions that fail *only* because their tag
 is not the merge of a PR into ``main`` are listed with their tag commit. Any
 other failure (missing tag, red CI, API error) is printed and not exempted.
 
@@ -30,7 +30,7 @@ from release_origin import (  # noqa: E402
     tag_commit,
 )
 
-BUNDLE_PLUGIN = "empire-default"
+BUNDLE_PLUGIN = "simaptic-default"
 
 
 def failing_versions(

@@ -1,6 +1,6 @@
 """Publish a cut bundle as ``bundle-<ref>`` on the release repo, idempotently.
 
-    publish.py --out <dir> --ref <ref> [--repo BC-SECURITY/empire-module-bundle]
+    publish.py --out <dir> --ref <ref> [--repo Simaptic-Labs/simaptic-module-bundle]
 
 Reads the files ``cut.py`` wrote to ``<dir>/<ref>/``. Token: ``GITHUB_TOKEN_PUBLISH``.
 A published ref is never rebuilt: an asset with a differing digest is a conflict
@@ -19,8 +19,8 @@ sys.path.insert(0, str(HERE.parent / "ci"))
 
 from gh_api import GhApi, GhApiError  # noqa: E402
 
-RELEASE_REPO = "BC-SECURITY/empire-module-bundle"
-ASSET = "empire-module-bundle-{ref}.tar.gz"
+RELEASE_REPO = "Simaptic-Labs/simaptic-module-bundle"
+ASSET = "simaptic-module-bundle-{ref}.tar.gz"
 TOKEN_ENV = "GITHUB_TOKEN_PUBLISH"  # noqa: S105 - the env var's name
 BRANCH = "main"
 
@@ -122,7 +122,7 @@ def publish(api, repo: str, ref: str, out_dir: Path) -> int:
             f"/repos/{repo}/releases",
             {
                 "tag_name": f"bundle-{ref}",
-                "name": f"empire-module-bundle {ref}",
+                "name": f"simaptic-module-bundle {ref}",
                 "target_commitish": BRANCH,
                 "draft": False,
                 "prerelease": False,

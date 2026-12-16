@@ -21,13 +21,13 @@ gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
 
 BOT = "empire-ci[bot]"
-REG = "BC-SECURITY/Empire-Plugin-Registry-Sponsors"
+REG = "Simaptic-Labs/simaptic-plugin-registry"
 
 
 def _entry(version, repo="pk", **extra):
     return {
         "name": version,
-        "tar_url": f"https://api.github.com/repos/BC-SECURITY/{repo}/releases/assets/"
+        "tar_url": f"https://api.github.com/repos/Simaptic-Labs/{repo}/releases/assets/"
         + version.replace(".", ""),
         "sha256": "ab" * 32,
         "plugin_api": 1,
@@ -48,17 +48,17 @@ def _reg(**packs):
 def _default(version, **pins):
     return {
         "name": version,
-        "tar_url": "https://api.github.com/repos/BC-SECURITY/empire-default/"
+        "tar_url": "https://api.github.com/repos/Simaptic-Labs/simaptic-default/"
         "releases/assets/" + version.replace(".", ""),
         "plugin_api": 1,
         "dependencies": [{"name": n, "version": f"=={v}"} for n, v in pins.items()],
     }
 
 
-BASE = _reg(pk=[_entry("1.0.0")], **{"empire-default": [_default("1.0.0", pk="1.0.0")]})
+BASE = _reg(pk=[_entry("1.0.0")], **{"simaptic-default": [_default("1.0.0", pk="1.0.0")]})
 HEAD = _reg(
     pk=[_entry("1.0.0"), _entry("1.1.0")],
-    **{"empire-default": [_default("1.0.0", pk="1.0.0")]},
+    **{"simaptic-default": [_default("1.0.0", pk="1.0.0")]},
 )
 
 
@@ -104,7 +104,7 @@ def run(f=None, base=BASE, head=HEAD, origin=None, asset=None, current=None):
 
 # --- behind-8.x PRs (Ruling 15): diff against the merge-base ------------------
 
-DEF_V1 = {"empire-default": [_default("1.0.0", pk="1.0.0")]}
+DEF_V1 = {"simaptic-default": [_default("1.0.0", pk="1.0.0")]}
 # S: the 8.x commit both bot PRs branched from.
 S = _reg(pk=[_entry("1.0.0")], qk=[_entry("1.0.0", repo="qk")], **DEF_V1)
 # PR A (merged since): S + pk 1.1.0.  PR B (behind): S + qk 1.1.0.
@@ -148,7 +148,7 @@ def test_mergeable_unknown_refused():
 def test_empire_default_pins_checked_against_current_8x():
     head = copy.deepcopy(S)
     head["plugins"][2]["versions"].append(_default("1.1.0", pk="1.1.0"))
-    f = facts(head_ref="pack/empire-default-1.1.0")
+    f = facts(head_ref="pack/simaptic-default-1.1.0")
     # pk 1.1.0 merged after the branch point: the pin resolves on current 8.x.
     problems, _ = run(f, base=S, head=head, current=AFTER_A)
     assert problems == []
@@ -200,13 +200,13 @@ def test_empire_default_pin_missing_from_base_refused():
     head = _reg(
         pk=[_entry("1.0.0")],
         **{
-            "empire-default": [
+            "simaptic-default": [
                 _default("1.0.0", pk="1.0.0"),
                 _default("1.1.0", pk="1.1.0"),
             ]
         },
     )
-    problems, _ = run(facts(head_ref="pack/empire-default-1.1.0"), head=head)
+    problems, _ = run(facts(head_ref="pack/simaptic-default-1.1.0"), head=head)
     assert any("pk" in p and "1.1.0" in p for p in problems)
 
 
@@ -241,16 +241,16 @@ def test_empire_default_good_and_skips_origin():
     problems, (origin, asset) = run(head=head)
     assert problems == []
     assert origin.calls == []
-    assert asset.calls == [("empire-default", "1.1.0")]
+    assert asset.calls == [("simaptic-default", "1.1.0")]
 
 
 def test_empire_default_foreign_tar_url_refused():
     head = copy.deepcopy(BASE)
     entry = _default("1.1.0", pk="1.0.0")
-    entry["tar_url"] = entry["tar_url"].replace("empire-default", "other")
+    entry["tar_url"] = entry["tar_url"].replace("simaptic-default", "other")
     head["plugins"][1]["versions"].append(entry)
     problems, (_, asset) = run(head=head)
-    assert any("empire-default" in p for p in problems)
+    assert any("simaptic-default" in p for p in problems)
     assert asset.calls == []
 
 
@@ -304,7 +304,7 @@ def test_added_file_status_refused():
 def test_multiple_added_versions_each_checked():
     head = _reg(
         pk=[_entry("1.0.0"), _entry("1.1.0"), _entry("1.2.0")],
-        **{"empire-default": BASE["plugins"][1]["versions"]},
+        **{"simaptic-default": BASE["plugins"][1]["versions"]},
     )
     problems, (origin, asset) = run(head=head)
     assert problems == []
@@ -343,7 +343,7 @@ def test_changed_existing_version_refused():
 
 def test_removed_version_refused():
     head = _reg(
-        pk=[_entry("1.1.0")], **{"empire-default": BASE["plugins"][1]["versions"]}
+        pk=[_entry("1.1.0")], **{"simaptic-default": BASE["plugins"][1]["versions"]}
     )
     problems, _ = run(head=head)
     assert any("removes" in p and "1.0.0" in p for p in problems)
@@ -500,7 +500,7 @@ def test_asset_uses_origin_commit(monkeypatch):
     argvs = [a for a, _ in git]
     assert any(a[0:2] == ["git", "init"] for a in argvs)
     fetch = next(a for a in argvs if "fetch" in a)
-    assert fetch[-2:] == ["https://github.com/BC-SECURITY/pk", sha]
+    assert fetch[-2:] == ["https://github.com/Simaptic-Labs/pk", sha]
     assert "--depth" in fetch
     assert next(a for a in argvs if "tag" in a)[-2:] == ["v1.1.0", sha]
     assert not any("clone" in a for a in argvs)

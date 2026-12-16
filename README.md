@@ -1,4 +1,4 @@
-# empire-pack-ci
+# simaptic-pack-ci
 
 The shared CI and packaging tooling for Empire's module and plugin pack repositories.
 

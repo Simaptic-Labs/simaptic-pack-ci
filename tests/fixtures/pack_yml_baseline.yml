@@ -3,7 +3,7 @@ name: Pack CI
 # by full commit SHA; the jobs check out their helper scripts at that same SHA
 # (read back from the caller's own `uses:` line), so a pack's CI is exactly the
 # pinned commit. Credentials: a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner
-# BC-SECURITY). Each job mints a short-lived, least-privilege installation token
+# Simaptic-Labs). Each job mints a short-lived, least-privilege installation token
 # with actions/create-github-app-token. GITHUB_TOKEN is never used cross-repo.
 # Jobs that run pack-supplied code (validate, generate) hold the token only as a
 # step output: it is used command-scoped for the Empire clone, never written to
@@ -12,10 +12,9 @@ on:
   workflow_call:
     inputs:
       empire-ref:
-        description: Empire-Sponsors branch or tag to test against (v8 until 8.0
-          ships).
+        description: simaptic-ce branch or tag to test against (default main).
         type: string
-        default: v8
+        default: main
       release:
         description: Package, upload and open the registry PR (tag v* only).
         type: boolean
@@ -44,7 +43,7 @@ permissions:
   contents: read
 jobs:
   pin:
-    name: Resolve the pinned empire-pack-ci SHA
+    name: Resolve the pinned simaptic-pack-ci SHA
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.pin.outputs.sha }}
@@ -58,9 +57,9 @@ jobs:
           # github.workflow_ref is "<owner>/<repo>/.github/workflows/<file>@<ref>"
           # for the caller's workflow, which holds the `uses: ...pack.yml@<sha>` line.
           file=".github/workflows/$(basename "${GITHUB_WORKFLOW_REF%%@*}")"
-          sha=$(grep -E '^[[:space:]]*uses:[[:space:]]*BC-SECURITY/empire-pack-ci/\.github/workflows/pack\.yml@[0-9a-f]{40}[[:space:]]*(#.*)?$' "$file" \
+          sha=$(grep -E '^[[:space:]]*uses:[[:space:]]*Simaptic-Labs/simaptic-pack-ci/\.github/workflows/pack\.yml@[0-9a-f]{40}[[:space:]]*(#.*)?$' "$file" \
             | head -n1 | sed -E 's/.*@([0-9a-f]{40}).*/\1/')
-          [ -n "$sha" ] || { echo "::error::$file must pin empire-pack-ci by full commit SHA"; exit 1; }
+          [ -n "$sha" ] || { echo "::error::$file must pin simaptic-pack-ci by full commit SHA"; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
   bof-build:
     name: Build BOFs with MinGW
@@ -127,21 +126,21 @@ jobs:
         with:
           path: pack-repo
           persist-credentials: false
-      - name: Mint a token (read empire-pack-ci and Empire's config)
+      - name: Mint a token (read simaptic-pack-ci and Empire's config)
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
+          owner: Simaptic-Labs
           repositories: |
-            Empire-Sponsors
-            empire-pack-ci
+            simaptic-ce
+            simaptic-pack-ci
           permission-contents: read
-      - name: Check out empire-pack-ci at the pinned SHA
+      - name: Check out simaptic-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
-          repository: BC-SECURITY/empire-pack-ci
+          repository: Simaptic-Labs/simaptic-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
@@ -164,7 +163,7 @@ jobs:
         run: |
           echo "::add-mask::$TOKEN"
           curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.raw" \
-            "https://api.github.com/repos/BC-SECURITY/Empire-Sponsors/contents/empire/server/config.yaml?ref=$REF" \
+            "https://api.github.com/repos/Simaptic-Labs/simaptic-ce/contents/empire/server/config.yaml?ref=$REF" \
             -o empire-config.yaml
           python - >> "$GITHUB_OUTPUT" <<'PY'
           import yaml
@@ -279,21 +278,21 @@ jobs:
         with:
           name: csharp-references
           path: pack-repo/pack/module_source/references/nuget
-      - name: Mint a token (clone empire-pack-ci and Empire)
+      - name: Mint a token (clone simaptic-pack-ci and Empire)
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
+          owner: Simaptic-Labs
           repositories: |
-            Empire-Sponsors
-            empire-pack-ci
+            simaptic-ce
+            simaptic-pack-ci
           permission-contents: read
-      - name: Check out empire-pack-ci at the pinned SHA
+      - name: Check out simaptic-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
-          repository: BC-SECURITY/empire-pack-ci
+          repository: Simaptic-Labs/simaptic-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
@@ -319,19 +318,19 @@ jobs:
         with:
           path: pack-repo
           persist-credentials: false
-      - name: Mint a token (clone empire-pack-ci)
+      - name: Mint a token (clone simaptic-pack-ci)
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
-          repositories: empire-pack-ci
+          owner: Simaptic-Labs
+          repositories: simaptic-pack-ci
           permission-contents: read
-      - name: Check out empire-pack-ci at the pinned SHA
+      - name: Check out simaptic-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
-          repository: BC-SECURITY/empire-pack-ci
+          repository: Simaptic-Labs/simaptic-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
@@ -402,21 +401,21 @@ jobs:
         with:
           name: csharp-references
           path: pack-repo/pack/module_source/references/nuget
-      - name: Mint a token (clone empire-pack-ci and Empire)
+      - name: Mint a token (clone simaptic-pack-ci and Empire)
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
+          owner: Simaptic-Labs
           repositories: |
-            Empire-Sponsors
-            empire-pack-ci
+            simaptic-ce
+            simaptic-pack-ci
           permission-contents: read
-      - name: Check out empire-pack-ci at the pinned SHA
+      - name: Check out simaptic-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
-          repository: BC-SECURITY/empire-pack-ci
+          repository: Simaptic-Labs/simaptic-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
@@ -446,21 +445,21 @@ jobs:
         with:
           path: pack-repo
           persist-credentials: false
-      - name: Mint a token (clone empire-pack-ci and the registry)
+      - name: Mint a token (clone simaptic-pack-ci and the registry)
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
+          owner: Simaptic-Labs
           repositories: |
-            empire-pack-ci
-            Empire-Plugin-Registry-Sponsors
+            simaptic-pack-ci
+            simaptic-plugin-registry
           permission-contents: read
-      - name: Check out empire-pack-ci at the pinned SHA
+      - name: Check out simaptic-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
-          repository: BC-SECURITY/empire-pack-ci
+          repository: Simaptic-Labs/simaptic-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
@@ -469,7 +468,7 @@ jobs:
       - name: Check out the registry (8.x)
         uses: actions/checkout@v7
         with:
-          repository: BC-SECURITY/Empire-Plugin-Registry-Sponsors
+          repository: Simaptic-Labs/simaptic-plugin-registry
           ref: 8.x
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
@@ -518,22 +517,22 @@ jobs:
           path: pack-repo
           persist-credentials: false
           fetch-depth: 0
-      - name: Mint a token (release on this repo, read empire-pack-ci and Empire)
+      - name: Mint a token (release on this repo, read simaptic-pack-ci and Empire)
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
+          owner: Simaptic-Labs
           repositories: |
             ${{ github.event.repository.name }}
-            empire-pack-ci
-            Empire-Sponsors
+            simaptic-pack-ci
+            simaptic-ce
           permission-contents: write
-      - name: Check out empire-pack-ci at the pinned SHA
+      - name: Check out simaptic-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
-          repository: BC-SECURITY/empire-pack-ci
+          repository: Simaptic-Labs/simaptic-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
@@ -688,16 +687,16 @@ jobs:
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
+          owner: Simaptic-Labs
           repositories: |
-            empire-pack-ci
-            Empire-Plugin-Registry-Sponsors
+            simaptic-pack-ci
+            simaptic-plugin-registry
           permission-contents: write
           permission-pull-requests: write
-      - name: Check out empire-pack-ci at the pinned SHA
+      - name: Check out simaptic-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
-          repository: BC-SECURITY/empire-pack-ci
+          repository: Simaptic-Labs/simaptic-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
@@ -712,7 +711,7 @@ jobs:
       - name: Check out the registry (8.x)
         uses: actions/checkout@v7
         with:
-          repository: BC-SECURITY/Empire-Plugin-Registry-Sponsors
+          repository: Simaptic-Labs/simaptic-plugin-registry
           ref: 8.x
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
@@ -742,12 +741,12 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
           echo "::add-mask::$b64"
           cd registry
-          git config user.name "empire-pack-ci"
+          git config user.name "simaptic-pack-ci"
           git config user.email "noreply@bc-security.org"
           git checkout -b "$branch"
           git commit -am "$name $VERSION"
           git -c http.extraheader="AUTHORIZATION: basic $b64" push origin "$branch"
           # Opened for review: nothing merges automatically.
-          gh pr create --repo BC-SECURITY/Empire-Plugin-Registry-Sponsors --base 8.x \
+          gh pr create --repo Simaptic-Labs/simaptic-plugin-registry --base 8.x \
             --head "$branch" --title "$name $VERSION" \
             --body "Registry entry for $name $VERSION, from $GITHUB_REPOSITORY@$GITHUB_REF_NAME."

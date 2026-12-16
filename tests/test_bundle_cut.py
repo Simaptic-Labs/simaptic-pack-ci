@@ -4,7 +4,7 @@
 
 The unit tests need no Empire checkout. ``test_end_to_end_local_rehearsal`` cuts a
 real bundle from a one-pack set and installs it through core, so it needs
-``EMPIRE_CHECKOUT`` (default ``../../Empire-Sponsors/blenny``) and
+``EMPIRE_CHECKOUT`` (default ``../../simaptic-ce/blenny``) and
 ``RUN_BUNDLE_E2E=1`` (about a minute).
 """
 
@@ -41,7 +41,7 @@ local_registry = _load("bundle_local_registry", ROOT / "bundle/local_registry.py
 
 FIXTURE = ROOT / "tests/fixtures/pack-ok"
 EMPIRE = Path(
-    os.environ.get("EMPIRE_CHECKOUT", ROOT.parent.parent / "Empire-Sponsors/blenny")
+    os.environ.get("EMPIRE_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
 ).resolve()
 SHA = "a" * 64
 
@@ -57,7 +57,7 @@ def git(repo: Path, *args: str) -> str:
 def entry(name, version, *, deps=()):
     out = {
         "name": version,
-        "tar_url": f"https://api.github.com/repos/BC-SECURITY/{name}/releases/assets/1",
+        "tar_url": f"https://api.github.com/repos/Simaptic-Labs/{name}/releases/assets/1",
         "sha256": SHA,
         "plugin_api": 1,
     }
@@ -69,7 +69,7 @@ def entry(name, version, *, deps=()):
 
 
 def registry_doc():
-    """pack-a has two versions, pack-b one; empire-default 1.0.0 pins the old
+    """pack-a has two versions, pack-b one; simaptic-default 1.0.0 pins the old
     a, 1.1.0 the new a."""
     return {
         "schema_version": 2,
@@ -77,7 +77,7 @@ def registry_doc():
             {"name": "pack-a", "versions": [entry("a", "1.0.0"), entry("a", "1.1.0")]},
             {"name": "pack-b", "versions": [entry("b", "1.0.0")]},
             {
-                "name": "empire-default",
+                "name": "simaptic-default",
                 "description": "d",
                 "versions": [
                     entry(
@@ -110,12 +110,12 @@ def test_trim_keeps_only_pinned_versions():
     trimmed = cut.trim(registry, "1.1.0", selection)
     assert versions(trimmed, "pack-a") == ["1.1.0"]
     assert versions(trimmed, "pack-b") == ["1.0.0"]
-    assert versions(trimmed, "empire-default") == ["1.1.0"]
+    assert versions(trimmed, "simaptic-default") == ["1.1.0"]
     assert [p["name"] for p in trimmed["plugins"]] == [
-        "empire-default", "pack-a", "pack-b",
+        "simaptic-default", "pack-a", "pack-b",
     ]  # fmt: skip
     # Entries are copied verbatim, plugin-level fields included.
-    kept = next(p for p in trimmed["plugins"] if p["name"] == "empire-default")
+    kept = next(p for p in trimmed["plugins"] if p["name"] == "simaptic-default")
     assert kept["description"] == "d"
     assert kept["versions"][0] == registry["plugins"][2]["versions"][1]
     with pytest.raises(cut.Stop, match="not in the registry"):
@@ -135,7 +135,7 @@ def run_cut(tmp_path, registry, *extra):
 
 
 def test_unchanged_pins_stop(tmp_path, capsys):
-    # The newest empire-default (1.1.0) pins the selection and core pins 1.1.0.
+    # The newest simaptic-default (1.1.0) pins the selection and core pins 1.1.0.
     assert run_cut(tmp_path, registry_doc(), "--current-ref", "1.1.0") == 0
     assert "pins unchanged" in capsys.readouterr().out
     assert not (tmp_path / "out").exists()
@@ -146,7 +146,7 @@ def test_changed_selection_names_the_release_needed(tmp_path, capsys):
     registry["plugins"][1]["versions"].append(entry("b", "1.0.1"))  # pack-b moved
     assert run_cut(tmp_path, registry) == cut.EXIT_RELEASE_NEEDED
     err = capsys.readouterr().err
-    assert "release empire-default 1.1.1" in err
+    assert "release simaptic-default 1.1.1" in err
     assert "pack-b==1.0.1" in err
     assert not (tmp_path / "out").exists()
 
@@ -248,7 +248,7 @@ def single_pack_registry(default_version, pack_version):
         "plugins": [
             {"name": "pack-a", "versions": [entry("a", pack_version)]},
             {
-                "name": "empire-default",
+                "name": "simaptic-default",
                 "versions": [
                     entry("d", default_version, deps=[("pack-a", pack_version)])
                 ],
@@ -353,10 +353,10 @@ PAST_ORIGIN = 77
 
 
 def _tagged_clones(tmp_path):
-    """packs/empire-pack-<name> clones with the selection's tags; name -> sha."""
+    """packs/simaptic-pack-<name> clones with the selection's tags; name -> sha."""
     shas = {}
     for name, version in (("pack-a", "1.1.0"), ("pack-b", "1.0.0")):
-        repo = tmp_path / "packs" / f"empire-pack-{name}"
+        repo = tmp_path / "packs" / f"simaptic-pack-{name}"
         repo.mkdir(parents=True)
         git(repo, "init", "-q")
         git(repo, "commit", "-q", "--allow-empty", "-m", name)
@@ -383,7 +383,7 @@ def _origin_run(
 
     def tag_commit(api, repo, tag):
         resolved.append((repo, tag))
-        name = {"BC-SECURITY/a": "pack-a", "BC-SECURITY/b": "pack-b"}[repo]
+        name = {"Simaptic-Labs/a": "pack-a", "Simaptic-Labs/b": "pack-b"}[repo]
         return (tags or shas)[name]
 
     monkeypatch.setattr(cut, "tag_commit", tag_commit)
@@ -409,8 +409,8 @@ def _origin_run(
 
 def _pins(shas, **over):
     pins = {
-        "pack-a": ("1.1.0", "BC-SECURITY/a", shas["pack-a"]),
-        "pack-b": ("1.0.0", "BC-SECURITY/b", shas["pack-b"]),
+        "pack-a": ("1.1.0", "Simaptic-Labs/a", shas["pack-a"]),
+        "pack-b": ("1.0.0", "Simaptic-Labs/b", shas["pack-b"]),
     }
     pins.update(over)
     return pins
@@ -436,8 +436,8 @@ def test_check_origin_runs_per_selected_pack(tmp_path, monkeypatch):
     rc, _, _, _ = _origin_run(tmp_path, monkeypatch, check)
     assert rc == PAST_ORIGIN
     assert sorted(calls) == [
-        ("BC-SECURITY/a", "pack-a", "1.1.0"),
-        ("BC-SECURITY/b", "pack-b", "1.0.0"),
+        ("Simaptic-Labs/a", "pack-a", "1.1.0"),
+        ("Simaptic-Labs/b", "pack-b", "1.0.0"),
     ]
 
 
@@ -474,13 +474,13 @@ def test_check_origin_resolves_once_and_passes_the_cloned_sha(tmp_path, monkeypa
     rc, _, shas, resolved = _origin_run(tmp_path, monkeypatch, check)
     assert rc == PAST_ORIGIN
     assert sorted(resolved) == [
-        ("BC-SECURITY/a", "v1.1.0"),
-        ("BC-SECURITY/b", "v1.0.0"),
+        ("Simaptic-Labs/a", "v1.1.0"),
+        ("Simaptic-Labs/b", "v1.0.0"),
     ]
     # The SHA check_origin verifies is the SHA the local clone's tag names.
     assert sorted(seen) == [("pack-a", shas["pack-a"]), ("pack-b", shas["pack-b"])]
     for name, sha in shas.items():
-        clone = tmp_path / "packs" / f"empire-pack-{name}"
+        clone = tmp_path / "packs" / f"simaptic-pack-{name}"
         version = "1.1.0" if name == "pack-a" else "1.0.0"
         assert cut.local_tag_commit(clone, version) == sha
 
@@ -503,11 +503,11 @@ def test_pins_file_mismatches_refused(tmp_path, monkeypatch, capsys):
         return []
 
     def bad(shas):
-        return _pins(shas, **{"pack-b": ("1.0.0", "BC-SECURITY/zz", shas["pack-b"])})
+        return _pins(shas, **{"pack-b": ("1.0.0", "Simaptic-Labs/zz", shas["pack-b"])})
 
     rc, _, _, _ = _origin_run(tmp_path, monkeypatch, check, pins=bad)
     assert rc == cut.EXIT_FAILED
-    assert "pinned repo BC-SECURITY/zz" in capsys.readouterr().err
+    assert "pinned repo Simaptic-Labs/zz" in capsys.readouterr().err
 
 
 def test_pins_file_sha_not_the_clone_refused(tmp_path, monkeypatch, capsys):
@@ -516,7 +516,7 @@ def test_pins_file_sha_not_the_clone_refused(tmp_path, monkeypatch, capsys):
         return []
 
     def moved(shas):
-        return _pins(shas, **{"pack-a": ("1.1.0", "BC-SECURITY/a", "d" * 40)})
+        return _pins(shas, **{"pack-a": ("1.1.0", "Simaptic-Labs/a", "d" * 40)})
 
     rc, _, _, _ = _origin_run(tmp_path, monkeypatch, check, pins=moved)
     assert rc == cut.EXIT_FAILED
@@ -528,7 +528,7 @@ def test_pins_file_must_match_the_selection(tmp_path, monkeypatch, capsys):
         raise AssertionError("not reached")
 
     def stale(shas):
-        return _pins(shas, **{"pack-a": ("1.0.0", "BC-SECURITY/a", shas["pack-a"])})
+        return _pins(shas, **{"pack-a": ("1.0.0", "Simaptic-Labs/a", shas["pack-a"])})
 
     rc, _, _, _ = _origin_run(tmp_path, monkeypatch, check, pins=stale)
     assert rc == cut.EXIT_FAILED
@@ -541,8 +541,8 @@ def test_resolve_pins_uses_the_tar_url_repo(monkeypatch):
         cut, "tag_commit", lambda api, repo, tag: calls.append((repo, tag)) or "c" * 40
     )
     out = cut.resolve_pins(registry_doc(), {"pack-a": "1.1.0"}, api=None)
-    assert out == [("pack-a", "1.1.0", "BC-SECURITY/a", "c" * 40)]
-    assert calls == [("BC-SECURITY/a", "v1.1.0")]
+    assert out == [("pack-a", "1.1.0", "Simaptic-Labs/a", "c" * 40)]
+    assert calls == [("Simaptic-Labs/a", "v1.1.0")]
     monkeypatch.setattr(cut, "tag_commit", lambda *a: "--upload-pack=x")
     with pytest.raises(ValueError):
         cut.resolve_pins(registry_doc(), {"pack-a": "1.1.0"}, api=None)
@@ -560,7 +560,7 @@ def make_export(tmp_path: Path) -> Path:
 def test_bundle_layout_and_pin(tmp_path):
     exported = make_export(tmp_path)
     tarball, sha256 = cut.write_bundle(exported, tmp_path, "1.1.0")
-    assert tarball.name == "empire-module-bundle-1.1.0.tar.gz"
+    assert tarball.name == "simaptic-module-bundle-1.1.0.tar.gz"
     with tarfile.open(tarball) as tar:
         names = tar.getnames()
         assert "registry.yaml" in names  # at the root
@@ -581,7 +581,7 @@ def test_bundle_layout_and_pin(tmp_path):
     assert f"{digest}  {tarball.name}" in sums
     expected = {
         "ref": "1.1.0",
-        "release_repo": "BC-SECURITY/empire-module-bundle",
+        "release_repo": "Simaptic-Labs/simaptic-module-bundle",
         "sha256": sha256,
     }
     assert yaml.safe_load((out / "handoff.yaml").read_text()) == expected
@@ -594,7 +594,7 @@ def test_bundle_layout_and_pin(tmp_path):
 
 @pytest.fixture
 def pack_repo(tmp_path):
-    repo = tmp_path / "repos/empire-pack-ci-fixture"
+    repo = tmp_path / "repos/simaptic-pack-ci-fixture"
     shutil.copytree(FIXTURE, repo)
     git(repo, "init", "-q")
     git(repo, "add", "-A")
@@ -738,12 +738,12 @@ def test_end_to_end_local_rehearsal(tmp_path, pack_repo):
     bundle from the mock HTTPS API, a relocated directory and a mirror, and
     refuses a tampered registry.yaml."""
     repos = pack_repo.parent
-    default = repos / "empire-default"
+    default = repos / "simaptic-default"
     (default / "pack").mkdir(parents=True)
     (default / "pack/plugin.yaml").write_text(
         yaml.safe_dump(
             {
-                "name": "empire-default",
+                "name": "simaptic-default",
                 "version": "1.0.0",
                 "plugin_api": 1,
                 "authors": [
@@ -774,6 +774,6 @@ def test_end_to_end_local_rehearsal(tmp_path, pack_repo):
     handoff = yaml.safe_load((out / "1.0.0/handoff.yaml").read_text())
     assert handoff["ref"] == "1.0.0"
     assert handoff["rehearsal"] is True
-    with tarfile.open(out / "1.0.0/empire-module-bundle-1.0.0.tar.gz") as tar:
+    with tarfile.open(out / "1.0.0/simaptic-module-bundle-1.0.0.tar.gz") as tar:
         digest = hashlib.sha256(tar.extractfile("registry.yaml").read()).hexdigest()
     assert handoff["sha256"] == digest

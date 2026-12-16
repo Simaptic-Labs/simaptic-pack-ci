@@ -30,7 +30,7 @@ from ci_common import (  # noqa: E402
 )
 
 ASSET_URL = re.compile(
-    r"https://api\.github\.com/repos/BC-SECURITY/[A-Za-z0-9._-]+/releases/assets/\d+"
+    r"https://api\.github\.com/repos/Simaptic-Labs/[A-Za-z0-9._-]+/releases/assets/\d+"
 )
 
 
@@ -86,7 +86,7 @@ def add_entry(
     if config.get("modules_dir"):
         contents.append("modules")
     if dependencies and not contents:
-        # A metapackage (empire-default): core recognises it by an entry that
+        # A metapackage (simaptic-default): core recognises it by an entry that
         # lists no modules/parsers/main in `contents` and exact-pin
         # dependencies (plugin_registry_service._listed_metapackage), so the key
         # is omitted and the dependencies are copied exactly from plugin.yaml.
@@ -134,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
     problems = []
     if not ASSET_URL.fullmatch(args.asset_url):
         problems.append(
-            "asset URL must be https://api.github.com/repos/BC-SECURITY/<repo>"
+            "asset URL must be https://api.github.com/repos/Simaptic-Labs/<repo>"
             f"/releases/assets/<id>, not {args.asset_url!r}"
         )
     if not SHA256.fullmatch(args.sha256):

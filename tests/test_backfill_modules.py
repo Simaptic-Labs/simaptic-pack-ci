@@ -55,7 +55,7 @@ def registry(tmp_path, sha=None) -> Path:
                 ],
             },
             {
-                "name": "empire-default",
+                "name": "simaptic-default",
                 "description": "meta",
                 "versions": [
                     {

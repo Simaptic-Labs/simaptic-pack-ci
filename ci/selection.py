@@ -1,7 +1,7 @@
-"""Pack selection and the ``empire-default`` version bump.
+"""Pack selection and the ``simaptic-default`` version bump.
 
 Shared by ``bundle/cut.py``, the bump job and reconcile. Selection stays in
-the major ``empire-default`` currently pins, never goes below the current pin,
+the major ``simaptic-default`` currently pins, never goes below the current pin,
 and steps a pack down when a dependency of its chosen version cannot be met by
 the other chosen packs.
 """
@@ -145,7 +145,7 @@ def select(
 def bump_version(
     current: str, old_pins: dict[str, str], new_pins: dict[str, str]
 ) -> str:
-    """The next ``empire-default`` version: a changed major pin gives a major
+    """The next ``simaptic-default`` version: a changed major pin gives a major
     bump, a changed minor or an added or removed pack a minor bump, anything
     else a patch."""
     if old_pins == new_pins:

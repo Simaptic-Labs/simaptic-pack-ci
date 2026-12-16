@@ -1,8 +1,8 @@
 """Rehearsal helper: ``local_registry.py --repos <dir> --assets <dir> --registry
 <file>``.
 
-For each pack repository in ``--repos`` (``empire-pack-*``, plus
-``empire-default``) that has a ``v<version>`` tag, runs ``package.py``
+For each pack repository in ``--repos`` (``simaptic-pack-*``, plus
+``simaptic-default``) that has a ``v<version>`` tag, runs ``package.py``
 into ``--assets`` and appends a schema 2 entry whose ``tar_url`` is the tarball's
 absolute ``file://`` URL (core refuses a relative one in a ``location:`` input
 registry). Existing entries are kept and never changed, so re-running adds only

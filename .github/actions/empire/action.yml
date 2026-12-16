@@ -1,6 +1,6 @@
 name: Empire checkout
 description: >-
-  Clone BC-SECURITY/Empire-Sponsors at a ref (a branch or tag, or "latest-tag" for
+  Clone Simaptic-Labs/simaptic-ce at a ref (a branch or tag, or "latest-tag" for
   the newest stable v8.* tag) into ./empire and install it with poetry. The clone
   and the latest-tag ls-remote use a GitHub App installation token over HTTPS with
   command-scoped auth (git -c http.extraheader=...), so the token is never written
@@ -11,7 +11,7 @@ inputs:
     required: true
   token:
     description: >-
-      A GitHub App installation token with contents:read on Empire-Sponsors. Used
+      A GitHub App installation token with contents:read on simaptic-ce. Used
       command-scoped for the HTTPS clone and ls-remote; never persisted, never put
       in $GITHUB_ENV.
     required: true
@@ -35,7 +35,7 @@ runs:
         b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
         echo "::add-mask::$b64"
         hdr="AUTHORIZATION: basic $b64"
-        url=https://github.com/BC-SECURITY/Empire-Sponsors.git
+        url=https://github.com/Simaptic-Labs/simaptic-ce.git
         test_file=empire/test/test_pack_generation.py
         if [ "$REF" = latest-tag ]; then
           tags=$(git -c http.extraheader="$hdr" ls-remote --tags --refs --sort=-v:refname "$url" 'v8.*' \

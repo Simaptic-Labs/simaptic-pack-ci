@@ -30,7 +30,7 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 MOCK_HOST = "mock.empire.test"
-RELEASE_REPO = "BC-SECURITY/empire-module-bundle"
+RELEASE_REPO = "Simaptic-Labs/simaptic-module-bundle"
 TOKEN = "test-token-not-a-secret"  # noqa: S105 - the mock's own token
 
 
@@ -245,7 +245,7 @@ def _check_install(label: str, result: dict, expected_ids: set[str]) -> list[str
         problems.append(f"{label}: sync_module_bundle failed: {result['attempts']}")
     if not result["default"]:
         problems.append(
-            f"{label}: the default install of empire-default failed\n"
+            f"{label}: the default install of simaptic-default failed\n"
             f"{result['output'][-1500:]}"
         )
     ids = set(result["module_ids"])

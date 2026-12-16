@@ -4,19 +4,19 @@
 Steps (local only: nothing is uploaded; ``bundle/publish.py`` publishes the output):
 
 1. Select: for each pack in ``default-set.yaml``, the newest version in the
-   major ``empire-default`` pins, never below its pin, dependency-aware.
-2. Pin: the newest ``empire-default`` entry must pin exactly that selection.
-   If not, print the ``empire-default`` release that is needed and stop (1 or
+   major ``simaptic-default`` pins, never below its pin, dependency-aware.
+2. Pin: the newest ``simaptic-default`` entry must pin exactly that selection.
+   If not, print the ``simaptic-default`` release that is needed and stop (1 or
    more packs moved: release it, merge its registry PR, run again). If it does
    and ``--current-ref`` is that version, print "pins unchanged" and stop: the
    bundle core pins is already current. Both stop before anything is fetched.
 3. Gate: ``test_pack_generation.py --runslow`` over all of them together
    (``--skip-gate``, tests only, needs ``--local-rehearsal``).
-4. Trim: ``bundle-src/registry.yaml`` holds only ``empire-default@<v>`` and its
+4. Trim: ``bundle-src/registry.yaml`` holds only ``simaptic-default@<v>`` and its
    pins, copied verbatim (export takes every version).
-5. Export: ``marketplace export <dir> --registry BC-SECURITY-8 --relative`` under
+5. Export: ``marketplace export <dir> --registry simaptic --relative`` under
    a throwaway config.
-6. Package: ``<out>/<ref>/`` holds ``empire-module-bundle-<ref>.tar.gz``
+6. Package: ``<out>/<ref>/`` holds ``simaptic-module-bundle-<ref>.tar.gz``
    (``registry.yaml`` at the root), ``registry.yaml.sha256``, ``SHA256SUMS`` and
    ``handoff.yaml`` (``rehearsal: true`` under ``--local-rehearsal``).
 7. Verify: (a) the bundle installs through core's ``sync_module_bundle`` plus the
@@ -30,8 +30,8 @@ Run it under the Empire checkout's poetry environment (``poetry -P <empire> run
 python bundle/cut.py ...``): core's code, ``requests`` and ``cryptography`` are
 imported or launched from it. Asset downloads use
 ``EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN`` and only reach
-``https://api.github.com/repos/BC-SECURITY/...``. Exit codes: 0 done or
-"pins unchanged"; 1 a check failed; 2 an ``empire-default`` release is needed;
+``https://api.github.com/repos/Simaptic-Labs/...``. Exit codes: 0 done or
+"pins unchanged"; 1 a check failed; 2 an ``simaptic-default`` release is needed;
 3 ``<out>/<ref>/`` already holds a file of this ref (a ref is never rebuilt).
 """
 
@@ -76,13 +76,13 @@ from release_origin import (  # noqa: E402
     tag_commit,
 )
 
-REGISTRY_NAME = "BC-SECURITY-8"
-DEFAULT_PACK = "empire-default"
-RELEASE_REPO = "BC-SECURITY/empire-module-bundle"
-ASSET = "empire-module-bundle-{ref}.tar.gz"
+REGISTRY_NAME = "simaptic"
+DEFAULT_PACK = "simaptic-default"
+RELEASE_REPO = "Simaptic-Labs/simaptic-module-bundle"
+ASSET = "simaptic-module-bundle-{ref}.tar.gz"
 EXACT_PIN = re.compile(r"==(\d+\.\d+\.\d+)")
 BC_ASSET = re.compile(
-    r"https://api\.github\.com/repos/BC-SECURITY/[A-Za-z0-9._-]+/releases/assets/\d+"
+    r"https://api\.github\.com/repos/Simaptic-Labs/[A-Za-z0-9._-]+/releases/assets/\d+"
 )
 TOKEN_ENV = "EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN"  # noqa: S105 - the env var's name
 # Credentials the packs' own code must not inherit.
@@ -140,7 +140,7 @@ def select_newest(
     registry: dict, default_set: dict, warn=lambda text: None
 ) -> dict[str, str]:
     """``{pack: version}`` for each pack in ``default-set.yaml``: the newest in
-    the major ``empire-default`` pins, never below its pin, dependency-aware
+    the major ``simaptic-default`` pins, never below its pin, dependency-aware
     (``ci/selection.py``). ``warn`` gets each held pack's warning."""
     names = default_set.get("packs") if isinstance(default_set, dict) else None
     if not names:
@@ -201,7 +201,7 @@ def decide(registry: dict, selection: dict[str, str], current_ref: str | None):
 
 
 def trim(registry: dict, version: str, selection: dict[str, str]) -> dict:
-    """The registry holding only ``empire-default@version`` and its pins, the
+    """The registry holding only ``simaptic-default@version`` and its pins, the
     entries copied verbatim."""
     plugins = plugins_by_name(registry)
     wanted = {DEFAULT_PACK: version, **selection}
@@ -229,7 +229,7 @@ def check_urls(trimmed: dict, *, local: bool) -> None:
             if not ok:
                 raise Stop(
                     f"{plugin['name']} {v['name']}: tar_url {url!r} must be an "
-                    "https://api.github.com/repos/BC-SECURITY/<repo>/releases/"
+                    "https://api.github.com/repos/Simaptic-Labs/<repo>/releases/"
                     "assets/<id> URL" + (" (or file://)" if local else "")
                 )
             if not SHA256.fullmatch(str(v.get("sha256") or "")):
@@ -284,7 +284,7 @@ def fetch_packs(
 
 def gate(empire: Path, roots: dict[str, Path]) -> None:
     if not (empire / GENERATION_TEST).is_file():
-        raise Stop(f"{empire / GENERATION_TEST} not found: is --empire a v8 checkout?")
+        raise Stop(f"{empire / GENERATION_TEST} not found: is --empire a simaptic-ce checkout?")
     command = [
         "poetry", "-C", str(empire), "run", "pytest", GENERATION_TEST,
         "--runslow", "-p", "no:cacheprovider",
@@ -301,7 +301,7 @@ def gate(empire: Path, roots: dict[str, Path]) -> None:
 
 def throwaway_env(tmp: Path, registry_file: Path | None = None) -> dict[str, str]:
     """XDG dirs under ``tmp``; with ``registry_file``, a config naming it as the
-    trusted ``BC-SECURITY-8`` location registry."""
+    trusted ``simaptic`` location registry."""
     config = tmp / "config" / "empire"
     config.mkdir(parents=True)
     if registry_file is not None:
@@ -346,7 +346,7 @@ def export(empire: Path, registry_file: Path, out: Path, tmp: Path) -> None:
 
 
 def write_bundle(exported: Path, dest: Path, ref: str) -> tuple[Path, str]:
-    """``dest/empire-module-bundle-<ref>.tar.gz`` from the export directory:
+    """``dest/simaptic-module-bundle-<ref>.tar.gz`` from the export directory:
     ``registry.yaml`` at the root and ``plugins/``; the export's marker is left
     out. Sorted members, fixed owner and mtime, so the same export gives the
     same bytes. Returns the tarball and the sha256 of ``registry.yaml``."""
@@ -439,7 +439,7 @@ def verify_trees(
     problems = []
     tarballs = pack_tarballs(bundle_tree)
     for name, version in selection.items():
-        repo = packs_dir / f"empire-pack-{name}"
+        repo = packs_dir / f"simaptic-pack-{name}"
         if name not in tarballs or tarballs[name][0] != version:
             problems.append(f"{name} {version} is not in the bundle")
             continue
@@ -616,7 +616,7 @@ def check_origins(
         if repo != expected:
             problems.append(f"{name} {version}: pinned repo {repo}, tar_url {expected}")
             continue
-        cloned = local_tag_commit(packs_dir / f"empire-pack-{name}", version)
+        cloned = local_tag_commit(packs_dir / f"simaptic-pack-{name}", version)
         if cloned != sha:
             problems.append(
                 f"{name} {version}: the clone's v{version} is {cloned or 'missing'}, "
@@ -699,11 +699,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--local-rehearsal", action="store_true")
     parser.add_argument(
-        "--current-ref", help="the empire-default version core pins now"
+        "--current-ref", help="the simaptic-default version core pins now"
     )
     parser.add_argument(
         "--packs-dir", type=Path, default=HERE.parent.parent / "packs",
-        help="holds empire-pack-<name> repositories with v<version> tags",
+        help="holds simaptic-pack-<name> repositories with v<version> tags",
     )  # fmt: skip
     parser.add_argument("--work", type=Path, help="keep the scratch tree here")
     parser.add_argument(

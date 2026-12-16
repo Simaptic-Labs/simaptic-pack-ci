@@ -1,7 +1,7 @@
 name: Nightly drift
 # Remote-only (after S2): report packs whose lock lags the manifest head.
 # Credentials (R3): a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner
-# BC-SECURITY). One minted read-only token clones every listed pack over HTTPS
+# Simaptic-Labs). One minted read-only token clones every listed pack over HTTPS
 # with command-scoped auth; nothing persists.
 on:
   schedule:
@@ -13,7 +13,7 @@ jobs:
   lag:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out empire-pack-ci
+      - name: Check out simaptic-pack-ci
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -27,7 +27,7 @@ jobs:
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
+          owner: Simaptic-Labs
           permission-contents: read
       - name: Clone every listed pack
         env:
@@ -44,8 +44,8 @@ jobs:
           PY
           while read -r pack; do
             git -c http.extraheader="$hdr" clone -q \
-              "https://github.com/BC-SECURITY/empire-pack-${pack}.git" \
-              "packs/empire-pack-${pack}"
+              "https://github.com/Simaptic-Labs/simaptic-pack-${pack}.git" \
+              "packs/simaptic-pack-${pack}"
           done < packs.txt
       - name: Lag report
         run: python3 ci/tools/lag_report.py --packs-dir packs --ci-repo ci | tee

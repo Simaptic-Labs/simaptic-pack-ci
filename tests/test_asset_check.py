@@ -32,7 +32,7 @@ def git(repo: Path, *args: str) -> str:
 
 @pytest.fixture
 def pack_repo(tmp_path):
-    repo = tmp_path / "empire-pack-ci-fixture"
+    repo = tmp_path / "simaptic-pack-ci-fixture"
     shutil.copytree(FIXTURE, repo)
     git(repo, "init", "-q")
     git(repo, "add", "-A")
@@ -49,7 +49,7 @@ def archive(tmp_path, pack_repo):
 def entry_for(archive: bytes) -> dict:
     return {
         "name": VERSION,
-        "tar_url": "https://api.github.com/repos/BC-SECURITY/empire-pack-ci-fixture/releases/assets/1",
+        "tar_url": "https://api.github.com/repos/Simaptic-Labs/simaptic-pack-ci-fixture/releases/assets/1",
         "sha256": hashlib.sha256(archive).hexdigest(),
     }
 

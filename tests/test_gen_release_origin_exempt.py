@@ -12,7 +12,7 @@ from gh_api import GhApiError  # noqa: E402
 
 from conftest import FakeGhApi  # noqa: E402
 
-REPO = "BC-SECURITY/empire-pack-x"
+REPO = "Simaptic-Labs/simaptic-pack-x"
 C = "c" * 40
 REGISTRY = {
     "plugins": [
@@ -26,11 +26,11 @@ REGISTRY = {
             ],
         },
         {
-            "name": "empire-default",
+            "name": "simaptic-default",
             "versions": [
                 {
                     "name": "1.0.0",
-                    "tar_url": "https://api.github.com/repos/BC-SECURITY/empire-module-bundle/releases/assets/2",
+                    "tar_url": "https://api.github.com/repos/Simaptic-Labs/simaptic-module-bundle/releases/assets/2",
                 }
             ],
         },

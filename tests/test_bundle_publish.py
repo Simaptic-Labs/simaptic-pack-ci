@@ -28,12 +28,12 @@ def _load(name, path):
 
 publish = _load("bundle_publish", ROOT / "bundle/publish.py")
 
-REPO = "BC-SECURITY/empire-module-bundle"
+REPO = "Simaptic-Labs/simaptic-module-bundle"
 REF = "1.4.0"
 TAG_PATH = f"/repos/{REPO}/releases/tags/bundle-{REF}"
 UPLOAD_URL = "https://uploads.github.com/repos/x/releases/1/assets{?name,label}"
 NAMES = [
-    "empire-module-bundle-1.4.0.tar.gz",
+    "simaptic-module-bundle-1.4.0.tar.gz",
     "registry.yaml.sha256",
     "SHA256SUMS",
 ]
@@ -133,7 +133,7 @@ def test_publish_creates_release_and_uploads_three(tmp_path):
     post = [c for c in api.calls if c[0] == "POST"][0]
     assert post[2] == {
         "tag_name": "bundle-1.4.0",
-        "name": "empire-module-bundle 1.4.0",
+        "name": "simaptic-module-bundle 1.4.0",
         "target_commitish": "main",
         "draft": False,
         "prerelease": False,

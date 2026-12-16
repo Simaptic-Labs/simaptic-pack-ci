@@ -12,7 +12,7 @@ Checks, all run so every problem is listed:
 1. Schema: core's ``_validate_registry_document`` accepts the document and
    ``filter_v2_registry`` drops nothing (its error log is captured).
 2. Form: every entry is ``tar_url`` under ``https://api.github.com/repos/
-   BC-SECURITY/``, with no ``git_url`` and no ``subdirectory``. A pack carries
+   Simaptic-Labs/``, with no ``git_url`` and no ``subdirectory``. A pack carries
    ``plugin_api: 1`` and non-empty ``contents`` that is a subset of ``main``,
    ``modules``, ``parsers`` (and may list ``dependencies`` with no
    ``registry``; a ``modules`` id list needs ``modules`` in ``contents``); a
@@ -26,7 +26,7 @@ Checks, all run so every problem is listed:
    or removing ``kind``, ``language`` or ``description`` on an existing plugin
    passes.
 4. Export dry run: ``marketplace export --plugin <changed> --relative`` against
-   a throwaway ``location:`` config named ``BC-SECURITY-8`` must succeed with
+   a throwaway ``location:`` config named ``simaptic`` must succeed with
    nothing failed or pruned. Assets download with the token the environment
    carries (``EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN``). It runs only when
    checks 1-3 pass. Each version that is new or changed (a backfill) and
@@ -50,12 +50,12 @@ from pathlib import Path
 import yaml
 
 BC_ASSET = re.compile(
-    r"https://api\.github\.com/repos/BC-SECURITY/[A-Za-z0-9._-]+/releases/assets/\d+"
+    r"https://api\.github\.com/repos/Simaptic-Labs/[A-Za-z0-9._-]+/releases/assets/\d+"
 )
 EXACT_PIN = re.compile(r"==\d+\.\d+\.\d+")
 KINDS = ("pack", "plugin", "agent", "bundle")
 CONTENT_KINDS = {"main", "modules", "parsers"}
-REGISTRY_NAME = "BC-SECURITY-8"
+REGISTRY_NAME = "simaptic"
 SCHEMA_LOGGER = "empire.server.core.plugin_registry_schema"
 
 
@@ -149,13 +149,13 @@ def check_form(head: dict, *, local: bool) -> list[str]:
             continue
         url = v.get("tar_url")
         if v.get("git_url"):
-            problems.append(f"{label} uses git_url; BC-SECURITY entries use tar_url")
+            problems.append(f"{label} uses git_url; Simaptic-Labs entries use tar_url")
         if not isinstance(url, str):
             problems.append(f"{label} has no tar_url")
         elif not (BC_ASSET.fullmatch(url) or (local and url.startswith("file://"))):
             problems.append(
                 f"{label} tar_url must be https://api.github.com/repos/"
-                f"BC-SECURITY/<repo>/releases/assets/<id>, not {url!r}"
+                f"Simaptic-Labs/<repo>/releases/assets/<id>, not {url!r}"
             )
         if v.get("subdirectory"):
             problems.append(

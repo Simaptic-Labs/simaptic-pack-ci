@@ -40,10 +40,10 @@ from gh_api import GhApi, GhApiError  # noqa: E402
 from publish import PUBLISHED_FILES  # noqa: E402
 from selection import select  # noqa: E402
 
-REGISTRY = "BC-SECURITY/Empire-Plugin-Registry-Sponsors"
-DEFAULT_REPO = "BC-SECURITY/empire-default"
-PACK_CI = "BC-SECURITY/empire-pack-ci"
-BUNDLES = "BC-SECURITY/empire-module-bundle"
+REGISTRY = "Simaptic-Labs/simaptic-plugin-registry"
+DEFAULT_REPO = "Simaptic-Labs/simaptic-default"
+PACK_CI = "Simaptic-Labs/simaptic-pack-ci"
+BUNDLES = "Simaptic-Labs/simaptic-module-bundle"
 NOT_FOUND = 404
 STALE = timedelta(hours=2)
 READ_ENV = "GITHUB_TOKEN_READ"
@@ -166,7 +166,7 @@ def _pin_pr_mergeable(api) -> bool | None:
     """``mergeable`` of the open ``bot/bundle-pin`` PR on core (None: no PR)."""
     prs = api.get_all(
         f"/repos/{CORE}/pulls",
-        {"head": f"BC-SECURITY:{PIN_BRANCH}", "state": "open"},
+        {"head": f"Simaptic-Labs:{PIN_BRANCH}", "state": "open"},
     )
     if not prs:
         return None

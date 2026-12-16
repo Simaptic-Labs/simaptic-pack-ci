@@ -26,7 +26,7 @@ from gh_api import GhApi, GhApiError  # noqa: E402
 CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
 TOKEN_ENV = "GITHUB_TOKEN_ORIGIN"  # noqa: S105 - the env var's name
 BC_ASSET = re.compile(
-    r"https://api\.github\.com/repos/(BC-SECURITY/[A-Za-z0-9._-]+)/releases/assets/\d+"
+    r"https://api\.github\.com/repos/(Simaptic-Labs/[A-Za-z0-9._-]+)/releases/assets/\d+"
 )
 NOT_PR_MERGE = "is not the merge of a PR into main"
 
@@ -67,10 +67,10 @@ def load_exemptions(path: Path) -> list[Exemption]:
 
 
 def repo_from_tar_url(url: str) -> str:
-    """``BC-SECURITY/<repo>`` from a release-asset API URL; ValueError otherwise."""
+    """``Simaptic-Labs/<repo>`` from a release-asset API URL; ValueError otherwise."""
     m = BC_ASSET.fullmatch(url or "")
     if not m:
-        raise ValueError(f"{url!r} is not a BC-SECURITY release-asset API URL")
+        raise ValueError(f"{url!r} is not a Simaptic-Labs release-asset API URL")
     return m.group(1)
 
 

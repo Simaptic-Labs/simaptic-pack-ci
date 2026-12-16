@@ -1,10 +1,10 @@
 """Pin core to a newly published bundle with one rolling PR.
 
-    core_pin.py --ref <ref> --sha256 <hex> --empire <Empire-Sponsors clone>
-        --old-registry <registry.yaml of v8's ref> --new-registry <new registry.yaml>
+    core_pin.py --ref <ref> --sha256 <hex> --empire <simaptic-ce clone>
+        --old-registry <registry.yaml of main's ref> --new-registry <new registry.yaml>
         --links-registry <8.x registry.yaml> --run-url <url>
 
-Keeps branch ``bot/bundle-pin`` (from ``origin/v8``) and one PR against ``v8``.
+Keeps branch ``bot/bundle-pin`` (from ``origin/main``) and one PR against ``main``.
 The PR is never merged by a bot. Token: ``GITHUB_TOKEN_CORE``. The pure helpers
 come first; the ``_``-prefixed git and API glue and ``main`` follow.
 """
@@ -26,13 +26,13 @@ from ci_common import SHA256, VERSION, version_key  # noqa: E402
 from gh_api import GhApi  # noqa: E402
 from release_origin import repo_from_tar_url  # noqa: E402
 
-CORE_REPO = "BC-SECURITY/Empire-Sponsors"
-BASE = "v8"
+CORE_REPO = "Simaptic-Labs/simaptic-ce"
+BASE = "main"
 BRANCH = "bot/bundle-pin"
 CONFIG_PATH = "empire/server/core/config/config_manager.py"
 CHANGELOG_PATH = "CHANGELOG.md"
 TOKEN_ENV = "GITHUB_TOKEN_CORE"  # noqa: S105 - the env var's name
-DEFAULT_PACK = "empire-default"
+DEFAULT_PACK = "simaptic-default"
 EXACT_PIN = re.compile(r"==(\d+\.\d+\.\d+)")
 
 _CLASS = re.compile(
@@ -153,7 +153,7 @@ def _versions(registry: dict, name: str) -> list[dict]:
 
 
 def default_pins(registry: dict) -> dict[str, str]:
-    """``{pack: version}`` from the newest ``empire-default`` entry's exact pins."""
+    """``{pack: version}`` from the newest ``simaptic-default`` entry's exact pins."""
     versions = _versions(registry, DEFAULT_PACK)
     if not versions:
         raise ValueError(f"registry has no {DEFAULT_PACK} entry")
@@ -242,7 +242,7 @@ def _fetch(run, empire: str, branch: str, env: dict, *, may_be_missing: bool) ->
 def _find_pr(api) -> dict | None:
     prs = api.get(
         f"/repos/{CORE_REPO}/pulls",
-        {"head": f"BC-SECURITY:{BRANCH}", "state": "open"},
+        {"head": f"Simaptic-Labs:{BRANCH}", "state": "open"},
     )
     return api.get(f"/repos/{CORE_REPO}/pulls/{prs[0]['number']}") if prs else None
 
@@ -272,7 +272,7 @@ def _build_branch(run, empire: str, ref: str, sha256: str, line: str, token: str
             run([*git, "add", CONFIG_PATH, CHANGELOG_PATH])
             ident = [
                 "-c",
-                "user.name=empire-pack-ci",
+                "user.name=simaptic-pack-ci",
                 "-c",
                 "user.email=noreply@bc-security.org",
             ]

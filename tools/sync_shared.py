@@ -10,7 +10,7 @@ For every pack repo under ``--packs-dir`` that the manifest at ``SHA`` lists
   sha256 needs no source),
 - set the lock's ``files`` to the manifest's entries for the pack and its
   ``empire_pack_ci`` to ``SHA``,
-- move the ``empire-pack-ci/.github/workflows/pack.yml@<sha>`` pin in the
+- move the ``simaptic-pack-ci/.github/workflows/pack.yml@<sha>`` pin in the
   pack's workflows to ``SHA``.
 
 One commit per pack. A pack already in sync gets no branch. Nothing is pushed;
@@ -31,7 +31,7 @@ from _gitutil import CIError, branch_exists, branch_worktree, git  # noqa: E402
 from ci_common import COMMIT, plugin_config, read_lock, report, sha256_file  # noqa: E402
 from drift import MANIFEST, manifest_at  # noqa: E402
 
-PIN = re.compile(r"(BC-SECURITY/empire-pack-ci/\.github/workflows/pack\.yml@)[0-9a-f]{40}")
+PIN = re.compile(r"(Simaptic-Labs/simaptic-pack-ci/\.github/workflows/pack\.yml@)[0-9a-f]{40}")
 
 
 def resolve_commit(ci_repo: Path, rev: str) -> str:
@@ -103,8 +103,8 @@ def sync_pack(repo: Path, sha: str, manifest: dict, source_root: Path | None):
         if not git(work, "status", "--porcelain").stdout.strip():
             raise _NoChange
         git(work, "commit", "-q", "-m",
-            f"chore: sync shared sources to empire-pack-ci {sha[:12]}\n\n"
-            f"empire-pack-ci manifest commit: {sha}\n"
+            f"chore: sync shared sources to simaptic-pack-ci {sha[:12]}\n\n"
+            f"simaptic-pack-ci manifest commit: {sha}\n"
             f"shared files: {', '.join(mine) or '(none)'}")
     return f"created {branch}"
 
@@ -127,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         sha = resolve_commit(args.ci_repo, args.manifest_commit)
         manifest = manifest_at(args.ci_repo, sha)
         if manifest is None:
-            raise CIError(f"no {MANIFEST} at empire-pack-ci {sha}")
+            raise CIError(f"no {MANIFEST} at simaptic-pack-ci {sha}")
         check_manifest_keys(manifest)
     except CIError as e:
         return report([str(e)])

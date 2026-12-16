@@ -4,7 +4,7 @@ deliberately bad copy is rejected by the job that owns the rule.
     EMPIRE_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_ci.py -v
 
 ``validate`` and ``generate`` need an Empire checkout (``EMPIRE_CHECKOUT``,
-default ``../../Empire-Sponsors/blenny`` beside this repo's parent).
+default ``../../simaptic-ce/blenny`` beside this repo's parent).
 """
 
 import os
@@ -33,13 +33,13 @@ FIXTURE = ROOT / "tests/fixtures/pack-ok"
 PLUGIN_FIXTURE = ROOT / "tests/fixtures/plugin-ok"
 EMPIRE = Path(
     os.environ.get(
-        "EMPIRE_CHECKOUT", ROOT.parent.parent / "Empire-Sponsors/blenny"
+        "EMPIRE_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny"
     )
 ).resolve()
 CORE_SOURCE = "empire/server/data/module_source/situational_awareness/network/powerview.ps1"
 MODULES = "pack/modules/powershell/cifix"
 SHA = "a" * 64
-ASSET = "https://api.github.com/repos/BC-SECURITY/empire-pack-ci-fixture/releases/assets/1"
+ASSET = "https://api.github.com/repos/Simaptic-Labs/simaptic-pack-ci-fixture/releases/assets/1"
 
 needs_empire = pytest.mark.skipif(
     not (EMPIRE / "ps-empire").is_file(), reason="set EMPIRE_CHECKOUT to a v8 checkout"
@@ -56,7 +56,7 @@ def git(repo: Path, *args: str) -> str:
 
 @pytest.fixture(scope="session")
 def ci_repo(tmp_path_factory):
-    """A stand-in empire-pack-ci whose commit holds the shared-sources manifest."""
+    """A stand-in simaptic-pack-ci whose commit holds the shared-sources manifest."""
     repo = tmp_path_factory.mktemp("ci-repo")
     git(repo, "init", "-q")
     digest = (FIXTURE / "shared-sources.lock").read_text()
@@ -593,7 +593,7 @@ def test_publish_entry_reads_modules_json(pack, registry):
 
 
 @pytest.mark.parametrize("url,sha", [
-    ("https://github.com/BC-SECURITY/x/releases/download/v1/x.tar.gz", SHA),
+    ("https://github.com/Simaptic-Labs/x/releases/download/v1/x.tar.gz", SHA),
     ("https://api.github.com/repos/evil/x/releases/assets/1", SHA),
     (ASSET, "xyz"),
 ])

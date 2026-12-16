@@ -3,7 +3,7 @@ name: Shared sync
 # every pack the manifest lists. Locally, tools/sync_shared.py makes the
 # sync/<sha> branches and nothing here runs.
 # Credentials (R3): a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner
-# BC-SECURITY). The sync job mints a token scoped to the one pack it touches
+# Simaptic-Labs). The sync job mints a token scoped to the one pack it touches
 # (contents + pull-requests: write). The pack checkout stays persist-credentials:
 # false; the branch is pushed over HTTPS with command-scoped auth so no token
 # persists in the clone.
@@ -38,7 +38,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJson(needs.packs.outputs.matrix) }}
     steps:
-      - name: Check out empire-pack-ci
+      - name: Check out simaptic-pack-ci
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -50,18 +50,18 @@ jobs:
         with:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: BC-SECURITY
-          repositories: empire-pack-${{ matrix.pack }}
+          owner: Simaptic-Labs
+          repositories: simaptic-pack-${{ matrix.pack }}
           permission-contents: write
           permission-pull-requests: write
       - name: Check out the pack
         uses: actions/checkout@v7
         with:
-          repository: BC-SECURITY/empire-pack-${{ matrix.pack }}
+          repository: Simaptic-Labs/simaptic-pack-${{ matrix.pack }}
           token: ${{ steps.app-token.outputs.token }}
           fetch-depth: 0
           persist-credentials: false
-          path: packs/empire-pack-${{ matrix.pack }}
+          path: packs/simaptic-pack-${{ matrix.pack }}
       - name: Install PyYAML
         run: python3 -m pip install pyyaml
       - name: Make the sync branch
@@ -72,13 +72,13 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TOKEN: ${{ steps.app-token.outputs.token }}
-        working-directory: packs/empire-pack-${{ matrix.pack }}
+        working-directory: packs/simaptic-pack-${{ matrix.pack }}
         run: |
           if git rev-parse --verify -q "sync/$GITHUB_SHA" >/dev/null; then
             b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
             echo "::add-mask::$b64"
             git -c http.extraheader="AUTHORIZATION: basic $b64" push origin "sync/$GITHUB_SHA"
             gh pr create --head "sync/$GITHUB_SHA" \
-              --title "chore: sync shared sources to empire-pack-ci ${GITHUB_SHA::12}" \
+              --title "chore: sync shared sources to simaptic-pack-ci ${GITHUB_SHA::12}" \
               --body "Updates the shared files, the lock and the workflow pin together (spec R4)."
           fi

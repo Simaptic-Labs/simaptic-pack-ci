@@ -1,6 +1,6 @@
-"""Bump ``empire-default``: the routine in-major bump and major PRs.
+"""Bump ``simaptic-default``: the routine in-major bump and major PRs.
 
-    default_bump.py routine --repo <empire-default dir> --registry <file>
+    default_bump.py routine --repo <simaptic-default dir> --registry <file>
         [--links <json>]
     default_bump.py majors --repo <dir> --registry <file> --prs <json>
     default_bump.py apply-major --repo <dir> --registry <file> --pack <p> --major <N>

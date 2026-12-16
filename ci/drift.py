@@ -63,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
         "--ci-repo",
         type=Path,
         default=Path(__file__).resolve().parent.parent,
-        help="empire-pack-ci checkout with full history (default: this one)",
+        help="simaptic-pack-ci checkout with full history (default: this one)",
     )
     args = parser.parse_args(argv)
     repo = args.pack_dir.resolve()
@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         return report(problems + [str(e)])
     if manifest is None:
         problems.append(
-            f"no {MANIFEST} at empire-pack-ci {lock['empire_pack_ci']} "
+            f"no {MANIFEST} at simaptic-pack-ci {lock['empire_pack_ci']} "
             "(the lock must record a commit that holds the manifest)"
         )
         return report(problems)

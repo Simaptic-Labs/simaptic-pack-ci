@@ -8,7 +8,7 @@ their merge-base as data (the contents API), never as code. What the PR adds,
 changes or removes is measured against the merge-base, so a PR whose branch is
 merely behind ``8.x`` is not read as removing what merged since; an added
 version already on current ``8.x`` and an unmergeable PR are refused, and
-``empire-default`` pins are checked against current ``8.x``. It fails closed:
+``simaptic-default`` pins are checked against current ``8.x``. It fails closed:
 any exception or unexpected shape is a problem, and a problem means no merge.
 ``--result-file`` receives ``{"state", "description", "sha"}`` for the
 ``registry-gate`` commit status (success, failure, or error on a crash). Tokens:
@@ -44,10 +44,10 @@ from release_origin import (  # noqa: E402
     tag_commit,
 )
 
-REGISTRY = "BC-SECURITY/Empire-Plugin-Registry-Sponsors"
+REGISTRY = "Simaptic-Labs/simaptic-plugin-registry"
 BASE_REF = "8.x"
-DEFAULT_PACK = "empire-default"
-DEFAULT_REPO = "BC-SECURITY/empire-default"
+DEFAULT_PACK = "simaptic-default"
+DEFAULT_REPO = "Simaptic-Labs/simaptic-default"
 CI_WORKFLOW_PATH = ".github/workflows/registry-ci.yml"
 MERGE_TOKEN_ENV = "GITHUB_TOKEN_MERGE"  # noqa: S105 - the env var's name
 EXACT = "=="

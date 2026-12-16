@@ -20,7 +20,7 @@ import drift  # noqa: E402
 import sync_shared  # noqa: E402
 
 FILE = "credentials/Invoke-Mimikatz.ps1"
-PIN = "BC-SECURITY/empire-pack-ci/.github/workflows/pack.yml@"
+PIN = "Simaptic-Labs/simaptic-pack-ci/.github/workflows/pack.yml@"
 
 
 def git(repo: Path, *args: str) -> str:
@@ -172,8 +172,8 @@ def test_lag_report_lists_only_packs_that_differ(tmp_path, ci, capsys):
     make_pack(packs / "pb", "pb", old, V1)
     commit_manifest(ci, entry("pa", content=V2))  # pb dropped, pa changed
     assert lag_report.lagging(packs, ci) == [
-        f"pa: lock (empire-pack-ci {old}) lags manifest head {git(ci, 'rev-parse', 'HEAD')}",
-        f"pb: lock (empire-pack-ci {old}) lags manifest head {git(ci, 'rev-parse', 'HEAD')}",
+        f"pa: lock (simaptic-pack-ci {old}) lags manifest head {git(ci, 'rev-parse', 'HEAD')}",
+        f"pb: lock (simaptic-pack-ci {old}) lags manifest head {git(ci, 'rev-parse', 'HEAD')}",
     ]
     assert lag_report.main(["--packs-dir", str(packs), "--ci-repo", str(ci)]) == 0
     assert "2 pack(s) lag" in capsys.readouterr().out

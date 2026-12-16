@@ -14,23 +14,23 @@
    `tools/sync_shared.py` and `shared-sync.yml` update them through sync PRs.
 4. **Release.** A `vX.Y.Z` tag packages `pack/` as a tarball, uploads it to a
    private release of the pack repository and opens a PR against the registry.
-5. **Registry.** `BC-SECURITY/Empire-Plugin-Registry-Sponsors` (branch `8.x`) lists
+5. **Registry.** `Simaptic-Labs/simaptic-plugin-registry` (branch `8.x`) lists
    every released pack version with its asset URL and sha256.
 6. **Bundle.** `bundle/cut.py` snapshots the default packs and a trimmed registry
-   into an offline bundle, published to `empire-module-bundle`.
+   into an offline bundle, published to `simaptic-module-bundle`.
 7. **Install.** Empire installs packs through its module marketplace from the
-   registry, and the `empire-default` metapackage (from the bundle, at setup or
+   registry, and the `simaptic-default` metapackage (from the bundle, at setup or
    first boot) installs the default set offline.
 
 ## The reusable workflow
 
 `.github/workflows/pack.yml` is called by each pack's `ci.yml` (pull requests and
 pushes to `main`) and `release.yml` (`v*` tags, with `release: true`). Input
-`empire-ref` selects the Empire branch or tag to test against (default `v8`).
+`empire-ref` selects the Empire branch or tag to test against (default `main`).
 
 | Job | What it does |
 | --- | --- |
-| `pin` | Reads the full commit SHA of `empire-pack-ci` from the caller's own `uses:` line and fails if it is not a 40-character SHA. |
+| `pin` | Reads the full commit SHA of `simaptic-pack-ci` from the caller's own `uses:` line and fails if it is not a 40-character SHA. |
 | `validate` | Checks the pack out and runs `ci/validate.py` against an Empire checkout. |
 | `drift` | Runs `ci/drift.py`: each shared file must match the lock's sha256, and the lock must equal `shared-sources.yaml` at the commit the lock records. |
 | `generate` | Runs `ci/generate.py --prune` against Empire with core's `module_source` removed, for `empire-ref` and for `latest-tag`. |
@@ -76,7 +76,7 @@ from hiding a gap:
   before compiling, so the build can only read the pack's source.
 
 Stripping the bundled tree from the engine release is tracked in
-Empire-Sponsors #1797. Once a pinned engine ships without it, `hide_bundled`
+simaptic-ce #1797. Once a pinned engine ships without it, `hide_bundled`
 has nothing to delete.
 
 ## Other workflows

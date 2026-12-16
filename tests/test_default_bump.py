@@ -1,4 +1,4 @@
-"""empire-default routine and major bump logic."""
+"""simaptic-default routine and major bump logic."""
 
 import json
 import sys
@@ -38,7 +38,7 @@ def reg(**packs):
 
 def plugin(**pins):
     return {
-        "name": "empire-default",
+        "name": "simaptic-default",
         "version": "1.4.0",
         "plugin_api": 1,
         "dependencies": [
@@ -131,7 +131,7 @@ def test_major_bump_changes_only_that_pin():
     assert p["version"] == "1.4.0"  # input untouched
 
 
-PLUGIN_TEXT = """name: empire-default
+PLUGIN_TEXT = """name: simaptic-default
 version: 1.4.0
 description: 'keep ''this'' as is'
 dependencies:

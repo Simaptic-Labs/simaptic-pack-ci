@@ -30,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
         "--ci-repo",
         type=Path,
         default=Path(__file__).resolve().parent.parent,
-        help="empire-pack-ci checkout the drift job reads the manifest from",
+        help="simaptic-pack-ci checkout the drift job reads the manifest from",
     )
     parser.add_argument("--skip", action="append", default=[], choices=JOBS)
     args = parser.parse_args(argv)

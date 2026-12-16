@@ -135,19 +135,19 @@ def _export_registry(pins, default="1.0.0"):
     stamp = "plugins/20261119T000000000000Z"
     plugins = [
         {
-            "name": "empire-default",
+            "name": "simaptic-default",
             "description": "The default module set",
             "versions": [
                 {
                     "name": "0.9.0",
-                    "tar_url": f"{stamp}/empire-default-0.9.0.tar.gz",
+                    "tar_url": f"{stamp}/simaptic-default-0.9.0.tar.gz",
                     "sha256": "11" * 32,
                     "plugin_api": 1,
                     "dependencies": [{"name": "b", "version": "==0.0.1"}],
                 },
                 {
                     "name": default,
-                    "tar_url": f"{stamp}/empire-default-{default}.tar.gz",
+                    "tar_url": f"{stamp}/simaptic-default-{default}.tar.gz",
                     "sha256": "22" * 32,
                     "plugin_api": 1,
                     "dependencies": [
@@ -175,7 +175,7 @@ def _export_registry(pins, default="1.0.0"):
     return {"schema_version": 2, "plugins": plugins}
 
 
-def _published_registry(pins, repo="BC-SECURITY/pack"):
+def _published_registry(pins, repo="Simaptic-Labs/pack"):
     """The 8.x registry: the same list shape with release-asset API tar_urls."""
     return {
         "schema_version": 2,
@@ -199,7 +199,7 @@ def _published_registry(pins, repo="BC-SECURITY/pack"):
 def test_default_pins_reads_newest_entry_of_export_list():
     reg = _export_registry({"b": "1.1.0", "c": "2.0.0"})
     assert core_pin.default_pins(reg) == {"b": "1.1.0", "c": "2.0.0"}
-    with pytest.raises(ValueError, match="no empire-default"):
+    with pytest.raises(ValueError, match="no simaptic-default"):
         core_pin.default_pins({"plugins": []})
 
 
@@ -213,7 +213,7 @@ def test_default_pins_non_exact_pin_is_a_clear_error():
 def test_release_links_come_from_published_registry():
     pins = {"b": "1.1.0", "gone": "9.9.9"}
     assert core_pin.release_links(_published_registry({"b": "1.1.0"}), pins) == {
-        "b": "https://github.com/BC-SECURITY/pack-b/releases/tag/v1.1.0"
+        "b": "https://github.com/Simaptic-Labs/pack-b/releases/tag/v1.1.0"
     }
     # The bundle's relative tar_urls name no repository: never a link.
     assert core_pin.release_links(_export_registry({"b": "1.1.0"}), pins) == {}
@@ -225,7 +225,7 @@ def test_changelog_line_without_changes_has_no_dangling_colon():
     )
 
 
-PULLS = "/repos/BC-SECURITY/Empire-Sponsors/pulls"
+PULLS = "/repos/Simaptic-Labs/simaptic-ce/pulls"
 
 
 def _config_with(ref):
@@ -309,10 +309,10 @@ def test_cli_opens_pr(cli):
     assert core_pin.main(cli(), api=api, run=git) == 0
     post = next(c for c in api.calls if c[0] == "POST")
     assert post[2]["head"] == "bot/bundle-pin"
-    assert post[2]["base"] == "v8"
+    assert post[2]["base"] == "main"
     assert (
         "b 1.0.1 → 1.1.0 ([release]"
-        "(https://github.com/BC-SECURITY/pack-b/releases/tag/v1.1.0))"
+        "(https://github.com/Simaptic-Labs/pack-b/releases/tag/v1.1.0))"
     ) in post[2]["body"]
     assert git.named("push")
     assert git.named("commit")[0][0][-2:] == ["-m", "Pin bundle-1.4.1"]
@@ -363,7 +363,7 @@ def test_cli_finds_the_pin_pr_by_head_branch(cli):
     git, api = FakeGit(branch="1.4.1"), _api([{"number": 3}])
     core_pin.main(cli("1.4.2"), api=api, run=git)
     lookup = [c for c in api.calls if c[:2] == ("GET", PULLS)]
-    assert lookup[0][2] == {"head": "BC-SECURITY:bot/bundle-pin", "state": "open"}
+    assert lookup[0][2] == {"head": "Simaptic-Labs:bot/bundle-pin", "state": "open"}
 
 
 def test_cli_update_patches_existing_pr(cli):
@@ -380,7 +380,7 @@ def test_cli_fetches_before_reading_refs(cli):
     assert kinds.index("fetch") < kinds.index("show")
     fetched = [c[0][-1] for c in git.named("fetch")]
     assert fetched == [
-        "+refs/heads/v8:refs/remotes/origin/v8",
+        "+refs/heads/main:refs/remotes/origin/main",
         "+refs/heads/bot/bundle-pin:refs/remotes/origin/bot/bundle-pin",
     ]
 
@@ -390,7 +390,7 @@ def test_cli_fetch_failure_is_loud(cli):
     with pytest.raises(subprocess.CalledProcessError):
         core_pin.main(cli(), api=_api(), run=git)
     assert not git.named("push")
-    git = FakeGit(fetch_error=("v8", "couldn't find remote ref v8"))
+    git = FakeGit(fetch_error=("main", "couldn't find remote ref main"))
     with pytest.raises(subprocess.CalledProcessError):
         core_pin.main(cli(), api=_api(), run=git)
 
