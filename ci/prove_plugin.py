@@ -71,7 +71,7 @@ def _import_main(empire: Path, plugin_dir: Path, config: dict) -> list[str]:
         return [
             f"cannot derive the plugin id from plugin.yaml name: {type(e).__name__}: {e}"
         ]
-    plugin_imports.register(pid, plugin_dir.name, plugin_dir, main=main)
+    plugin_imports.register(pid, plugin_dir)
     try:
         module = plugin_imports.load_main(pid, main, plugin_dir / main)
     except (Exception, SystemExit) as e:  # noqa: BLE001
