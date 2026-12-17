@@ -1,8 +1,11 @@
 """Pin core to a newly published bundle with one rolling PR.
 
     core_pin.py --ref <ref> --sha256 <hex> --empire <simaptic-ce clone>
-        --old-registry <registry.yaml of main's ref> --new-registry <new registry.yaml>
+        [--old-registry <registry.yaml of main's ref>] --new-registry <new registry.yaml>
         --links-registry <8.x registry.yaml> --run-url <url>
+
+Omit ``--old-registry`` on the first bundle, when main pins a ref with no published
+predecessor to diff against; every pinned pack then reads as new.
 
 Keeps branch ``bot/bundle-pin`` (from ``origin/main``) and one PR against ``main``.
 The PR is never merged by a bot. Token: ``GITHUB_TOKEN_CORE``. The pure helpers
@@ -292,8 +295,13 @@ def main(argv: list[str] | None = None, *, api=None, run=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--ref", required=True, type=_checked(VERSION, "X.Y.Z"))
     ap.add_argument("--sha256", required=True, type=_checked(SHA256, "64 hex digits"))
-    for flag in ("empire", "old-registry", "new-registry", "links-registry", "run-url"):
+    for flag in ("empire", "new-registry", "links-registry", "run-url"):
         ap.add_argument(f"--{flag}", required=True)
+    ap.add_argument(
+        "--old-registry",
+        help="registry.yaml of main's pinned ref; omit on the first bundle "
+        "(no published predecessor to diff against)",
+    )
     args = ap.parse_args(argv)
     run = run or _run
     token = os.environ.get(TOKEN_ENV, "")
@@ -325,10 +333,15 @@ def main(argv: list[str] | None = None, *, api=None, run=None) -> int:
         print(f"{BRANCH} already pins bundle-{args.ref} and is mergeable")
         return 0
 
-    old_registry = yaml.safe_load(Path(args.old_registry).read_text())
     new_registry = yaml.safe_load(Path(args.new_registry).read_text())
     links_registry = yaml.safe_load(Path(args.links_registry).read_text())
-    old_pins, new_pins = default_pins(old_registry), default_pins(new_registry)
+    # No predecessor on the first bundle: an empty old reads every pack as new.
+    old_pins = (
+        default_pins(yaml.safe_load(Path(args.old_registry).read_text()))
+        if args.old_registry
+        else {}
+    )
+    new_pins = default_pins(new_registry)
     line = changelog_line(old_pins, new_pins, args.ref)
     body = pr_body(
         old_pins,

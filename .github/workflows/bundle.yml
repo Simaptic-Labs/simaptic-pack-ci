@@ -343,6 +343,7 @@ jobs:
           git -c http.extraheader="AUTHORIZATION: basic $b64" clone --branch main \
             https://github.com/Simaptic-Labs/simaptic-ce.git empire
       - name: Fetch the registries of the pinned and the new bundle
+        id: registries
         env:
           GH_TOKEN: ${{ steps.bundle-read-token.outputs.token }}
           NEW_REF: ${{ steps.pin.outputs.ref }}
@@ -357,13 +358,22 @@ jobs:
           )
           printf '%s' "$old_ref" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
             || { echo "::error::main pins an unexpected bundle ref: $old_ref"; exit 1; }
-          for pair in "old:$old_ref" "new:$NEW_REF"; do
-            dir=${pair%%:*}; ref=${pair#*:}
-            gh release download "bundle-$ref" --repo Simaptic-Labs/simaptic-module-bundle \
-              --pattern "simaptic-module-bundle-$ref.tar.gz" --dir "$dir"
-            tar -xzf "$dir/simaptic-module-bundle-$ref.tar.gz" -C "$dir" registry.yaml
-          done
+          fetch_registry() {
+            gh release download "bundle-$1" --repo Simaptic-Labs/simaptic-module-bundle \
+              --pattern "simaptic-module-bundle-$1.tar.gz" --dir "$2"
+            tar -xzf "$2/simaptic-module-bundle-$1.tar.gz" -C "$2" registry.yaml
+          }
+          fetch_registry "$NEW_REF" new
           echo "$NEW_SHA  new/registry.yaml" | sha256sum --check --strict
+          # The first bundle has no published predecessor to diff against: pin
+          # it without an old registry instead of failing on the 404.
+          if gh release view "bundle-$old_ref" --repo Simaptic-Labs/simaptic-module-bundle >/dev/null 2>&1; then
+            fetch_registry "$old_ref" old
+            echo "has-old=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::no predecessor bundle-$old_ref; pinning the first bundle without an old diff"
+            echo "has-old=" >> "$GITHUB_OUTPUT"
+          fi
       - name: Fetch the 8.x registry for the per-pack release links
         # The bundle's registry.yaml has relative tar_urls; the published
         # registry at registry-ref names each pack's repository.
@@ -380,12 +390,14 @@ jobs:
       - name: Open or update the core pin PR
         env:
           GITHUB_TOKEN_CORE: ${{ steps.core-token.outputs.token }}
+          HAS_OLD: ${{ steps.registries.outputs.has-old }}
           REF: ${{ steps.pin.outputs.ref }}
           SHA256: ${{ steps.pin.outputs.sha256 }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
             github.run_id }}
         run: |
+          args=()
+          if [ -n "$HAS_OLD" ]; then args+=(--old-registry old/registry.yaml); fi
           python3 ci/bundle/core_pin.py --ref "$REF" --sha256 "$SHA256" \
-            --empire empire --old-registry old/registry.yaml \
-            --new-registry new/registry.yaml --links-registry links/registry.yaml \
-            --run-url "$RUN_URL"
+            --empire empire --new-registry new/registry.yaml \
+            --links-registry links/registry.yaml --run-url "$RUN_URL" "${args[@]}"
