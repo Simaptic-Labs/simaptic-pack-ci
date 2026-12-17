@@ -280,10 +280,10 @@ def cli(tmp_path, monkeypatch):
         yaml.safe_dump(_published_registry({"b": "1.1.0"}))
     )
 
-    def argv(ref="1.4.1", sha=NEW_SHA):
+    def argv(ref="1.4.1", sha=NEW_SHA, old=True):
         return [
             "--ref", ref, "--sha256", sha, "--empire", "/clone",
-            "--old-registry", str(tmp_path / "old.yaml"),
+            *(("--old-registry", str(tmp_path / "old.yaml")) if old else ()),
             "--new-registry", str(tmp_path / "new.yaml"),
             "--links-registry", str(tmp_path / "links.yaml"),
             "--run-url", "https://run",
@@ -316,6 +316,18 @@ def test_cli_opens_pr(cli):
     ) in post[2]["body"]
     assert git.named("push")
     assert git.named("commit")[0][0][-2:] == ["-m", "Pin bundle-1.4.1"]
+
+
+def test_cli_first_bundle_without_old_registry(cli):
+    """The first bundle has no predecessor release, so bundle.yml passes no
+    --old-registry; every pinned pack then reads as new ((none) → version)."""
+    git, api = FakeGit(), _api()
+    assert core_pin.main(cli(old=False), api=api, run=git) == 0
+    post = next(c for c in api.calls if c[0] == "POST")
+    assert "b (none) → 1.1.0" in post[2]["body"]
+    log = git.staged[core_pin.CHANGELOG_PATH]
+    assert "b (none) → 1.1.0" in log
+    assert git.named("push")
 
 
 def test_cli_refuses_lower_ref(cli, capsys):
