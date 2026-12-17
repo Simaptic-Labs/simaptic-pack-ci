@@ -83,3 +83,31 @@ exempt:
 - pack: csharp-sharpsploit
   version: 1.0.0
   commit: e68ead56b1daf63edcc8b53a54a0b352ab567497
+# Simaptic CE cutover (PRD-97): the default-set packs below were migrated from
+# BC-SECURITY by mirror + direct push and re-released on rewritten HEAD, so
+# their release commits are not PR-merges into main. Recorded here so the bundle
+# origin check accepts them. Future releases go through PRs and need no entry.
+- pack: powershell-situational-awareness
+  version: 1.0.2
+  commit: 10b65e3833e253e2d50978206b614d739b43c3d0
+- pack: powershell-credentials
+  version: 1.1.1
+  commit: 33ea11316d80e55c605e106ca664380df9ffca56
+- pack: powershell-management
+  version: 1.0.2
+  commit: d4553639b03d8e92e9f26ef352e9c661494c5eb4
+- pack: python-situational-awareness
+  version: 1.0.1
+  commit: 8c7ea55ae3d5aa2c315036f85c3c2862bc7a3376
+- pack: bof-trustedsec-sa
+  version: 1.1.0
+  commit: 08e7cad938572a18b7afd8f62453b2b13f7cf995
+- pack: csharp-core
+  version: 1.2.1
+  commit: 41094e9351a3a3d085cbdbb0c7a813d4666aa1e7
+- pack: csharp-ghostpack
+  version: 1.0.1
+  commit: 72f3ad88a8b3ad5279dd62abd3167c791dfd93b0
+- pack: csharp-sharpsploit
+  version: 1.0.1
+  commit: a7cf8197ca6136ed416cd7bb7d9ee9bfd63f393d
