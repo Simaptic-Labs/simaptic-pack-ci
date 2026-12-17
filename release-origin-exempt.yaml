@@ -43,13 +43,13 @@ exempt:
   commit: 5545f13d1789b9d78b65d0b0161ec925be732fc8
 - pack: python-credentials
   version: 1.0.0
-  commit: b31fc4a67ef6c110e57fc7631cafb52f40621e62
+  commit: fb1af308d2af1cde0d20be7ce799fe321fcc1b3d
 - pack: python-lateral-movement
   version: 1.0.0
   commit: 5aa4450c594bf86320098eef7dbfb405d75476cd
 - pack: python-management
   version: 1.0.0
-  commit: 8df7c661baaedf51e2a7f85fc46c2fb013c64c32
+  commit: 4a368e5f5ff30f439cb96365e54d31426e9552b4
 - pack: python-persistence
   version: 1.0.0
   commit: 6fab7492dabc557d64d9327d51c93102a2a0d9e9
