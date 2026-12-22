@@ -62,7 +62,7 @@ def _import_main(empire: Path, plugin_dir: Path, config: dict) -> list[str]:
     # same way for module packs.
     os.environ["DATABASE_USE"] = "sqlite"
     try:
-        from empire.server.core import plugin_imports
+        from simaptic.server.core import plugin_imports
     except Exception as e:  # noqa: BLE001
         return [f"cannot import Empire's plugin loader from {empire}: {e!r}"]
     try:

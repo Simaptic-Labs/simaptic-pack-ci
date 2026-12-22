@@ -1,6 +1,6 @@
 from typing import override
 
-from empire.server.core.plugins import BasePlugin
+from simaptic.server.core.plugins import BasePlugin
 
 from . import info
 

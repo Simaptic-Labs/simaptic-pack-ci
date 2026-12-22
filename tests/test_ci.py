@@ -363,7 +363,7 @@ def test_lock_at_unknown_commit_fails_drift(pack, ci_repo, capsys):
 def _generate_with(pack, body):
     (pack / MODULES / "gen.py").write_text(
         "from pathlib import Path\n\n"
-        "from empire.server.core.module_context import ModuleContext\n\n\n"
+        "from simaptic.server.core.module_context import ModuleContext\n\n\n"
         "class Module:\n    @staticmethod\n    def generate(context: ModuleContext):\n"
         f"{body}\n        return context.finish(' # ' + str(note))\n"
     )
@@ -486,7 +486,7 @@ def test_generate_failure_names_the_cause(pack, tmp_path, monkeypatch, capsys):
     out = (
         "E   AssertionError: m [powershell]: read outside the installed pack's "
         "module_source (/x): /core/powerview.ps1\n"
-        "ERROR    empire.server.core.module_service:x.py:1 noise\n"
+        "ERROR    simaptic.server.core.module_service:x.py:1 noise\n"
         "FAILED empire/test/test_pack_generation.py::test_pack_generation[m]\n"
     )
     monkeypatch.setattr(

@@ -56,7 +56,7 @@ EXACT_PIN = re.compile(r"==\d+\.\d+\.\d+")
 KINDS = ("pack", "plugin", "agent", "bundle")
 CONTENT_KINDS = {"main", "modules", "parsers"}
 REGISTRY_NAME = "simaptic"
-SCHEMA_LOGGER = "empire.server.core.plugin_registry_schema"
+SCHEMA_LOGGER = "simaptic.server.core.plugin_registry_schema"
 
 
 class CheckError(Exception):
@@ -96,7 +96,7 @@ class _Capture(logging.Handler):
 def import_core(empire: Path):
     """Core's schema module from the checkout (no database or config import)."""
     sys.path.insert(0, str(Path(empire).resolve()))
-    from empire.server.core import plugin_registry_schema  # noqa: PLC0415
+    from simaptic.server.core import plugin_registry_schema  # noqa: PLC0415
 
     return plugin_registry_schema
 

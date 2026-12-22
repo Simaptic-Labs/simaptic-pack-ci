@@ -65,7 +65,7 @@ def default_fetch(url: str) -> bytes:
 
 def backfill(path: Path, fetch=default_fetch) -> int:
     """Adds ``modules`` in place; returns how many versions changed."""
-    from empire.server.core.plugin_validation import (  # noqa: PLC0415
+    from simaptic.server.core.plugin_validation import (  # noqa: PLC0415
         module_ids_in_tar,
     )
 

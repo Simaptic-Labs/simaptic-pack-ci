@@ -78,7 +78,7 @@ def test_backfill_adds_modules_to_content_versions_only(tmp_path):
     backfill.backfill(path)
     after = yaml.safe_load(path.read_text())
     pack = after["plugins"][0]["versions"][0]
-    from empire.server.core.plugin_validation import module_ids_in_tar
+    from simaptic.server.core.plugin_validation import module_ids_in_tar
 
     expected = module_ids_in_tar(tmp_path / "p.tar.gz")
     assert expected and pack["modules"] == expected

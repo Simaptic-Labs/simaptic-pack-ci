@@ -8,8 +8,8 @@ import sys
 
 
 def main() -> None:
-    from empire.server.core import module_bundle
-    from empire.server.core.config import data_manager
+    from simaptic.server.core import module_bundle
+    from simaptic.server.core.config import data_manager
 
     sync_only = "--sync-only" in sys.argv
     result = {"sync": module_bundle.sync_module_bundle()}
@@ -19,7 +19,7 @@ def main() -> None:
     result["module_ids"] = []
     if result["sync"] and not sync_only:
         result["default"] = data_manager.default_install_step()
-        from empire.server.core.db import base, models
+        from simaptic.server.core.db import base, models
 
         with base.SessionLocal() as db:
             result["module_ids"] = sorted(

@@ -1,4 +1,4 @@
-from empire.server.core.module_context import ModuleContext
+from simaptic.server.core.module_context import ModuleContext
 
 
 class Module:
