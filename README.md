@@ -1,6 +1,6 @@
 # simaptic-pack-ci
 
-The shared CI and packaging tooling for Empire's module and plugin pack repositories.
+The shared CI and packaging tooling for Simaptic's module and plugin pack repositories.
 
 It holds:
 
