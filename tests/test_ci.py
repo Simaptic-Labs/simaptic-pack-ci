@@ -3,7 +3,7 @@ deliberately bad copy is rejected by the job that owns the rule.
 
     EMPIRE_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_ci.py -v
 
-``validate`` and ``generate`` need an Simaptic checkout (``EMPIRE_CHECKOUT``,
+``validate`` and ``generate`` need a Simaptic checkout (``EMPIRE_CHECKOUT``,
 default ``../../simaptic-ce/blenny`` beside this repo's parent).
 """
 
