@@ -2,8 +2,8 @@
 
 ## The flow
 
-1. **Core.** Modules are authored in Empire core (`empire/server/modules/` and
-   `empire/server/data/module_source/`). `packs.yaml` assigns module roots to packs.
+1. **Core.** Modules are authored in Empire core (`src/simaptic/server/modules/` and
+   `src/simaptic/server/data/module_source/`). `packs.yaml` assigns module roots to packs.
 2. **Split and port.** The split produces one repository per pack. Afterwards,
    `tools/port-from-core` maps core commits that touch moved paths onto local
    `port/<sha>` branches in the affected packs (nothing is pushed by the tool).
