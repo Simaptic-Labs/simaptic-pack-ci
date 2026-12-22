@@ -26,7 +26,7 @@ Steps (local only: nothing is uploaded; ``bundle/publish.py`` publishes the outp
    tree equals ``git archive <tag> pack/`` of its repository in ``--packs-dir``.
 8. Print ``ref``, ``sha256`` and ``release_repo``.
 
-Run it under the Empire checkout's poetry environment (``poetry -P <empire> run
+Run it under the Simaptic checkout's poetry environment (``poetry -P <empire> run
 python bundle/cut.py ...``): core's code, ``requests`` and ``cryptography`` are
 imported or launched from it. Asset downloads use
 ``EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN`` and only reach
@@ -89,7 +89,7 @@ TOKEN_ENV = "EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN"  # noqa: S105 - the env v
 GATE_STRIPPED = frozenset(
     {TOKEN_ENV, ORIGIN_TOKEN_ENV, "GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK"}
 )
-GENERATION_TEST = "empire/test/test_pack_generation.py"
+GENERATION_TEST = "src/simaptic/test/test_pack_generation.py"
 
 
 EXIT_FAILED, EXIT_RELEASE_NEEDED, EXIT_EXISTS = 1, 2, 3
@@ -302,7 +302,7 @@ def gate(empire: Path, roots: dict[str, Path]) -> None:
 def throwaway_env(tmp: Path, registry_file: Path | None = None) -> dict[str, str]:
     """XDG dirs under ``tmp``; with ``registry_file``, a config naming it as the
     trusted ``simaptic`` location registry."""
-    config = tmp / "config" / "empire"
+    config = tmp / "config" / "simaptic"
     config.mkdir(parents=True)
     if registry_file is not None:
         (config / "config.user.yaml").write_text(
@@ -332,7 +332,7 @@ def throwaway_env(tmp: Path, registry_file: Path | None = None) -> dict[str, str
 def export(empire: Path, registry_file: Path, out: Path, tmp: Path) -> None:
     env = throwaway_env(tmp / "export-xdg", registry_file)
     command = [
-        sys.executable, "empire.py", "marketplace", "export", str(out),
+        sys.executable, "-m", "simaptic", "marketplace", "export", str(out),
         "--registry", REGISTRY_NAME, "--relative",
     ]  # fmt: skip
     run = subprocess.run(
