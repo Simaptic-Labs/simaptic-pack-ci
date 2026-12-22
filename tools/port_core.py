@@ -5,7 +5,7 @@ pack repos (spec R9). Entry point: ``tools/port-from-core``.
                    [--ci-repo DIR] [--flipped powershell,python] [--patch-dir DIR]
 
 For each non-merge commit in the range, every path under
-``empire/server/modules/`` and ``empire/server/data/module_source/`` is mapped:
+``src/simaptic/server/modules/`` and ``src/simaptic/server/data/module_source/`` is mapped:
 
 - ``modules/<lang>/<cat>/...`` to ``pack/modules/<lang>/<cat>/...`` of the pack
   whose ``packs.yaml`` roots hold it (longest root wins);
@@ -48,8 +48,8 @@ from _gitutil import (  # noqa: E402
 )
 from ci_common import report, sha256_file  # noqa: E402
 
-CORE_MODULES = "empire/server/modules/"
-CORE_SOURCE = "empire/server/data/module_source/"
+CORE_MODULES = "src/simaptic/server/modules/"
+CORE_SOURCE = "src/simaptic/server/data/module_source/"
 MANIFEST = "shared-sources.yaml"
 
 

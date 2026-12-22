@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import port_core  # noqa: E402
 
-MODS = "empire/server/modules"
-SRC = "empire/server/data/module_source"
+MODS = "src/simaptic/server/modules"
+SRC = "src/simaptic/server/data/module_source"
 YAML_REL = "powershell/credentials/mimikatz/logonpasswords.yaml"
 PS1_REL = "credentials/Invoke-Mimikatz.ps1"
 BOF_YAML = "bof/credentials/foo/foo.yaml"
@@ -133,6 +133,20 @@ def test_port_from_core_maps_paths(world, capsys):
     manifest = yaml.safe_load(git(ci, "show", f"{branch}:shared-sources.yaml"))
     assert manifest[PS1_REL]["sha256"] == sha256("mimikatz v2\n")
     assert manifest[PS1_REL]["packs"] == sorted(SHARED)
+
+
+def test_port_maps_src_layout_module_path(world, capsys):
+    """A core commit touching the src/-layout module tree (the current core
+    checkout) maps into the owning pack, not into nothing."""
+    core, base, packs, ci, _ = world
+    rel = "src/simaptic/server/modules/powershell/credentials/foo/foo.yaml"
+    write(core, rel, "name: foo\n")
+    fix = commit(core, "add src-layout module")
+    assert port(world, f"{base}..{fix}") == 0, capsys.readouterr().err
+    repo = cred_pack(packs)
+    assert branches(repo) == [f"port/{fix}"]
+    assert git(repo, "diff", "--name-only", f"HEAD..port/{fix}") == \
+        "pack/modules/powershell/credentials/foo/foo.yaml"
 
 
 def test_port_bof_only_commit_yields_nothing(world, capsys):
