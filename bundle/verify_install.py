@@ -1,5 +1,5 @@
 """Verify step 7a: install the produced bundle through core's own
-``sync_module_bundle`` and default install (what ``./ps-empire setup`` runs for
+``sync_module_bundle`` and default install (what ``./simaptic setup`` runs for
 the bundle, minus the web UI and compiler syncs) in scratch ``XDG`` trees:
 
 1. the release-asset source, against a mock HTTPS releases API with a test CA
@@ -281,7 +281,7 @@ def verify_sources(
     release candidate checkout; the installs run on a copy of it without the
     packs' module files."""
     problems: list[str] = []
-    empire = pruned_checkout(empire, tmp / "pruned-empire", pack_tarballs)
+    empire = pruned_checkout(empire, tmp / "pruned-simaptic", pack_tarballs)
     pin = {"ref": ref, "sha256": sha256}
 
     with MockReleaseAPI(tarball, ref, tmp / "mock-certs") as mock:
