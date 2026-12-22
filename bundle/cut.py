@@ -284,7 +284,9 @@ def fetch_packs(
 
 def gate(empire: Path, roots: dict[str, Path]) -> None:
     if not (empire / GENERATION_TEST).is_file():
-        raise Stop(f"{empire / GENERATION_TEST} not found: is --empire a simaptic-ce checkout?")
+        raise Stop(
+            f"{empire / GENERATION_TEST} not found: is --empire a simaptic-ce checkout?"
+        )
     command = [
         "poetry", "-C", str(empire), "run", "pytest", GENERATION_TEST,
         "--runslow", "-p", "no:cacheprovider",

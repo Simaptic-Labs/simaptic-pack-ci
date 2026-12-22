@@ -67,9 +67,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.artifact:
         # Extracted release tarball: plugin.yaml sits at the top of pack_dir.
         if not (repo / "plugin.yaml").is_file():
-            return report([
-                f"--artifact expects {repo}/plugin.yaml (extracted release tarball)"
-            ])
+            return report(
+                [f"--artifact expects {repo}/plugin.yaml (extracted release tarball)"]
+            )
         root = repo
     else:
         try:
@@ -77,7 +77,9 @@ def main(argv: list[str] | None = None) -> int:
         except CIError as e:
             return report([str(e)])
     if not (empire / TEST).is_file():
-        return report([f"{empire / TEST} not found: is --empire a simaptic-ce checkout?"])
+        return report(
+            [f"{empire / TEST} not found: is --empire a simaptic-ce checkout?"]
+        )
     if args.prune:
         prune(root, empire)
     env = {**os.environ, "DATABASE_USE": "sqlite"}
@@ -125,7 +127,9 @@ def failure_lines(output: str, limit: int = 30) -> list[str]:
         for line in output.splitlines()
         if line.startswith(("FAILED ", "E  ")) or re.match(r"ERROR \S+::", line)
     ]
-    return lines[:limit] or ["pytest printed no FAILED/ERROR lines: see its output above"]
+    return lines[:limit] or [
+        "pytest printed no FAILED/ERROR lines: see its output above"
+    ]
 
 
 if __name__ == "__main__":

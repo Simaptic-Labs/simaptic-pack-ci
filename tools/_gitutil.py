@@ -31,8 +31,16 @@ def git(repo, *args, input=None, check=True, text=True):
     False (then stdout is bytes)."""
     binary = isinstance(input, bytes) or not text
     result = subprocess.run(
-        ["git", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false",
-         "-C", str(repo), *args],
+        [
+            "git",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.autocrlf=false",
+            "-C",
+            str(repo),
+            *args,
+        ],
         input=input,
         capture_output=True,
         text=not binary,
@@ -48,8 +56,12 @@ def git(repo, *args, input=None, check=True, text=True):
 
 
 def branch_exists(repo, branch: str) -> bool:
-    return git(repo, "rev-parse", "--verify", "-q", f"refs/heads/{branch}",
-               check=False).returncode == 0
+    return (
+        git(
+            repo, "rev-parse", "--verify", "-q", f"refs/heads/{branch}", check=False
+        ).returncode
+        == 0
+    )
 
 
 def tree_files(repo, rev: str = "HEAD") -> set[str]:

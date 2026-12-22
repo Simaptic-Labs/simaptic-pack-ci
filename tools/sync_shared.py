@@ -31,7 +31,9 @@ from _gitutil import CIError, branch_exists, branch_worktree, git  # noqa: E402
 from ci_common import COMMIT, plugin_config, read_lock, report, sha256_file  # noqa: E402
 from drift import MANIFEST, manifest_at  # noqa: E402
 
-PIN = re.compile(r"(Simaptic-Labs/simaptic-pack-ci/\.github/workflows/pack\.yml@)[0-9a-f]{40}")
+PIN = re.compile(
+    r"(Simaptic-Labs/simaptic-pack-ci/\.github/workflows/pack\.yml@)[0-9a-f]{40}"
+)
 
 
 def resolve_commit(ci_repo: Path, rev: str) -> str:
@@ -102,10 +104,15 @@ def sync_pack(repo: Path, sha: str, manifest: dict, source_root: Path | None):
         git(work, "add", "-A")
         if not git(work, "status", "--porcelain").stdout.strip():
             raise _NoChange
-        git(work, "commit", "-q", "-m",
+        git(
+            work,
+            "commit",
+            "-q",
+            "-m",
             f"chore: sync shared sources to simaptic-pack-ci {sha[:12]}\n\n"
             f"simaptic-pack-ci manifest commit: {sha}\n"
-            f"shared files: {', '.join(mine) or '(none)'}")
+            f"shared files: {', '.join(mine) or '(none)'}",
+        )
     return f"created {branch}"
 
 

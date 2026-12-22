@@ -302,7 +302,11 @@ def test_cli_dispatch_bodies(capsys):
             wf,
             {
                 "ref": "main",
-                "inputs": {"registry-ref": SHA, "empire-ref": "main", "publish": "true"},
+                "inputs": {
+                    "registry-ref": SHA,
+                    "empire-ref": "main",
+                    "publish": "true",
+                },
             },
         ),
         (gate, {"ref": "main", "inputs": {"pr": "9"}}),

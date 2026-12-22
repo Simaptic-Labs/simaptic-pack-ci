@@ -78,9 +78,7 @@ def plugin_validate(repo: Path, empire: Path) -> list[str]:
             "plugin validate failed:\n  "
             + "\n  ".join(line for line in lines if line.strip())
         )
-    problems += [
-        f"plugin validate: {line}" for line in lines if SKIPPED in line
-    ]
+    problems += [f"plugin validate: {line}" for line in lines if SKIPPED in line]
     return problems
 
 
