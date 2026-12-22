@@ -1,6 +1,6 @@
 """Verify step 7a: install the produced bundle through core's own
 ``sync_module_bundle`` and default install (what ``./ps-empire setup`` runs for
-the bundle, minus the Starkiller and compiler syncs) in scratch ``XDG`` trees:
+the bundle, minus the web UI and compiler syncs) in scratch ``XDG`` trees:
 
 1. the release-asset source, against a mock HTTPS releases API with a test CA
    (``REQUESTS_CA_BUNDLE``, ``api_host`` = the mock's host);
@@ -10,7 +10,7 @@ the bundle, minus the Starkiller and compiler syncs) in scratch ``XDG`` trees:
 
 The mock listens on a local port; ``_sitecustomize`` maps the config's portless
 ``api_host`` to it. Nothing leaves the machine. Needs ``cryptography`` (the
-Empire environment has it).
+Simaptic environment has it).
 """
 
 import datetime
@@ -162,17 +162,19 @@ class MockReleaseAPI:
 
 
 def pruned_checkout(empire: Path, dest: Path, pack_tarballs: list[Path]) -> Path:
-    """A copy of the checkout's ``empire`` package, ``pyproject.toml`` and nothing
-    else, with core's ``data/module_source/`` and every module file a pack in
+    """A copy of the checkout's ``src/simaptic`` package, ``pyproject.toml`` and
+    nothing else, with core's ``data/module_source/`` and every module file a pack in
     ``pack_tarballs`` ships removed: the tree a release without the moved trees
     has (the RC after PR 5a), so the packs' modules are the only ones with those
     ids. The checkout itself is not touched."""
     shutil.copytree(
-        empire / "empire", dest / "empire", ignore=shutil.ignore_patterns("__pycache__")
+        empire / "src" / "simaptic",
+        dest / "src" / "simaptic",
+        ignore=shutil.ignore_patterns("__pycache__"),
     )
     shutil.copy2(empire / "pyproject.toml", dest / "pyproject.toml")
-    shutil.rmtree(dest / "empire/server/data/module_source", ignore_errors=True)
-    core_modules = dest / "empire/server/modules"
+    shutil.rmtree(dest / "src/simaptic/server/data/module_source", ignore_errors=True)
+    core_modules = dest / "src/simaptic/server/modules"
     for archive in pack_tarballs:
         with tarfile.open(archive) as tar:
             manifest = tar.extractfile("plugin.yaml")
@@ -193,7 +195,7 @@ def run_driver(
     """The driver under a fresh scratch XDG tree with ``module_bundle`` set to
     ``bundle``; returns its JSON plus the process output as ``output``."""
     root = tmp / "verify" / name
-    config = root / "config" / "empire"
+    config = root / "config" / "simaptic"
     config.mkdir(parents=True)
     (config / "config.user.yaml").write_text(
         yaml.safe_dump(
@@ -203,7 +205,7 @@ def run_driver(
                     "enabled": True,
                     "github": {"api_host": MOCK_HOST},
                 },
-                "starkiller": {"enabled": False},
+                "web": {"enabled": False},
             }
         )
     )
@@ -217,7 +219,7 @@ def run_driver(
         XDG_DATA_HOME=str(root / "data"),
         XDG_CACHE_HOME=str(root / "cache"),
         DATABASE_USE="sqlite",
-        PYTHONPATH=os.pathsep.join([str(empire), str(HERE / "_sitecustomize")]),
+        PYTHONPATH=os.pathsep.join([str(empire / "src"), str(HERE / "_sitecustomize")]),
     )
     if mock is not None:
         env["REQUESTS_CA_BUNDLE"] = str(mock.ca)
