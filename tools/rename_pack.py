@@ -19,7 +19,8 @@ Rules (applied in this order, to each line):
 Protected (never rewritten):
 
 * any URL or ``github.com/...`` slug, e.g. ``github.com/PowerShellEmpire/PowerTools``
-* any line that carries an attribution marker (BC-SECURITY, harmj0y, ...)
+* attribution text spans: ``BC-SECURITY``, ``BC-SECURITY/Empire``, ``BC Security``,
+  ``harmj0y``. Only those spans are shielded; the rest of the line still rewrites
 * any contract denylist literal (``DENYLIST``), e.g. the BOF file marker
 """
 
@@ -31,9 +32,7 @@ from pathlib import Path
 
 DENYLIST = ("[EMPIRE-BOF-FILE v1]",)
 
-ATTRIBUTION_RE = re.compile(
-    r"BC-SECURITY|BC Security|bc-security|harmj0y|Original author|Portions derived|Copyright"
-)
+ATTRIBUTION_SPAN_RE = re.compile(r"BC-SECURITY(?:/Empire)?|BC Security|harmj0y")
 PROTECTED_URL_RE = re.compile(r"\S*(?:https?://|github\.com/)\S*")
 
 IMPORT_RE = re.compile(r"(?<![\w.])empire\.server\.")
@@ -54,6 +53,7 @@ class Change:
 
 def _protected_spans(line: str) -> list[tuple[int, int]]:
     spans = [m.span() for m in PROTECTED_URL_RE.finditer(line)]
+    spans += [m.span() for m in ATTRIBUTION_SPAN_RE.finditer(line)]
     for literal in DENYLIST:
         start = line.find(literal)
         while start != -1:
@@ -105,18 +105,20 @@ RULES = (
 )
 
 
-def _rewrite_line(path: Path, line: str) -> list[tuple[str, str, str]]:
-    """Return ``(role, before, after)`` for each rule that changes ``line``."""
-    if ATTRIBUTION_RE.search(line):
-        return []
-    steps = []
+def _rewrite_line(path: Path, line: str) -> tuple[str, list[str]]:
+    """Apply every rule to ``line``; return ``(final_line, roles_that_changed)``.
+
+    Roles are deduplicated, in rule order.
+    """
     current = line
+    roles: list[str] = []
     for role, rule in RULES:
         updated = rule(path, current)
         if updated != current:
-            steps.append((role, current, updated))
             current = updated
-    return steps
+            if role not in roles:
+                roles.append(role)
+    return current, roles
 
 
 def _text_files(pack_dir: Path):
@@ -146,13 +148,12 @@ def rename_pack(pack_dir: Path, *, apply: bool) -> list[Change]:
         for number, raw in enumerate(text.splitlines(keepends=True), start=1):
             body = raw.rstrip("\r\n")
             ending = raw[len(body) :]
-            new_body = body
-            for role, before, after in _rewrite_line(path, body):
-                changes.append(Change(rel, number, before, after, role))
-                new_body = after
-            if new_body != body:
+            final, roles = _rewrite_line(path, body)
+            for role in roles:
+                changes.append(Change(rel, number, body, final, role))
+            if roles:
                 file_changed = True
-            out_lines.append(new_body + ending)
+            out_lines.append(final + ending)
 
         if file_changed and apply:
             with path.open("w", encoding="utf-8", newline="") as handle:
@@ -161,7 +162,9 @@ def rename_pack(pack_dir: Path, *, apply: bool) -> list[Change]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser = argparse.ArgumentParser(
+        description="THROWAWAY role-scoped Empire -> Simaptic pack rename."
+    )
     parser.add_argument("pack_dir", type=Path, help="pack working tree to rewrite")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--apply", action="store_true", help="write the changes")
