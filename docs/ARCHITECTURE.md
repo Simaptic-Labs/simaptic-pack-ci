@@ -2,7 +2,7 @@
 
 ## The flow
 
-1. **Core.** Modules are authored in Empire core (`src/simaptic/server/modules/` and
+1. **Core.** Modules are authored in Simaptic core (`src/simaptic/server/modules/` and
    `src/simaptic/server/data/module_source/`). `packs.yaml` assigns module roots to packs.
 2. **Split and port.** The split produces one repository per pack. Afterwards,
    `tools/port-from-core` maps core commits that touch moved paths onto local
@@ -18,7 +18,7 @@
    every released pack version with its asset URL and sha256.
 6. **Bundle.** `bundle/cut.py` snapshots the default packs and a trimmed registry
    into an offline bundle, published to `simaptic-module-bundle`.
-7. **Install.** Empire installs packs through its module marketplace from the
+7. **Install.** Simaptic installs packs through its module marketplace from the
    registry, and the `simaptic-default` metapackage (from the bundle, at setup or
    first boot) installs the default set offline.
 
@@ -26,14 +26,14 @@
 
 `.github/workflows/pack.yml` is called by each pack's `ci.yml` (pull requests and
 pushes to `main`) and `release.yml` (`v*` tags, with `release: true`). Input
-`empire-ref` selects the Empire branch or tag to test against (default `main`).
+`empire-ref` selects the Simaptic branch or tag to test against (default `main`).
 
 | Job | What it does |
 | --- | --- |
 | `pin` | Reads the full commit SHA of `simaptic-pack-ci` from the caller's own `uses:` line and fails if it is not a 40-character SHA. |
-| `validate` | Checks the pack out and runs `ci/validate.py` against an Empire checkout. |
+| `validate` | Checks the pack out and runs `ci/validate.py` against a Simaptic checkout. |
 | `drift` | Runs `ci/drift.py`: each shared file must match the lock's sha256, and the lock must equal `shared-sources.yaml` at the commit the lock records. |
-| `generate` | Runs `ci/generate.py --prune` against Empire with core's `module_source` removed, for `empire-ref` and for `latest-tag`. |
+| `generate` | Runs `ci/generate.py --prune` against Simaptic with core's `module_source` removed, for `empire-ref` and for `latest-tag`. |
 | `metadata` | Runs `ci/metadata.py`: version and changelog checks against the registry; on a release the version must also be newer than the registry and match the tag. |
 | `csharp-build` | When `build-csharp: true`. Downloads the Empire-Compiler release that `empire-ref`'s `config.yaml` pins, deletes the engine's bundled copy of each library the pack ships (`hide_bundled`), then compiles every library-backed C# module against `pack/module_source/csharp` with `ci/compile_csharp.py` (`--release` on tags). |
 | `package` | Release only. Builds the deterministic tarball with `ci/package.py`, checks it against `git archive`, and uploads it to a private release. |
