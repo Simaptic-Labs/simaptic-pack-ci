@@ -2,7 +2,7 @@
 <registry.yaml> --empire <checkout> [--local-rehearsal]``.
 
 ``--base`` is the registry as it is on ``8.x`` (a missing file is an empty
-registry); ``--head`` is the proposed one. Run it under the Empire checkout's
+registry); ``--head`` is the proposed one. Run it under the Simaptic checkout's
 poetry environment so core's own schema code is importable:
 
     poetry -P <empire> run python registry-ci/check.py --base ... --head ... --empire <empire>

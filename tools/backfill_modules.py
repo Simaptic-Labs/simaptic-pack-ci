@@ -5,7 +5,7 @@ For each content-pack version (``contents`` lists ``modules``) with no
 writes the module ids core computes (``module_ids_in_tar``) after ``contents``.
 Metapackage versions and versions that already have ``modules`` are untouched.
 
-Run under the Empire checkout's environment so core is importable, with a
+Run under the Simaptic checkout's environment so core is importable, with a
 GitHub token in ``GH_TOKEN`` (or ``gh auth token`` as fallback):
 
     poetry -C <empire> run python tools/backfill_modules.py <registry.yaml>

@@ -3,7 +3,7 @@ deliberately bad copy is rejected by the job that owns the rule.
 
     EMPIRE_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_ci.py -v
 
-``validate`` and ``generate`` need an Empire checkout (``EMPIRE_CHECKOUT``,
+``validate`` and ``generate`` need an Simaptic checkout (``EMPIRE_CHECKOUT``,
 default ``../../simaptic-ce/blenny`` beside this repo's parent).
 """
 
@@ -719,7 +719,7 @@ def test_prove_plugin_import_error_fails(plugin_pack, tmp_path, capsys):
 @pytest.mark.slow
 @needs_empire
 def test_prove_plugin_imports_main_under_sqlite(plugin_pack, tmp_path, monkeypatch, capsys):
-    # A runner has no MySQL: importing Empire core must not reach for it.
+    # A runner has no MySQL: importing Simaptic core must not reach for it.
     monkeypatch.setenv("DATABASE_USE", "mysql")
     plugin = plugin_pack / "pack/plugin.py"
     plugin.write_text(

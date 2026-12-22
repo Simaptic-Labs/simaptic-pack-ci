@@ -1,4 +1,4 @@
-"""``tools/backfill_modules.py``. Needs core importable, so run under the Empire
+"""``tools/backfill_modules.py``. Needs core importable, so run under the Simaptic
 checkout's environment:
 
     poetry -C <empire> run pytest tests/test_backfill_modules.py

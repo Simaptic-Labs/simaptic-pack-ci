@@ -2,7 +2,7 @@
 
     EMPIRE_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_list_modules.py -v
 
-Skipped when Empire (``simaptic.server.core.plugin_validation``) is not importable.
+Skipped when Simaptic (``simaptic.server.core.plugin_validation``) is not importable.
 """
 
 import io

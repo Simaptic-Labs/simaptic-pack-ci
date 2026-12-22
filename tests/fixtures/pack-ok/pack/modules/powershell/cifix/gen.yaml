@@ -1,6 +1,6 @@
 name: gen
 authors:
-  - name: Empire Tests
+  - name: Simaptic Tests
     handle: '@empire-tests'
     link: https://example.com
 description: pack CI fixture module.
