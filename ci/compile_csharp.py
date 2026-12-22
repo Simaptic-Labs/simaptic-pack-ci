@@ -15,7 +15,7 @@ Assembly) are not compiled here; their inputs exist only at task time, and the
 generate job drives them. The two heaviest compiles are release-only.
 
 Exits 0 when every module compiled, 1 after naming each failure on stderr.
-Ported from Empire core's ``empire/test/test_compile_csharp.py`` (PR 5c).
+Ported from Simaptic core's ``src/simaptic/test/test_compile_csharp.py`` (PR 5c).
 """
 
 import argparse
@@ -41,11 +41,11 @@ ENGINE_PER_TASK = "engine_per_task"
 
 
 def compiler_yaml(raw: dict) -> str:
-    """The engine YAML for a module, as Empire's ModuleService._load_module
+    """The engine YAML for a module, as Simaptic's ModuleService._load_module
     builds it."""
     dict_yaml = dict(raw.get("csharp") or {})
     for server_only in ("CompileMode", "Prebuilt"):
-        dict_yaml.pop(server_only, None)  # Empire strips these before the engine
+        dict_yaml.pop(server_only, None)  # Simaptic strips these before the engine
     dict_yaml.update(
         {
             "Name": raw.get("name", ""),
@@ -71,7 +71,7 @@ def compiler_yaml(raw: dict) -> str:
 
 
 def compile_mode(raw: dict) -> str:
-    """Empire's derive_compile_mode, over the raw YAML."""
+    """Simaptic's derive_compile_mode, over the raw YAML."""
     csharp = raw.get("csharp") or {}
     if csharp.get("CompileMode"):
         return str(csharp["CompileMode"])

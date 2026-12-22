@@ -1,15 +1,15 @@
 """generate job: ``generate.py <pack dir> --empire <checkout> [--prune]
 [--artifact]`` (spec R3).
 
-Runs ``DATABASE_USE=sqlite pytest empire/test/test_pack_generation.py
---runslow --pack <pack dir>/pack`` from the Empire checkout. That test installs
+Runs ``DATABASE_USE=sqlite pytest src/simaptic/test/test_pack_generation.py
+--runslow --pack <pack dir>/pack`` from the Simaptic checkout. That test installs
 the pack as a local plugin into a throwaway install copy that has core's
 ``data/module_source/`` left out and the replaced core modules dropped, and its
 read audit fails any access under a ``module_source`` directory other than the
 installed pack's own. It changes nothing under the checkout.
 
 ``--prune`` additionally deletes, in the checkout itself, the pack's moved
-module trees and the whole ``empire/server/data/module_source/``. Use it only in
+module trees and the whole ``src/simaptic/server/data/module_source/``. Use it only in
 CI, on a throwaway checkout.
 
 ``--artifact`` says the positional argument is an *extracted release tarball*
@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ci_common import CIError, pack_root, report  # noqa: E402
 
-TEST = "empire/test/test_pack_generation.py"
+TEST = "src/simaptic/test/test_pack_generation.py"
 
 
 def prune(plugin_root: Path, empire: Path) -> None:
@@ -44,11 +44,11 @@ def prune(plugin_root: Path, empire: Path) -> None:
     from core.
     """
     modules = plugin_root / "modules"
-    core_modules = empire / "empire/server/modules"
+    core_modules = empire / "src/simaptic/server/modules"
     for path in modules.rglob("*"):
         if path.suffix in {".yaml", ".yml", ".py"} and path.is_file():
             (core_modules / path.relative_to(modules)).unlink(missing_ok=True)
-    shutil.rmtree(empire / "empire/server/data/module_source", ignore_errors=True)
+    shutil.rmtree(empire / "src/simaptic/server/data/module_source", ignore_errors=True)
 
 
 def main(argv: list[str] | None = None) -> int:

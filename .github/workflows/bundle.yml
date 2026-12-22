@@ -1,6 +1,6 @@
 name: Bundle cut
 # Run by hand (spec R6) or dispatched by reconcile. Cuts the module bundle for an
-# Empire release candidate and verifies it. With `publish` it then creates the
+# Simaptic release candidate and verifies it. With `publish` it then creates the
 # release `bundle-<ref>` on Simaptic-Labs/simaptic-module-bundle (bundle/publish.py:
 # three assets, a published ref is never rebuilt, handoff.yaml is never uploaded)
 # and opens the rolling core pin PR (bundle/core_pin.py; a bot never merges it).
@@ -9,10 +9,10 @@ name: Bundle cut
 # cut dispatches simaptic-default bump.yml and stops cleanly.
 # Credentials (R3): a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner Simaptic-Labs),
 # one least-privilege installation token per job and purpose, never GITHUB_TOKEN
-# cross-repo. In the cut, one minted, read-only token clones Empire, the registry,
+# cross-repo. In the cut, one minted, read-only token clones Simaptic, the registry,
 # the default set and every selected pack over HTTPS (command-scoped, nothing
 # persisted) and is also exported as SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN so
-# Empire can read the private release assets during the cut. The git clone auth is
+# Simaptic can read the private release assets during the cut. The git clone auth is
 # scrubbed before any pack code runs; the read-only marketplace token stays, as
 # before. The release-origin token (read only: contents, pull requests, actions)
 # resolves each selected pack's tag to a commit once (pins.txt), before any pack
@@ -74,13 +74,13 @@ jobs:
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
           owner: Simaptic-Labs
           permission-contents: read
-      - name: Export the marketplace token for Empire
+      - name: Export the marketplace token for Simaptic
         env:
           TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           echo "::add-mask::$TOKEN"
           echo "SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
-      - name: Empire release candidate
+      - name: Simaptic release candidate
         uses: ./ci/.github/actions/empire
         with:
           ref: ${{ inputs.empire-ref }}

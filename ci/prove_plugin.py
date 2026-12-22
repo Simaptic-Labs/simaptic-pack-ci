@@ -56,7 +56,7 @@ def _import_main(empire: Path, plugin_dir: Path, config: dict) -> list[str]:
     main = config.get("main")
     if not main:
         return ["plugin.yaml sets no main"]
-    sys.path.insert(0, str(empire))
+    sys.path.insert(0, str(empire / "src"))  # src layout: the package is src/simaptic
     # Importing Simaptic core opens its database at import time, and the default
     # is MySQL, which a CI runner has none of. generate.py forces sqlite the
     # same way for module packs.

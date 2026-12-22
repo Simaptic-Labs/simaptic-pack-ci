@@ -34,7 +34,9 @@ PLUGIN_FIXTURE = ROOT / "tests/fixtures/plugin-ok"
 EMPIRE = Path(
     os.environ.get("SIMAPTIC_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
 ).resolve()
-CORE_SOURCE = "empire/server/data/module_source/situational_awareness/network/powerview.ps1"
+CORE_SOURCE = (
+    "src/simaptic/server/data/module_source/situational_awareness/network/powerview.ps1"
+)
 MODULES = "pack/modules/powershell/cifix"
 SHA = "a" * 64
 ASSET = "https://api.github.com/repos/Simaptic-Labs/simaptic-pack-ci-fixture/releases/assets/1"
@@ -390,9 +392,12 @@ def test_failing_module_fails_generate(pack, capsys):
 
 @pytest.mark.slow
 @needs_empire
+@pytest.mark.skipif(
+    not (EMPIRE / CORE_SOURCE).is_file(),
+    reason="checkout has no core module_source tree (module sources moved into packs)",
+)
 def test_core_source_read_fails_generate(pack, capsys):
     core = EMPIRE / CORE_SOURCE
-    assert core.is_file()
     body = f"        note = len(Path({str(core)!r}).read_bytes())"
     assert _generate_with(pack, body) == 1
     captured = capsys.readouterr()
@@ -407,7 +412,7 @@ def test_generate_passes_pack_as_one_argument(pack, tmp_path, monkeypatch):
     """``--pack PATH`` as two arguments is read by pytest as a path argument and
     moves the rootdir off the checkout; it must be one ``--pack=PATH`` argument."""
     empire = tmp_path / "empire"
-    (empire / "empire/test").mkdir(parents=True)
+    (empire / "src/simaptic/test").mkdir(parents=True)
     (empire / generate.TEST).write_text("")
     seen = {}
 
@@ -430,11 +435,11 @@ def test_generate_prune_on_artifact_layout(tmp_path, monkeypatch):
     and would fail on an artifact.
     """
     empire = tmp_path / "empire"
-    (empire / "empire/test").mkdir(parents=True)
+    (empire / "src/simaptic/test").mkdir(parents=True)
     (empire / generate.TEST).write_text("")
-    (empire / "empire/server/modules/bof/credentials").mkdir(parents=True)
-    (empire / "empire/server/modules/bof/credentials/nanodump.yaml").write_text("name: nanodump")
-    (empire / "empire/server/data/module_source/bof").mkdir(parents=True)
+    (empire / "src/simaptic/server/modules/bof/credentials").mkdir(parents=True)
+    (empire / "src/simaptic/server/modules/bof/credentials/nanodump.yaml").write_text("name: nanodump")
+    (empire / "src/simaptic/server/data/module_source/bof").mkdir(parents=True)
     extracted = tmp_path / "artifact"
     (extracted / "modules/bof/credentials").mkdir(parents=True)
     (extracted / "plugin.yaml").write_text(
@@ -449,8 +454,8 @@ def test_generate_prune_on_artifact_layout(tmp_path, monkeypatch):
         [str(extracted), "--empire", str(empire), "--artifact", "--prune"]
     ) == 0
     # Prune removed the matching core module YAML and the whole module_source tree.
-    assert not (empire / "empire/server/modules/bof/credentials/nanodump.yaml").exists()
-    assert not (empire / "empire/server/data/module_source").exists()
+    assert not (empire / "src/simaptic/server/modules/bof/credentials/nanodump.yaml").exists()
+    assert not (empire / "src/simaptic/server/data/module_source").exists()
 
 
 def test_generate_accepts_extracted_artifact(tmp_path, monkeypatch):
@@ -458,7 +463,7 @@ def test_generate_accepts_extracted_artifact(tmp_path, monkeypatch):
     (the plugin root with plugin.yaml, modules/, module_source/ at its top),
     not a pack repository. ``--pack`` is still the resolved directory."""
     empire = tmp_path / "empire"
-    (empire / "empire/test").mkdir(parents=True)
+    (empire / "src/simaptic/test").mkdir(parents=True)
     (empire / generate.TEST).write_text("")
     extracted = tmp_path / "artifact"
     (extracted / "modules").mkdir(parents=True)
@@ -480,13 +485,13 @@ def test_generate_accepts_extracted_artifact(tmp_path, monkeypatch):
 
 def test_generate_failure_names_the_cause(pack, tmp_path, monkeypatch, capsys):
     empire = tmp_path / "empire"
-    (empire / "empire/test").mkdir(parents=True)
+    (empire / "src/simaptic/test").mkdir(parents=True)
     (empire / generate.TEST).write_text("")
     out = (
         "E   AssertionError: m [powershell]: read outside the installed pack's "
         "module_source (/x): /core/powerview.ps1\n"
         "ERROR    simaptic.server.core.module_service:x.py:1 noise\n"
-        "FAILED empire/test/test_pack_generation.py::test_pack_generation[m]\n"
+        "FAILED src/simaptic/test/test_pack_generation.py::test_pack_generation[m]\n"
     )
     monkeypatch.setattr(
         generate.subprocess,
@@ -495,7 +500,7 @@ def test_generate_failure_names_the_cause(pack, tmp_path, monkeypatch, capsys):
     )
     assert generate.main([str(pack), "--empire", str(empire)]) == 1
     err = capsys.readouterr().err
-    assert "read outside" in err and "FAILED empire/test" in err and "noise" not in err
+    assert "read outside" in err and "FAILED src/simaptic/test" in err and "noise" not in err
 
 
 # --- package and publish_entry -------------------------------------------

@@ -10,13 +10,13 @@ CI authenticates as a GitHub App, `simaptic-pack-ci`, owned by `Simaptic-Labs`.
 - Each job mints its own short-lived installation token with
   `actions/create-github-app-token` (pinned to v2.2.2 by commit SHA), limited to
   the repositories and permissions that job needs (for example
-  `contents: read` on `simaptic-pack-ci` and Empire for `validate`;
+  `contents: read` on `simaptic-pack-ci` and Simaptic for `validate`;
   `contents: write` and `pull-requests: write` only for `publish`).
 - The App's private key is the one long-lived secret. The secrets are `CI_APP_ID`
   and `CI_APP_PRIVATE_KEY`, set per repository: Simaptic-Labs is on the Free plan,
   where organization secrets do not reach private repositories.
 - `GITHUB_TOKEN` is not used across repositories.
-- The App is installed on every repository CI touches — Empire core
+- The App is installed on every repository CI touches — Simaptic core
   (`simaptic-ce`), `simaptic-pack-ci`, the pack repositories,
   `simaptic-default`, `simaptic-module-bundle` and the registry —
   and each job mints a token scoped to only the repositories and permissions it
@@ -44,7 +44,7 @@ asks for. This is inherent to pinning by SHA. Mitigations, per protected reposit
 
 The `validate` and `generate` jobs run pack-supplied code. In those jobs the
 minted token is only a step output, used command-scoped for the `simaptic-pack-ci`
-and Empire clones. It is never written to `$GITHUB_ENV` or a persisted git remote,
+and Simaptic clones. It is never written to `$GITHUB_ENV` or a persisted git remote,
 and the `scrub-credentials` action removes any git auth configuration from the
 checkouts and global git config before pack code runs. Checkouts use
 `persist-credentials: false`.
@@ -54,7 +54,7 @@ of the pack repository; they run packaging scripts from `simaptic-pack-ci` at th
 pinned SHA, not pack code.
 
 The bundle and registry workflows keep a read-only token as
-`SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN` so Empire can read private release
+`SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN` so Simaptic can read private release
 assets; the scrub action does not remove it.
 
 ## Reporting
