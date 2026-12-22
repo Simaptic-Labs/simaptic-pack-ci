@@ -212,7 +212,7 @@ def run_driver(
     env = {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith(("EMPIRE_", "GITHUB_", "GH_", "REQUESTS_", "SSL_"))
+        if not k.startswith(("SIMAPTIC_", "GITHUB_", "GH_", "REQUESTS_", "SSL_"))
     }
     env.update(
         XDG_CONFIG_HOME=str(root / "config"),
@@ -223,9 +223,9 @@ def run_driver(
     )
     if mock is not None:
         env["REQUESTS_CA_BUNDLE"] = str(mock.ca)
-        env["EMPIRE_VERIFY_MAP"] = f"{MOCK_HOST}=127.0.0.1:{mock.port}"
+        env["SIMAPTIC_VERIFY_MAP"] = f"{MOCK_HOST}=127.0.0.1:{mock.port}"
     if token:
-        env["EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN"] = TOKEN
+        env["SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN"] = TOKEN
     result_file = root / "result.json"
     command = [sys.executable, str(HERE / "_driver.py"), str(result_file)]
     if sync_only:

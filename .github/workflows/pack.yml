@@ -556,7 +556,7 @@ jobs:
           TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           echo "::add-mask::$TOKEN"
-          echo "EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          echo "SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
       - name: Python and poetry
         uses: ./ci/.github/actions/poetry
       - name: Empire (for the prove step)
@@ -727,7 +727,7 @@ jobs:
           TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           echo "::add-mask::$TOKEN"
-          echo "EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          echo "SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
       - name: Check out the registry (8.x)
         uses: actions/checkout@v7
         with:

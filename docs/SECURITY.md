@@ -25,7 +25,7 @@ CI authenticates as a GitHub App, `simaptic-pack-ci`, owned by `Simaptic-Labs`.
 ## The SHA pin is a trust boundary
 
 Callers pin `simaptic-pack-ci` by full commit SHA: a pack in its workflow `uses:`
-line, the registry in `EMPIRE_PACK_CI_SHA`. Both are files a same-repo PR can
+line, the registry in `SIMAPTIC_PACK_CI_SHA`. Both are files a same-repo PR can
 edit, and the pinned code runs with the App key. A PR that moves the pin to a
 commit it controls could mint and misuse a token with whatever scope that commit
 asks for. This is inherent to pinning by SHA. Mitigations, per protected repository:
@@ -54,7 +54,7 @@ of the pack repository; they run packaging scripts from `simaptic-pack-ci` at th
 pinned SHA, not pack code.
 
 The bundle and registry workflows keep a read-only token as
-`EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN` so Empire can read private release
+`SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN` so Empire can read private release
 assets; the scrub action does not remove it.
 
 ## Reporting

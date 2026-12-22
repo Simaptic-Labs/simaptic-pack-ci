@@ -11,7 +11,7 @@ name: Bundle cut
 # one least-privilege installation token per job and purpose, never GITHUB_TOKEN
 # cross-repo. In the cut, one minted, read-only token clones Empire, the registry,
 # the default set and every selected pack over HTTPS (command-scoped, nothing
-# persisted) and is also exported as EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN so
+# persisted) and is also exported as SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN so
 # Empire can read the private release assets during the cut. The git clone auth is
 # scrubbed before any pack code runs; the read-only marketplace token stays, as
 # before. The release-origin token (read only: contents, pull requests, actions)
@@ -79,7 +79,7 @@ jobs:
           TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           echo "::add-mask::$TOKEN"
-          echo "EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          echo "SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
       - name: Empire release candidate
         uses: ./ci/.github/actions/empire
         with:

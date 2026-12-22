@@ -1,9 +1,9 @@
 """Self-test of the pack CI job scripts: ``pack-ok`` passes every job and each
 deliberately bad copy is rejected by the job that owns the rule.
 
-    EMPIRE_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_ci.py -v
+    SIMAPTIC_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_ci.py -v
 
-``validate`` and ``generate`` need a Simaptic checkout (``EMPIRE_CHECKOUT``,
+``validate`` and ``generate`` need a Simaptic checkout (``SIMAPTIC_CHECKOUT``,
 default ``../../simaptic-ce/blenny`` beside this repo's parent).
 """
 
@@ -32,9 +32,7 @@ import validate  # noqa: E402
 FIXTURE = ROOT / "tests/fixtures/pack-ok"
 PLUGIN_FIXTURE = ROOT / "tests/fixtures/plugin-ok"
 EMPIRE = Path(
-    os.environ.get(
-        "EMPIRE_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny"
-    )
+    os.environ.get("SIMAPTIC_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
 ).resolve()
 CORE_SOURCE = "empire/server/data/module_source/situational_awareness/network/powerview.ps1"
 MODULES = "pack/modules/powershell/cifix"
@@ -42,7 +40,8 @@ SHA = "a" * 64
 ASSET = "https://api.github.com/repos/Simaptic-Labs/simaptic-pack-ci-fixture/releases/assets/1"
 
 needs_empire = pytest.mark.skipif(
-    not (EMPIRE / "ps-empire").is_file(), reason="set EMPIRE_CHECKOUT to a v8 checkout"
+    not (EMPIRE / "simaptic").is_file(),
+    reason="set SIMAPTIC_CHECKOUT to a simaptic-ce checkout",
 )
 
 
@@ -777,3 +776,21 @@ def test_prove_plugin_unexpected_config_error_is_reported(
     err = capsys.readouterr().err
     assert err.startswith("error: ")
     assert "KeyError" in err
+
+
+def test_plugin_validate_invokes_the_simaptic_checkout_wrapper(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_run(command, **kwargs):
+        seen["command"] = command
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(validate.subprocess, "run", fake_run)
+    empire = tmp_path / "simaptic"
+    validate.plugin_validate(tmp_path / "repo", empire)
+    assert seen["command"] == [
+        str(empire / "simaptic"),
+        "plugin",
+        "validate",
+        str(tmp_path / "repo" / "pack"),
+    ]

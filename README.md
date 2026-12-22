@@ -11,7 +11,7 @@ It holds:
 - the registry check and the offline bundle cut.
 
 Pack repositories pin this repository by full commit SHA in the `uses:` line of
-their own workflows. The registry repository pins it in `EMPIRE_PACK_CI_SHA`.
+their own workflows. The registry repository pins it in `SIMAPTIC_PACK_CI_SHA`.
 
 ## Layout
 

@@ -2,11 +2,11 @@
 ``simaptic-default/ci/pins.py``. Every deliberately bad registry or pack
 is rejected by the check that owns the rule.
 
-    EMPIRE_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_registry_ci.py -v
+    SIMAPTIC_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_registry_ci.py -v
 
 The registries are built on tmp: pack tarballs are local ``file://`` copies, so
 check.py runs with ``--local-rehearsal`` (the only place ``file://`` is
-accepted) and the export dry run needs no network. ``EMPIRE_DEFAULT_REPO``
+accepted) and the export dry run needs no network. ``SIMAPTIC_DEFAULT_REPO``
 points at ``simaptic-default`` (default: the sibling directory).
 """
 
@@ -24,10 +24,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 EMPIRE = Path(
-    os.environ.get("EMPIRE_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
+    os.environ.get("SIMAPTIC_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
 ).resolve()
 DEFAULT_REPO = Path(
-    os.environ.get("EMPIRE_DEFAULT_REPO", ROOT.parent / "simaptic-default")
+    os.environ.get("SIMAPTIC_DEFAULT_REPO", ROOT.parent / "simaptic-default")
 ).resolve()
 
 

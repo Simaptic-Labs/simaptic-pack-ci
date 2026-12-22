@@ -7,6 +7,7 @@ built in ``tmp_path``.
 """
 
 import io
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -68,3 +69,22 @@ def test_pruned_checkout_uses_src_layout(tmp_path):
     assert not (dest / "src/simaptic/server/modules/powershell/foo/bar.yaml").exists()
     # An unrelated core module survives: the unlink targeted the right tree.
     assert (dest / "src/simaptic/server/modules/powershell/keep/keep.yaml").is_file()
+
+
+def test_run_driver_forwards_simaptic_token_and_strips_host_prefix(
+    tmp_path, monkeypatch
+):
+    """The core reads SIMAPTIC_-prefixed env; the forwarded token uses that
+    name, and the host's SIMAPTIC_* vars never leak into the driver env."""
+    seen = {}
+
+    def fake_run(command, **kwargs):
+        seen["env"] = kwargs["env"]
+        return subprocess.CompletedProcess(command, 1, "", "")
+
+    monkeypatch.setenv("SIMAPTIC_LEAK", "host")
+    monkeypatch.setattr(verify_install.subprocess, "run", fake_run)
+    verify_install.run_driver(tmp_path, tmp_path, "t", {}, token=True)
+    env = seen["env"]
+    assert env["SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN"] == verify_install.TOKEN
+    assert "SIMAPTIC_LEAK" not in env

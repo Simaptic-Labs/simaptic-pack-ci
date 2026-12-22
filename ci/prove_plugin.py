@@ -6,7 +6,7 @@ repo-style ``pack/plugin.yaml`` is accepted too). Before the release uploads
 the tarball this proves it loads as shipped (an import check, not a run of its
 runtime behavior):
 
-- ``ps-empire plugin validate`` passes on the extracted tree, and
+- ``./simaptic plugin validate`` passes on the extracted tree, and
 - every ``.py`` file under it compiles (siblings may be imported lazily), and
 - its ``main`` imports the way Simaptic's plugin service loads it
   (``plugin_imports.register`` + ``load_main``, so ``from . import x`` and

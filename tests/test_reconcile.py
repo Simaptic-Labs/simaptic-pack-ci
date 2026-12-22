@@ -187,7 +187,7 @@ def test_only_first_applicable_step_is_emitted_plus_regates():
 REG = "/repos/Simaptic-Labs/simaptic-plugin-registry"
 DEF = "/repos/Simaptic-Labs/simaptic-default"
 CORE = "/repos/Simaptic-Labs/simaptic-ce"
-CFG = f"{CORE}/contents/empire/server/core/config/config_manager.py"
+CFG = f"{CORE}/contents/src/simaptic/server/core/config/config_manager.py"
 SHA = "c0ffee" * 6 + "abcd"
 BOT = "empire-ci[bot]"
 

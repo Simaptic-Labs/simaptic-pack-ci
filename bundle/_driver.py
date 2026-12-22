@@ -1,5 +1,5 @@
 """Runs inside the Simaptic environment under a scratch XDG tree: what
-``./ps-empire setup`` does for the bundle (``sync_module_bundle``, then the
+``./simaptic setup`` does for the bundle (``sync_module_bundle``, then the
 default install), reported as JSON to ``argv[1]``. ``--sync-only`` stops after
 the sync (the tamper check)."""
 

@@ -28,7 +28,7 @@ Checks, all run so every problem is listed:
 4. Export dry run: ``marketplace export --plugin <changed> --relative`` against
    a throwaway ``location:`` config named ``simaptic`` must succeed with
    nothing failed or pruned. Assets download with the token the environment
-   carries (``EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN``). It runs only when
+   carries (``SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN``). It runs only when
    checks 1-3 pass. Each version that is new or changed (a backfill) and
    lists ``modules`` must list exactly what the export computed from its
    archive; an unchanged published version is not re-checked.
@@ -320,7 +320,7 @@ def export_dry_run(
     empire = Path(empire).resolve()
     with tempfile.TemporaryDirectory(prefix="registry-ci-") as tmp:
         tmp = Path(tmp)
-        config = tmp / "config" / "empire"
+        config = tmp / "config" / "simaptic"
         config.mkdir(parents=True)
         # Overlays the seeded config.yaml; the export reads its registries here.
         (config / "config.user.yaml").write_text(
@@ -345,7 +345,9 @@ def export_dry_run(
             "XDG_DATA_HOME": str(tmp / "data"),
             "XDG_CACHE_HOME": str(tmp / "cache"),
         }
-        cmd = [sys.executable, "empire.py", "marketplace", "export", str(tmp / "out")]
+        cmd = [
+            sys.executable, "-m", "simaptic", "marketplace", "export", str(tmp / "out"),
+        ]  # fmt: skip
         for plugin in plugins:
             cmd += ["--plugin", plugin]
         cmd.append("--relative")

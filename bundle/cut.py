@@ -29,7 +29,7 @@ Steps (local only: nothing is uploaded; ``bundle/publish.py`` publishes the outp
 Run it under the Simaptic checkout's poetry environment (``poetry -P <empire> run
 python bundle/cut.py ...``): core's code, ``requests`` and ``cryptography`` are
 imported or launched from it. Asset downloads use
-``EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN`` and only reach
+``SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN`` and only reach
 ``https://api.github.com/repos/Simaptic-Labs/...``. Exit codes: 0 done or
 "pins unchanged"; 1 a check failed; 2 an ``simaptic-default`` release is needed;
 3 ``<out>/<ref>/`` already holds a file of this ref (a ref is never rebuilt).
@@ -84,7 +84,7 @@ EXACT_PIN = re.compile(r"==(\d+\.\d+\.\d+)")
 BC_ASSET = re.compile(
     r"https://api\.github\.com/repos/Simaptic-Labs/[A-Za-z0-9._-]+/releases/assets/\d+"
 )
-TOKEN_ENV = "EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN"  # noqa: S105 - the env var's name
+TOKEN_ENV = "SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN"  # noqa: S105 - the env var's name
 # Credentials the packs' own code must not inherit.
 GATE_STRIPPED = frozenset(
     {TOKEN_ENV, ORIGIN_TOKEN_ENV, "GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK"}

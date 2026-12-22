@@ -4,7 +4,7 @@
 
 The unit tests need no Empire checkout. ``test_end_to_end_local_rehearsal`` cuts a
 real bundle from a one-pack set and installs it through core, so it needs
-``EMPIRE_CHECKOUT`` (default ``../../simaptic-ce/blenny``) and
+``SIMAPTIC_CHECKOUT`` (default ``../../simaptic-ce/blenny``) and
 ``RUN_BUNDLE_E2E=1`` (about a minute).
 """
 
@@ -41,7 +41,7 @@ local_registry = _load("bundle_local_registry", ROOT / "bundle/local_registry.py
 
 FIXTURE = ROOT / "tests/fixtures/pack-ok"
 EMPIRE = Path(
-    os.environ.get("EMPIRE_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
+    os.environ.get("SIMAPTIC_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
 ).resolve()
 SHA = "a" * 64
 
@@ -762,8 +762,8 @@ def test_bundle_cut_accepts_tarball_with_references(tmp_path, pack_repo):
 
 
 @pytest.mark.skipif(
-    not (EMPIRE / "ps-empire").is_file() or not os.environ.get("RUN_BUNDLE_E2E"),
-    reason="set EMPIRE_CHECKOUT and RUN_BUNDLE_E2E=1",
+    not (EMPIRE / "simaptic").is_file() or not os.environ.get("RUN_BUNDLE_E2E"),
+    reason="set SIMAPTIC_CHECKOUT and RUN_BUNDLE_E2E=1",
 )
 def test_end_to_end_local_rehearsal(tmp_path, pack_repo):
     """A real cut of a one-module set: export, package, then core installs the

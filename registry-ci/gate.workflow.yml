@@ -1,7 +1,7 @@
 name: Registry gate
 # Lives on the registry's default branch (main, the v7 registry) because
 # workflow_run only runs from the default branch. It filters to PRs into 8.x and
-# reads 8.x as data; it never checks out or runs PR code. Pin EMPIRE_PACK_CI_SHA
+# reads 8.x as data; it never checks out or runs PR code. Pin SIMAPTIC_PACK_CI_SHA
 # to a full simaptic-pack-ci commit SHA; the job refuses anything else.
 # Re-pin it after the pack-ci release-automation PR merges (the current value is
 # a pre-merge local commit).
@@ -31,7 +31,7 @@ permissions:
   pull-requests: read
   statuses: write
 env:
-  EMPIRE_PACK_CI_SHA: '69f6ecb387a7db183501e289b91efe4081454754'
+  SIMAPTIC_PACK_CI_SHA: '69f6ecb387a7db183501e289b91efe4081454754'
 concurrency:
   group: |-
     registry-gate-${{ github.event.workflow_run.pull_requests[0].number ||
@@ -54,8 +54,8 @@ jobs:
         env:
           BOT_LOGIN: ${{ vars.CI_BOT_LOGIN }}
         run: |
-          [[ "$EMPIRE_PACK_CI_SHA" =~ ^[0-9a-f]{40}$ ]] \
-            || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
+          [[ "$SIMAPTIC_PACK_CI_SHA" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "::error::SIMAPTIC_PACK_CI_SHA must be a full commit SHA"; exit 1; }
           [ -n "$BOT_LOGIN" ] \
             || { echo "::error::repo variable CI_BOT_LOGIN is empty"; exit 1; }
       - name: Resolve the pull request
@@ -105,7 +105,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: Simaptic-Labs/simaptic-pack-ci
-          ref: ${{ env.EMPIRE_PACK_CI_SHA }}
+          ref: ${{ env.SIMAPTIC_PACK_CI_SHA }}
           token: ${{ steps.origin-token.outputs.token }}
           persist-credentials: false
           path: ci
