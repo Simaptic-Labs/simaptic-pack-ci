@@ -19,7 +19,7 @@ outputs:
   skip:
     description: >-
       "true" when ref was latest-tag and there is no usable v8.* tag yet (none, or
-      none with empire/test/test_pack_generation.py); nothing was cloned.
+      none with src/simaptic/test/test_pack_generation.py); nothing was cloned.
     value: ${{ steps.clone.outputs.skip }}
 runs:
   using: composite
@@ -36,7 +36,7 @@ runs:
         echo "::add-mask::$b64"
         hdr="AUTHORIZATION: basic $b64"
         url=https://github.com/Simaptic-Labs/simaptic-ce.git
-        test_file=empire/test/test_pack_generation.py
+        test_file=src/simaptic/test/test_pack_generation.py
         if [ "$REF" = latest-tag ]; then
           tags=$(git -c http.extraheader="$hdr" ls-remote --tags --refs --sort=-v:refname "$url" 'v8.*' \
             | sed 's|.*refs/tags/||')

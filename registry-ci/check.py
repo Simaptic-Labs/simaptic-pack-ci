@@ -95,7 +95,7 @@ class _Capture(logging.Handler):
 
 def import_core(empire: Path):
     """Core's schema module from the checkout (no database or config import)."""
-    sys.path.insert(0, str(Path(empire).resolve()))
+    sys.path.insert(0, str(Path(empire).resolve() / "src"))  # src layout: the package is src/simaptic
     from simaptic.server.core import plugin_registry_schema  # noqa: PLC0415
 
     return plugin_registry_schema

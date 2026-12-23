@@ -17,7 +17,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 EMPIRE = os.environ.get("SIMAPTIC_CHECKOUT")
 if EMPIRE:
-    sys.path.insert(0, EMPIRE)
+    sys.path.insert(0, str(Path(EMPIRE) / "src"))  # src layout: the package is src/simaptic
 pytest.importorskip("simaptic.server.core.plugin_validation")
 sys.path.insert(0, str(ROOT / "ci"))
 
