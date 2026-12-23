@@ -1,4 +1,4 @@
-"""validate job: ``validate.py <pack dir> --empire <checkout>`` (spec R3).
+"""validate job: ``validate.py <pack dir> --simaptic-ce <checkout>`` (spec R3).
 
 1. ``./simaptic plugin validate pack/`` must report no error and no "an
    install skips this module" warning.
@@ -63,10 +63,10 @@ MAX_LITERAL = 300
 RUNCOFF_PACK = "csharp-core"
 
 
-def plugin_validate(repo: Path, empire: Path) -> list[str]:
+def plugin_validate(repo: Path, simaptic_ce: Path) -> list[str]:
     result = subprocess.run(
-        [str(empire / "simaptic"), "plugin", "validate", str(repo / "pack")],
-        cwd=empire,
+        [str(simaptic_ce / "simaptic"), "plugin", "validate", str(repo / "pack")],
+        cwd=simaptic_ce,
         capture_output=True,
         text=True,
         check=False,
@@ -118,11 +118,11 @@ def _is_source_like(value: str) -> bool:
     )
 
 
-def _core_data(empire: Path, value: str) -> bool:
+def _core_data(simaptic_ce: Path, value: str) -> bool:
     """A literal that names a file of Simaptic's own ``src/simaptic/server/data`` tree
     other than a module source (``data/misc/python_modules/mss.zip``): the module
     reads it from the install, not from the pack."""
-    data = empire / "src/simaptic/server/data"
+    data = simaptic_ce / "src/simaptic/server/data"
     path = data / Path(value).relative_to("data") if value.startswith("data/") else None
     return (
         path is not None
@@ -133,7 +133,7 @@ def _core_data(empire: Path, value: str) -> bool:
 
 
 def check_sources(
-    repo: Path, modules: Path, source_dir: Path, empire: Path
+    repo: Path, modules: Path, source_dir: Path, simaptic_ce: Path
 ) -> list[str]:
     problems = []
     for path in _module_yamls(modules):
@@ -173,7 +173,7 @@ def check_sources(
             for value in sorted(literals):
                 if _resolves(source_dir, value):
                     continue
-                if _core_data(empire, value):
+                if _core_data(simaptic_ce, value):
                     print(f"note: {name} reads core file {value}")
                 else:
                     problems.append(
@@ -255,7 +255,7 @@ def check_references(repo: Path, modules: Path) -> list[str]:
     return problems
 
 
-def validate_plugin_pack(repo: Path, empire: Path) -> int:
+def validate_plugin_pack(repo: Path, simaptic_ce: Path) -> int:
     try:
         kind = pack_kind(repo)
     except CIError as e:
@@ -267,7 +267,7 @@ def validate_plugin_pack(repo: Path, empire: Path) -> int:
                 "(needs main and no modules_dir)"
             ]
         )
-    problems = plugin_validate(repo, empire)
+    problems = plugin_validate(repo, simaptic_ce)
     if provenance.has_sources(repo):
         problems += provenance.check(repo)
     return report(problems)
@@ -276,16 +276,16 @@ def validate_plugin_pack(repo: Path, empire: Path) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("pack_dir", type=Path)
-    parser.add_argument("--empire", required=True, type=Path)
+    parser.add_argument("--simaptic-ce", required=True, type=Path)
     parser.add_argument(
         "--plugin",
         action="store_true",
         help="validate a plugin pack (plugin.yaml sets main, no modules_dir)",
     )
     args = parser.parse_args(argv)
-    repo, empire = args.pack_dir.resolve(), args.empire.resolve()
+    repo, simaptic_ce = args.pack_dir.resolve(), args.simaptic_ce.resolve()
     if args.plugin:
-        return validate_plugin_pack(repo, empire)
+        return validate_plugin_pack(repo, simaptic_ce)
     try:
         root = pack_root(repo)
         lock = read_lock(repo)
@@ -296,11 +296,11 @@ def main(argv: list[str] | None = None) -> int:
     if not isinstance(roots, list) or not roots:
         problems.append("shared-sources.lock has no roots")
         roots = []
-    problems += plugin_validate(repo, empire)
+    problems += plugin_validate(repo, simaptic_ce)
     modules, source_dir = root / "modules", root / "module_source"
     if modules.is_dir():
         problems += check_roots(repo, modules, roots)
-        problems += check_sources(repo, modules, source_dir, empire)
+        problems += check_sources(repo, modules, source_dir, simaptic_ce)
         problems += check_python(repo, root, modules, source_dir)
         problems += check_references(repo, modules)
         problems += check_bof_dependency(repo, root, modules)

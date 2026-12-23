@@ -1,6 +1,6 @@
 """Pin core to a newly published bundle with one rolling PR.
 
-    core_pin.py --ref <ref> --sha256 <hex> --empire <simaptic-ce clone>
+    core_pin.py --ref <ref> --sha256 <hex> --simaptic-ce <simaptic-ce clone>
         [--old-registry <registry.yaml of main's ref>] --new-registry <new registry.yaml>
         --links-registry <8.x registry.yaml> --run-url <url>
 
@@ -226,15 +226,15 @@ def _push_env(token: str) -> dict[str, str]:
     }
 
 
-def _show(run, empire: str, rev: str) -> str:
-    return run(["git", "-C", empire, "show", f"{rev}:{CONFIG_PATH}"])
+def _show(run, simaptic_ce: str, rev: str) -> str:
+    return run(["git", "-C", simaptic_ce, "show", f"{rev}:{CONFIG_PATH}"])
 
 
-def _fetch(run, empire: str, branch: str, env: dict, *, may_be_missing: bool) -> bool:
+def _fetch(run, simaptic_ce: str, branch: str, env: dict, *, may_be_missing: bool) -> bool:
     """Fetch ``origin/<branch>``; False only when the remote has no such branch."""
     refspec = f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
     try:
-        run(["git", "-C", empire, "fetch", "origin", refspec], env=env)
+        run(["git", "-C", simaptic_ce, "fetch", "origin", refspec], env=env)
     except subprocess.CalledProcessError as e:
         if may_be_missing and "couldn't find remote ref" in (e.stderr or ""):
             return False
@@ -250,7 +250,7 @@ def _find_pr(api) -> dict | None:
     return api.get(f"/repos/{CORE_REPO}/pulls/{prs[0]['number']}") if prs else None
 
 
-def _build_branch(run, empire: str, ref: str, sha256: str, line: str, token: str):
+def _build_branch(run, simaptic_ce: str, ref: str, sha256: str, line: str, token: str):
     with tempfile.TemporaryDirectory() as tmp:
         tree = str(Path(tmp) / "tree")
         git = ["git", "-C", tree]
@@ -258,7 +258,7 @@ def _build_branch(run, empire: str, ref: str, sha256: str, line: str, token: str
             [
                 "git",
                 "-C",
-                empire,
+                simaptic_ce,
                 "worktree",
                 "add",
                 "-B",
@@ -286,7 +286,7 @@ def _build_branch(run, empire: str, ref: str, sha256: str, line: str, token: str
             )
         finally:
             run(
-                ["git", "-C", empire, "worktree", "remove", "--force", tree],
+                ["git", "-C", simaptic_ce, "worktree", "remove", "--force", tree],
                 check=False,
             )
 
@@ -295,7 +295,7 @@ def main(argv: list[str] | None = None, *, api=None, run=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--ref", required=True, type=_checked(VERSION, "X.Y.Z"))
     ap.add_argument("--sha256", required=True, type=_checked(SHA256, "64 hex digits"))
-    for flag in ("empire", "new-registry", "links-registry", "run-url"):
+    for flag in ("simaptic-ce", "new-registry", "links-registry", "run-url"):
         ap.add_argument(f"--{flag}", required=True)
     ap.add_argument(
         "--old-registry",
@@ -312,11 +312,11 @@ def main(argv: list[str] | None = None, *, api=None, run=None) -> int:
         api = GhApi(token)
 
     env = _push_env(token)
-    _fetch(run, args.empire, BASE, env, may_be_missing=False)
-    v8_ref = config_ref(_show(run, args.empire, f"origin/{BASE}"))
-    has_branch = _fetch(run, args.empire, BRANCH, env, may_be_missing=True)
+    _fetch(run, args.simaptic_ce, BASE, env, may_be_missing=False)
+    v8_ref = config_ref(_show(run, args.simaptic_ce, f"origin/{BASE}"))
+    has_branch = _fetch(run, args.simaptic_ce, BRANCH, env, may_be_missing=True)
     branch_ref = (
-        config_ref(_show(run, args.empire, f"origin/{BRANCH}")) if has_branch else None
+        config_ref(_show(run, args.simaptic_ce, f"origin/{BRANCH}")) if has_branch else None
     )
     pr = _find_pr(api) if branch_ref else None
     action = pin_action(branch_ref, v8_ref, args.ref, pr and pr.get("mergeable"))
@@ -351,7 +351,7 @@ def main(argv: list[str] | None = None, *, api=None, run=None) -> int:
         release_links(links_registry, new_pins),
     )
     title = f"Pin bundle-{args.ref}"
-    _build_branch(run, args.empire, args.ref, args.sha256, line, token)
+    _build_branch(run, args.simaptic_ce, args.ref, args.sha256, line, token)
     if pr:
         api.patch(
             f"/repos/{CORE_REPO}/pulls/{pr['number']}", {"title": title, "body": body}

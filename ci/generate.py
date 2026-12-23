@@ -1,4 +1,4 @@
-"""generate job: ``generate.py <pack dir> --empire <checkout> [--prune]
+"""generate job: ``generate.py <pack dir> --simaptic-ce <checkout> [--prune]
 [--artifact]`` (spec R3).
 
 Runs ``DATABASE_USE=sqlite pytest src/simaptic/test/test_pack_generation.py
@@ -35,7 +35,7 @@ from ci_common import CIError, pack_root, report  # noqa: E402
 TEST = "src/simaptic/test/test_pack_generation.py"
 
 
-def prune(plugin_root: Path, empire: Path) -> None:
+def prune(plugin_root: Path, simaptic_ce: Path) -> None:
     """Remove the pack's modules from core and the whole core module_source tree.
 
     ``plugin_root`` is the directory holding plugin.yaml (a pack repo's pack/ or
@@ -44,17 +44,17 @@ def prune(plugin_root: Path, empire: Path) -> None:
     from core.
     """
     modules = plugin_root / "modules"
-    core_modules = empire / "src/simaptic/server/modules"
+    core_modules = simaptic_ce / "src/simaptic/server/modules"
     for path in modules.rglob("*"):
         if path.suffix in {".yaml", ".yml", ".py"} and path.is_file():
             (core_modules / path.relative_to(modules)).unlink(missing_ok=True)
-    shutil.rmtree(empire / "src/simaptic/server/data/module_source", ignore_errors=True)
+    shutil.rmtree(simaptic_ce / "src/simaptic/server/data/module_source", ignore_errors=True)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("pack_dir", type=Path)
-    parser.add_argument("--empire", required=True, type=Path)
+    parser.add_argument("--simaptic-ce", required=True, type=Path)
     parser.add_argument("--prune", action="store_true")
     parser.add_argument(
         "--artifact",
@@ -63,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
         "not a pack repo; pytest's --pack is then pack_dir itself",
     )
     args = parser.parse_args(argv)
-    repo, empire = args.pack_dir.resolve(), args.empire.resolve()
+    repo, simaptic_ce = args.pack_dir.resolve(), args.simaptic_ce.resolve()
     if args.artifact:
         # Extracted release tarball: plugin.yaml sits at the top of pack_dir.
         if not (repo / "plugin.yaml").is_file():
@@ -76,18 +76,18 @@ def main(argv: list[str] | None = None) -> int:
             root = pack_root(repo)
         except CIError as e:
             return report([str(e)])
-    if not (empire / TEST).is_file():
+    if not (simaptic_ce / TEST).is_file():
         return report(
-            [f"{empire / TEST} not found: is --empire a simaptic-ce checkout?"]
+            [f"{simaptic_ce / TEST} not found: is --simaptic-ce a simaptic-ce checkout?"]
         )
     if args.prune:
-        prune(root, empire)
+        prune(root, simaptic_ce)
     env = {**os.environ, "DATABASE_USE": "sqlite"}
     result = subprocess.run(
         [
             "poetry",
             "-C",
-            str(empire),
+            str(simaptic_ce),
             "run",
             "pytest",
             TEST,
@@ -102,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
             "-rfE",
             "--tb=short",
         ],
-        cwd=empire,
+        cwd=simaptic_ce,
         env=env,
         check=False,
         stdout=subprocess.PIPE,

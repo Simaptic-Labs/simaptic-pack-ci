@@ -8,7 +8,7 @@ Metapackage versions and versions that already have ``modules`` are untouched.
 Run under the Simaptic checkout's environment so core is importable, with a
 GitHub token in ``GH_TOKEN`` (or ``gh auth token`` as fallback):
 
-    poetry -C <empire> run python tools/backfill_modules.py <registry.yaml>
+    poetry -C <simaptic-ce> run python tools/backfill_modules.py <registry.yaml>
 
 The file is rewritten with ``yaml.safe_dump(sort_keys=False)``. That is only a
 minimal edit if the dump reproduces the input byte-for-byte, so the tool checks

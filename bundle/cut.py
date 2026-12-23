@@ -1,4 +1,4 @@
-"""Bundle cut (spec R6): ``cut.py --empire <checkout> --registry <registry.yaml>
+"""Bundle cut (spec R6): ``cut.py --simaptic-ce <checkout> --registry <registry.yaml>
 --default-set <default-set.yaml> --out <dir> [--local-rehearsal]``.
 
 Steps (local only: nothing is uploaded; ``bundle/publish.py`` publishes the output):
@@ -26,7 +26,7 @@ Steps (local only: nothing is uploaded; ``bundle/publish.py`` publishes the outp
    tree equals ``git archive <tag> pack/`` of its repository in ``--packs-dir``.
 8. Print ``ref``, ``sha256`` and ``release_repo``.
 
-Run it under the Simaptic checkout's poetry environment (``poetry -P <empire> run
+Run it under the Simaptic checkout's poetry environment (``poetry -P <simaptic-ce> run
 python bundle/cut.py ...``): core's code, ``requests`` and ``cryptography`` are
 imported or launched from it. Asset downloads use
 ``SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN`` and only reach
@@ -282,13 +282,13 @@ def fetch_packs(
 # --- gate, export -------------------------------------------------------------
 
 
-def gate(empire: Path, roots: dict[str, Path]) -> None:
-    if not (empire / GENERATION_TEST).is_file():
+def gate(simaptic_ce: Path, roots: dict[str, Path]) -> None:
+    if not (simaptic_ce / GENERATION_TEST).is_file():
         raise Stop(
-            f"{empire / GENERATION_TEST} not found: is --empire a simaptic-ce checkout?"
+            f"{simaptic_ce / GENERATION_TEST} not found: is --simaptic-ce a simaptic-ce checkout?"
         )
     command = [
-        "poetry", "-C", str(empire), "run", "pytest", GENERATION_TEST,
+        "poetry", "-C", str(simaptic_ce), "run", "pytest", GENERATION_TEST,
         "--runslow", "-p", "no:cacheprovider",
     ]  # fmt: skip
     for root in roots.values():
@@ -297,7 +297,7 @@ def gate(empire: Path, roots: dict[str, Path]) -> None:
     # The packs' own code runs here: it never sees the marketplace token.
     env = {k: v for k, v in os.environ.items() if k not in GATE_STRIPPED}
     env["DATABASE_USE"] = "sqlite"
-    if subprocess.run(command, cwd=empire, env=env, check=False).returncode:
+    if subprocess.run(command, cwd=simaptic_ce, env=env, check=False).returncode:
         raise Stop("gate: pack generation failed over the selected set")
 
 
@@ -331,14 +331,14 @@ def throwaway_env(tmp: Path, registry_file: Path | None = None) -> dict[str, str
     }
 
 
-def export(empire: Path, registry_file: Path, out: Path, tmp: Path) -> None:
+def export(simaptic_ce: Path, registry_file: Path, out: Path, tmp: Path) -> None:
     env = throwaway_env(tmp / "export-xdg", registry_file)
     command = [
         sys.executable, "-m", "simaptic", "marketplace", "export", str(out),
         "--registry", REGISTRY_NAME, "--relative",
     ]  # fmt: skip
     run = subprocess.run(
-        command, cwd=empire, env=env, capture_output=True, text=True, check=False
+        command, cwd=simaptic_ce, env=env, capture_output=True, text=True, check=False
     )
     if run.returncode:
         raise Stop(f"marketplace export failed:\n{run.stdout}{run.stderr}")
@@ -468,7 +468,7 @@ def verify_trees(
 
 def verify(
     bundle_tree: Path, tarball: Path, ref: str, sha256: str,
-    selection: dict[str, str], packs_dir: Path, tmp: Path, empire: Path,
+    selection: dict[str, str], packs_dir: Path, tmp: Path, simaptic_ce: Path,
 ) -> None:  # fmt: skip
     import verify_install  # noqa: PLC0415
 
@@ -477,7 +477,7 @@ def verify(
     for _version, archive in pack_tarballs(bundle_tree).values():
         expected |= expected_module_ids(archive)
     problems += verify_install.verify_sources(
-        empire=empire, tarball=tarball, ref=ref, sha256=sha256,
+        simaptic_ce=simaptic_ce, tarball=tarball, ref=ref, sha256=sha256,
         expected_ids=expected, tmp=tmp,
         pack_tarballs=[path for _v, path in pack_tarballs(bundle_tree).values()],
     )  # fmt: skip
@@ -673,16 +673,16 @@ def cut(args) -> int:
         else:
             roots = fetch_packs(registry, selection, tmp / "packs")
             print("gate: test_pack_generation.py over the selection")
-            gate(args.empire, roots)
+            gate(args.simaptic_ce, roots)
         src = tmp / "bundle-src"
         src.mkdir()
         registry_file = src / "registry.yaml"
         registry_file.write_text(yaml.safe_dump(trimmed, sort_keys=False))
         exported = tmp / "out"
-        export(args.empire, registry_file, exported, tmp)
+        export(args.simaptic_ce, registry_file, exported, tmp)
         tarball, sha256 = write_bundle(exported, tmp, ref)
         tree = extract(tarball, tmp / "bundle-tree")
-        verify(tree, tarball, ref, sha256, selection, args.packs_dir, tmp, args.empire)
+        verify(tree, tarball, ref, sha256, selection, args.packs_dir, tmp, args.simaptic_ce)
         dest.mkdir(parents=True, exist_ok=True)
         shutil.copy2(tarball, dest / tarball.name)
         write_sums(
@@ -695,7 +695,7 @@ def cut(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--empire", required=True, type=Path)
+    parser.add_argument("--simaptic-ce", required=True, type=Path)
     parser.add_argument("--registry", required=True, type=Path)
     parser.add_argument("--default-set", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
@@ -722,7 +722,7 @@ def main(argv: list[str] | None = None) -> int:
     )  # fmt: skip
     parser.add_argument("--skip-gate", action="store_true", help="tests only")
     args = parser.parse_args(argv)
-    args.empire, args.out = args.empire.resolve(), args.out.resolve()
+    args.simaptic_ce, args.out = args.simaptic_ce.resolve(), args.out.resolve()
     if args.work:
         args.work = args.work.resolve()
     if args.skip_gate and not args.local_rehearsal:

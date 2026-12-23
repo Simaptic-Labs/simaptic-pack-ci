@@ -1,7 +1,7 @@
 """Self-test of the pack CI job scripts: ``pack-ok`` passes every job and each
 deliberately bad copy is rejected by the job that owns the rule.
 
-    SIMAPTIC_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_ci.py -v
+    SIMAPTIC_CHECKOUT=<v8 checkout> poetry -C <simaptic-ce> run pytest tests/test_ci.py -v
 
 ``validate`` and ``generate`` need a Simaptic checkout (``SIMAPTIC_CHECKOUT``,
 default ``../../simaptic-ce/blenny`` beside this repo's parent).
@@ -31,7 +31,7 @@ import validate  # noqa: E402
 
 FIXTURE = ROOT / "tests/fixtures/pack-ok"
 PLUGIN_FIXTURE = ROOT / "tests/fixtures/plugin-ok"
-EMPIRE = Path(
+SIMAPTIC_CE = Path(
     os.environ.get("SIMAPTIC_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
 ).resolve()
 CORE_SOURCE = (
@@ -41,8 +41,8 @@ MODULES = "pack/modules/powershell/cifix"
 SHA = "a" * 64
 ASSET = "https://api.github.com/repos/Simaptic-Labs/simaptic-pack-ci-fixture/releases/assets/1"
 
-needs_empire = pytest.mark.skipif(
-    not (EMPIRE / "simaptic").is_file(),
+needs_simaptic_ce = pytest.mark.skipif(
+    not (SIMAPTIC_CE / "simaptic").is_file(),
     reason="set SIMAPTIC_CHECKOUT to a simaptic-ce checkout",
 )
 
@@ -88,7 +88,7 @@ def pack(tmp_path, ci_repo):
     repo = tmp_path / "pack-repo"
     shutil.copytree(FIXTURE, repo)
     lock = yaml.safe_load((repo / "shared-sources.lock").read_text())
-    lock["empire_pack_ci"] = ci_repo[1]
+    lock["simaptic_pack_ci"] = ci_repo[1]
     (repo / "shared-sources.lock").write_text(yaml.safe_dump(lock))
     git(repo, "init", "-q")
     git(repo, "add", "-A")
@@ -123,7 +123,7 @@ def edit(path: Path, old: str, new: str) -> None:
 
 
 def run_validate(pack):
-    return validate.main([str(pack), "--empire", str(EMPIRE)])
+    return validate.main([str(pack), "--simaptic-ce", str(SIMAPTIC_CE)])
 
 
 def run_drift(pack, ci_repo):
@@ -131,7 +131,7 @@ def run_drift(pack, ci_repo):
 
 
 def run_validate_plugin(pack):
-    return validate.main([str(pack), "--empire", str(EMPIRE), "--plugin"])
+    return validate.main([str(pack), "--simaptic-ce", str(SIMAPTIC_CE), "--plugin"])
 
 
 # --- plugin packs ---------------------------------------------------------
@@ -151,18 +151,18 @@ def test_pack_kind_main_and_modules_is_modules(pack):
 
 
 @pytest.mark.slow
-@needs_empire
+@needs_simaptic_ce
 def test_plugin_pack_validates_with_flag(plugin_pack, capsys):
     assert run_validate_plugin(plugin_pack) == 0, capsys.readouterr().err
 
 
-@needs_empire
+@needs_simaptic_ce
 def test_plugin_pack_without_flag_fails(plugin_pack, capsys):
     assert run_validate(plugin_pack) == 1
     assert "shared-sources.lock" in capsys.readouterr().err
 
 
-@needs_empire
+@needs_simaptic_ce
 def test_module_pack_with_plugin_flag_fails(pack, capsys):
     assert run_validate_plugin(pack) == 1
     err = capsys.readouterr().err
@@ -170,7 +170,7 @@ def test_module_pack_with_plugin_flag_fails(pack, capsys):
 
 
 @pytest.mark.slow
-@needs_empire
+@needs_simaptic_ce
 def test_plugin_flag_missing_main_file_fails(plugin_pack, capsys):
     (plugin_pack / "pack/plugin.py").unlink()
     assert run_validate_plugin(plugin_pack) == 1
@@ -180,7 +180,7 @@ def test_plugin_flag_missing_main_file_fails(plugin_pack, capsys):
 # --- pack-ok passes -------------------------------------------------------
 
 
-@needs_empire
+@needs_simaptic_ce
 def test_pack_ok_validates(pack, capsys):
     assert run_validate(pack) == 0, capsys.readouterr().err
 
@@ -209,14 +209,14 @@ def test_pack_ok_package(pack, tmp_path, capsys):
 
 
 @pytest.mark.slow
-@needs_empire
+@needs_simaptic_ce
 def test_pack_ok_generates_and_run_all(pack, ci_repo, registry, capsys):
     assert (
         run_all.main(
             [
                 str(pack),
-                "--empire",
-                str(EMPIRE),
+                "--simaptic-ce",
+                str(SIMAPTIC_CE),
                 "--registry",
                 str(registry),
                 "--ci-repo",
@@ -292,7 +292,7 @@ def test_bad_version_format_fails_metadata(pack, registry, capsys):
 # --- validate -------------------------------------------------------------
 
 
-@needs_empire
+@needs_simaptic_ce
 def test_yaml_outside_roots_fails_validate(pack, capsys):
     other = pack / "pack/modules/powershell/elsewhere"
     other.mkdir(parents=True)
@@ -301,7 +301,7 @@ def test_yaml_outside_roots_fails_validate(pack, capsys):
     assert "outside the pack's roots" in capsys.readouterr().err
 
 
-@needs_empire
+@needs_simaptic_ce
 def test_unresolvable_script_path_fails_validate(pack, capsys):
     edit(
         pack / MODULES / "plain.yaml",
@@ -312,14 +312,14 @@ def test_unresolvable_script_path_fails_validate(pack, capsys):
     assert "script_path 'cifix/missing.ps1'" in capsys.readouterr().err
 
 
-@needs_empire
+@needs_simaptic_ce
 def test_unresolvable_literal_fails_validate(pack, capsys):
     edit(pack / MODULES / "gen.py", '"cifix/clean.ps1"', '"cifix/missing.ps1"')
     assert run_validate(pack) == 1
     assert "source path 'cifix/missing.ps1'" in capsys.readouterr().err
 
 
-@needs_empire
+@needs_simaptic_ce
 def test_unpaired_python_fails_validate(pack, capsys):
     (pack / MODULES / "helper.py").write_text("X = 1\n")
     (pack / "pack/stray.py").write_text("X = 1\n")
@@ -328,7 +328,7 @@ def test_unpaired_python_fails_validate(pack, capsys):
     assert "helper.py" in err and "stray.py" in err
 
 
-@needs_empire
+@needs_simaptic_ce
 def test_bof_path_that_does_not_resolve_fails_validate(pack, capsys):
     edit(
         pack / MODULES / "plain.yaml",
@@ -419,18 +419,18 @@ def _generate_with(pack, body):
         "class Module:\n    @staticmethod\n    def generate(context: ModuleContext):\n"
         f"{body}\n        return context.finish(' # ' + str(note))\n"
     )
-    return generate.main([str(pack), "--empire", str(EMPIRE)])
+    return generate.main([str(pack), "--simaptic-ce", str(SIMAPTIC_CE)])
 
 
 def _assert_checkout_rootdir(out):
     """The run must use the checkout's pytest.ini; a mis-parsed ``--pack PATH``
     moves the rootdir elsewhere and the failure would be for another reason."""
-    assert f"rootdir: {EMPIRE}\n" in out
+    assert f"rootdir: {SIMAPTIC_CE}\n" in out
     assert "configfile: pytest.ini" in out
 
 
 @pytest.mark.slow
-@needs_empire
+@needs_simaptic_ce
 def test_failing_module_fails_generate(pack, capsys):
     assert (
         _generate_with(pack, "        raise RuntimeError('boom')\n        note = 1")
@@ -447,13 +447,13 @@ def test_failing_module_fails_generate(pack, capsys):
 
 
 @pytest.mark.slow
-@needs_empire
+@needs_simaptic_ce
 @pytest.mark.skipif(
-    not (EMPIRE / CORE_SOURCE).is_file(),
+    not (SIMAPTIC_CE / CORE_SOURCE).is_file(),
     reason="checkout has no core module_source tree (module sources moved into packs)",
 )
 def test_core_source_read_fails_generate(pack, capsys):
-    core = EMPIRE / CORE_SOURCE
+    core = SIMAPTIC_CE / CORE_SOURCE
     body = f"        note = len(Path({str(core)!r}).read_bytes())"
     assert _generate_with(pack, body) == 1
     captured = capsys.readouterr()
@@ -467,9 +467,9 @@ def test_core_source_read_fails_generate(pack, capsys):
 def test_generate_passes_pack_as_one_argument(pack, tmp_path, monkeypatch):
     """``--pack PATH`` as two arguments is read by pytest as a path argument and
     moves the rootdir off the checkout; it must be one ``--pack=PATH`` argument."""
-    empire = tmp_path / "empire"
-    (empire / "src/simaptic/test").mkdir(parents=True)
-    (empire / generate.TEST).write_text("")
+    simaptic_ce = tmp_path / "simaptic-ce"
+    (simaptic_ce / "src/simaptic/test").mkdir(parents=True)
+    (simaptic_ce / generate.TEST).write_text("")
     seen = {}
 
     def fake_run(command, **kwargs):
@@ -477,7 +477,7 @@ def test_generate_passes_pack_as_one_argument(pack, tmp_path, monkeypatch):
         return subprocess.CompletedProcess(command, 0, stdout="ok\n")
 
     monkeypatch.setattr(generate.subprocess, "run", fake_run)
-    assert generate.main([str(pack), "--empire", str(empire)]) == 0
+    assert generate.main([str(pack), "--simaptic-ce", str(simaptic_ce)]) == 0
     root = (pack / "pack").resolve()
     assert f"--pack={root}" in seen["command"]
     assert "--pack" not in seen["command"]
@@ -490,14 +490,14 @@ def test_generate_prune_on_artifact_layout(tmp_path, monkeypatch):
     <artifact>/modules/) — not call pack_root() which expects <repo>/pack/
     and would fail on an artifact.
     """
-    empire = tmp_path / "empire"
-    (empire / "src/simaptic/test").mkdir(parents=True)
-    (empire / generate.TEST).write_text("")
-    (empire / "src/simaptic/server/modules/bof/credentials").mkdir(parents=True)
-    (empire / "src/simaptic/server/modules/bof/credentials/nanodump.yaml").write_text(
+    simaptic_ce = tmp_path / "simaptic-ce"
+    (simaptic_ce / "src/simaptic/test").mkdir(parents=True)
+    (simaptic_ce / generate.TEST).write_text("")
+    (simaptic_ce / "src/simaptic/server/modules/bof/credentials").mkdir(parents=True)
+    (simaptic_ce / "src/simaptic/server/modules/bof/credentials/nanodump.yaml").write_text(
         "name: nanodump"
     )
-    (empire / "src/simaptic/server/data/module_source/bof").mkdir(parents=True)
+    (simaptic_ce / "src/simaptic/server/data/module_source/bof").mkdir(parents=True)
     extracted = tmp_path / "artifact"
     (extracted / "modules/bof/credentials").mkdir(parents=True)
     (extracted / "plugin.yaml").write_text(
@@ -511,24 +511,24 @@ def test_generate_prune_on_artifact_layout(tmp_path, monkeypatch):
     )
     assert (
         generate.main(
-            [str(extracted), "--empire", str(empire), "--artifact", "--prune"]
+            [str(extracted), "--simaptic-ce", str(simaptic_ce), "--artifact", "--prune"]
         )
         == 0
     )
     # Prune removed the matching core module YAML and the whole module_source tree.
     assert not (
-        empire / "src/simaptic/server/modules/bof/credentials/nanodump.yaml"
+        simaptic_ce / "src/simaptic/server/modules/bof/credentials/nanodump.yaml"
     ).exists()
-    assert not (empire / "src/simaptic/server/data/module_source").exists()
+    assert not (simaptic_ce / "src/simaptic/server/data/module_source").exists()
 
 
 def test_generate_accepts_extracted_artifact(tmp_path, monkeypatch):
     """``--artifact``: the positional argument is an extracted release tarball
     (the plugin root with plugin.yaml, modules/, module_source/ at its top),
     not a pack repository. ``--pack`` is still the resolved directory."""
-    empire = tmp_path / "empire"
-    (empire / "src/simaptic/test").mkdir(parents=True)
-    (empire / generate.TEST).write_text("")
+    simaptic_ce = tmp_path / "simaptic-ce"
+    (simaptic_ce / "src/simaptic/test").mkdir(parents=True)
+    (simaptic_ce / generate.TEST).write_text("")
     extracted = tmp_path / "artifact"
     (extracted / "modules").mkdir(parents=True)
     (extracted / "plugin.yaml").write_text(
@@ -541,14 +541,14 @@ def test_generate_accepts_extracted_artifact(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(command, 0, stdout="ok\n")
 
     monkeypatch.setattr(generate.subprocess, "run", fake_run)
-    assert generate.main([str(extracted), "--empire", str(empire), "--artifact"]) == 0
+    assert generate.main([str(extracted), "--simaptic-ce", str(simaptic_ce), "--artifact"]) == 0
     assert f"--pack={extracted.resolve()}" in seen["command"]
 
 
 def test_generate_failure_names_the_cause(pack, tmp_path, monkeypatch, capsys):
-    empire = tmp_path / "empire"
-    (empire / "src/simaptic/test").mkdir(parents=True)
-    (empire / generate.TEST).write_text("")
+    simaptic_ce = tmp_path / "simaptic-ce"
+    (simaptic_ce / "src/simaptic/test").mkdir(parents=True)
+    (simaptic_ce / generate.TEST).write_text("")
     out = (
         "E   AssertionError: m [powershell]: read outside the installed pack's "
         "module_source (/x): /core/powerview.ps1\n"
@@ -560,7 +560,7 @@ def test_generate_failure_names_the_cause(pack, tmp_path, monkeypatch, capsys):
         "run",
         lambda c, **k: subprocess.CompletedProcess(c, 1, stdout=out),
     )
-    assert generate.main([str(pack), "--empire", str(empire)]) == 1
+    assert generate.main([str(pack), "--simaptic-ce", str(simaptic_ce)]) == 1
     err = capsys.readouterr().err
     assert (
         "read outside" in err
@@ -720,7 +720,7 @@ def test_publish_entry_refuses_bad_urls_and_digests(pack, registry, url, sha):
 # --- run_all --------------------------------------------------------------
 
 
-@needs_empire
+@needs_simaptic_ce
 def test_run_all_reports_every_failing_job(pack, ci_repo, registry, capsys):
     (pack / "pack/module_source/cifix/clean.ps1").write_text("tampered\n")
     edit(
@@ -731,8 +731,8 @@ def test_run_all_reports_every_failing_job(pack, ci_repo, registry, capsys):
     code = run_all.main(
         [
             str(pack),
-            "--empire",
-            str(EMPIRE),
+            "--simaptic-ce",
+            str(SIMAPTIC_CE),
             "--registry",
             str(registry),
             "--ci-repo",
@@ -745,7 +745,7 @@ def test_run_all_reports_every_failing_job(pack, ci_repo, registry, capsys):
     assert "FAILED validate, drift" in capsys.readouterr().out
 
 
-@needs_empire
+@needs_simaptic_ce
 def test_core_data_literal_is_noted_but_core_module_source_is_not(pack, capsys):
     generator = pack / MODULES / "gen.py"
     generator.write_text(
@@ -835,17 +835,17 @@ def _extract_plugin(repo, tmp_path):
 
 
 def _prove(root):
-    return prove_plugin.main([str(root), "--empire", str(EMPIRE)])
+    return prove_plugin.main([str(root), "--simaptic-ce", str(SIMAPTIC_CE)])
 
 
 @pytest.mark.slow
-@needs_empire
+@needs_simaptic_ce
 def test_prove_plugin_ok(plugin_pack, tmp_path, capsys):
     assert _prove(_extract_plugin(plugin_pack, tmp_path)) == 0, capsys.readouterr().err
 
 
 @pytest.mark.slow
-@needs_empire
+@needs_simaptic_ce
 def test_prove_plugin_import_error_fails(plugin_pack, tmp_path, capsys):
     (plugin_pack / "pack/plugin.py").write_text("import does_not_exist_xyz\n")
     git(plugin_pack, "commit", "-qam", "bad")
@@ -855,7 +855,7 @@ def test_prove_plugin_import_error_fails(plugin_pack, tmp_path, capsys):
 
 
 @pytest.mark.slow
-@needs_empire
+@needs_simaptic_ce
 def test_prove_plugin_imports_main_under_sqlite(
     plugin_pack, tmp_path, monkeypatch, capsys
 ):
@@ -872,7 +872,7 @@ def test_prove_plugin_imports_main_under_sqlite(
 
 
 @pytest.mark.slow
-@needs_empire
+@needs_simaptic_ce
 def test_prove_plugin_no_main_class_fails(plugin_pack, tmp_path, capsys):
     (plugin_pack / "pack/plugin.py").write_text("X = 1\n")
     git(plugin_pack, "commit", "-qam", "bad")
@@ -882,7 +882,7 @@ def test_prove_plugin_no_main_class_fails(plugin_pack, tmp_path, capsys):
 
 
 @pytest.mark.slow
-@needs_empire
+@needs_simaptic_ce
 def test_prove_plugin_sibling_syntax_error_fails(plugin_pack, tmp_path, capsys):
     (plugin_pack / "pack/helper.py").write_text("def broken(:\n")
     git(plugin_pack, "add", "pack/helper.py")
@@ -893,7 +893,7 @@ def test_prove_plugin_sibling_syntax_error_fails(plugin_pack, tmp_path, capsys):
 
 
 @pytest.mark.slow
-@needs_empire
+@needs_simaptic_ce
 def test_prove_plugin_unreadable_py_is_reported_not_a_traceback(
     plugin_pack, tmp_path, capsys
 ):
@@ -906,7 +906,7 @@ def test_prove_plugin_unreadable_py_is_reported_not_a_traceback(
 
 
 @pytest.mark.slow
-@needs_empire
+@needs_simaptic_ce
 def test_prove_plugin_unexpected_config_error_is_reported(
     plugin_pack, tmp_path, capsys, monkeypatch
 ):
@@ -930,10 +930,10 @@ def test_plugin_validate_invokes_the_simaptic_checkout_wrapper(tmp_path, monkeyp
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(validate.subprocess, "run", fake_run)
-    empire = tmp_path / "simaptic"
-    validate.plugin_validate(tmp_path / "repo", empire)
+    simaptic_ce = tmp_path / "simaptic"
+    validate.plugin_validate(tmp_path / "repo", simaptic_ce)
     assert seen["command"] == [
-        str(empire / "simaptic"),
+        str(simaptic_ce / "simaptic"),
         "plugin",
         "validate",
         str(tmp_path / "repo" / "pack"),

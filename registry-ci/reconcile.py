@@ -244,7 +244,7 @@ def _dispatch(api, action: Action, sha: str) -> None:
     elif action.kind == "release-default":
         post(DEFAULT_REPO, "release.yml", ref)
     elif action.kind == "bundle":
-        inputs = {"registry-ref": sha, "empire-ref": CORE_BASE, "publish": "true"}
+        inputs = {"registry-ref": sha, "simaptic-ref": CORE_BASE, "publish": "true"}
         post(PACK_CI, "bundle.yml", {**ref, "inputs": inputs})
     elif action.kind == "core-pin":
         inputs = {"registry-ref": sha, "core-pin-only": action.arg}

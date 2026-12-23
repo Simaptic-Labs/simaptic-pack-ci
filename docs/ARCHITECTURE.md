@@ -26,16 +26,16 @@
 
 `.github/workflows/pack.yml` is called by each pack's `ci.yml` (pull requests and
 pushes to `main`) and `release.yml` (`v*` tags, with `release: true`). Input
-`empire-ref` selects the Simaptic branch or tag to test against (default `main`).
+`simaptic-ref` selects the Simaptic branch or tag to test against (default `main`).
 
 | Job | What it does |
 | --- | --- |
 | `pin` | Reads the full commit SHA of `simaptic-pack-ci` from the caller's own `uses:` line and fails if it is not a 40-character SHA. |
 | `validate` | Checks the pack out and runs `ci/validate.py` against a Simaptic checkout. |
 | `drift` | Runs `ci/drift.py`: each shared file must match the lock's sha256, and the lock must equal `shared-sources.yaml` at the commit the lock records. |
-| `generate` | Runs `ci/generate.py --prune` against Simaptic with core's `module_source` removed, for `empire-ref` and for `latest-tag`. |
+| `generate` | Runs `ci/generate.py --prune` against Simaptic with core's `module_source` removed, for `simaptic-ref` and for `latest-tag`. |
 | `metadata` | Runs `ci/metadata.py`: version and changelog checks against the registry; on a release the version must also be newer than the registry and match the tag. |
-| `csharp-build` | When `build-csharp: true`. Downloads the Empire-Compiler release that `empire-ref`'s `config.yaml` pins, deletes the engine's bundled copy of each library the pack ships (`hide_bundled`), then compiles every library-backed C# module against `pack/module_source/csharp` with `ci/compile_csharp.py` (`--release` on tags). |
+| `csharp-build` | When `build-csharp: true`. Downloads the Simaptic Compiler release that `simaptic-ref`'s `config.yaml` pins, deletes the engine's bundled copy of each library the pack ships (`hide_bundled`), then compiles every library-backed C# module against `pack/module_source/csharp` with `ci/compile_csharp.py` (`--release` on tags). |
 | `package` | Release only. Builds the deterministic tarball with `ci/package.py`, checks it against `git archive`, and uploads it to a private release. |
 | `publish` | Release only. Adds the registry entry with `ci/publish_entry.py`, pushes a `pack/<name>-<version>` branch and opens a PR on `8.x`. The registry gate merges it once its checks pass (see `registry-ci/gate.py`). |
 
@@ -91,7 +91,7 @@ has nothing to delete.
 
 `template/` is rendered into each pack. Files ending `.j2` are rendered with
 Jinja2 (`StrictUndefined`) and lose the suffix; other files are copied as is.
-Render variables: `pack_name`, `repo_name`, `description`, `empire_pack_ci`.
+Render variables: `pack_name`, `repo_name`, `description`, `simaptic_pack_ci`.
 It supplies the root `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `LICENSE`,
 `docs/`, the pack's workflows and Dependabot configuration. The generated paths
 (`pack/`, `shared-sources.lock`) are not template files.

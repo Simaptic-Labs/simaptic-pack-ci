@@ -1,6 +1,6 @@
 """Self-test of the bundle cut (``bundle/cut.py``).
 
-    poetry -C <empire> run pytest tests/test_bundle_cut.py -v
+    poetry -C <simaptic-ce> run pytest tests/test_bundle_cut.py -v
 
 The unit tests need no Empire checkout. ``test_end_to_end_local_rehearsal`` cuts a
 real bundle from a one-pack set and installs it through core, so it needs
@@ -40,7 +40,7 @@ cut = _load("bundle_cut", ROOT / "bundle/cut.py")
 local_registry = _load("bundle_local_registry", ROOT / "bundle/local_registry.py")
 
 FIXTURE = ROOT / "tests/fixtures/pack-ok"
-EMPIRE = Path(
+SIMAPTIC_CE = Path(
     os.environ.get("SIMAPTIC_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
 ).resolve()
 SHA = "a" * 64
@@ -128,7 +128,7 @@ def run_cut(tmp_path, registry, *extra):
     default_set = tmp_path / "default-set.yaml"
     default_set.write_text(yaml.safe_dump({"packs": ["pack-a", "pack-b"]}))
     return cut.main(
-        ["--empire", str(tmp_path / "no-empire"), "--registry", str(reg),
+        ["--simaptic-ce", str(tmp_path / "no-simaptic-ce"), "--registry", str(reg),
          "--default-set", str(default_set), "--out", str(tmp_path / "out"),
          "--skip-gate", "--local-rehearsal", *extra]
     )  # fmt: skip
@@ -293,7 +293,7 @@ def test_second_ref_leaves_the_first_refs_files_untouched(tmp_path, monkeypatch)
     """Both refs are cut into one --out; the first ref's pin files are
     byte-identical afterwards, and re-cutting a ref is refused."""
     monkeypatch.setattr(
-        cut, "export", lambda empire, registry, out, tmp: _fake_export(registry, out)
+        cut, "export", lambda simaptic_ce, registry, out, tmp: _fake_export(registry, out)
     )
     monkeypatch.setattr(cut, "verify", lambda *a, **k: None)
     out = tmp_path / "out"
@@ -306,7 +306,7 @@ def test_second_ref_leaves_the_first_refs_files_untouched(tmp_path, monkeypatch)
         default_set = tmp_path / "default-set.yaml"
         default_set.write_text(yaml.safe_dump({"packs": ["pack-a"]}))
         return cut.main(
-            ["--empire", str(tmp_path), "--registry", str(reg),
+            ["--simaptic-ce", str(tmp_path), "--registry", str(reg),
              "--default-set", str(default_set), "--out", str(out),
              "--skip-gate", "--local-rehearsal"]
         )  # fmt: skip
@@ -330,7 +330,7 @@ def _fake_export(registry_file, out):
 def test_skip_gate_needs_local_rehearsal(tmp_path, capsys):
     with pytest.raises(SystemExit):
         cut.main(
-            ["--empire", str(tmp_path), "--registry", "r", "--default-set", "d",
+            ["--simaptic-ce", str(tmp_path), "--registry", "r", "--default-set", "d",
              "--out", str(tmp_path / "out"), "--skip-gate"]
         )  # fmt: skip
     assert (
@@ -371,7 +371,7 @@ def test_release_needed_and_unchanged_stop_before_fetching(tmp_path, monkeypatch
     def run(registry, *extra):
         reg.write_text(yaml.safe_dump(registry))
         return cut.main(
-            ["--empire", str(tmp_path), "--registry", str(reg),
+            ["--simaptic-ce", str(tmp_path), "--registry", str(reg),
              "--default-set", str(default_set), "--out", str(tmp_path / "out"), *extra]
         )  # fmt: skip
 
@@ -762,7 +762,7 @@ def test_bundle_cut_accepts_tarball_with_references(tmp_path, pack_repo):
 
 
 @pytest.mark.skipif(
-    not (EMPIRE / "simaptic").is_file() or not os.environ.get("RUN_BUNDLE_E2E"),
+    not (SIMAPTIC_CE / "simaptic").is_file() or not os.environ.get("RUN_BUNDLE_E2E"),
     reason="set SIMAPTIC_CHECKOUT and RUN_BUNDLE_E2E=1",
 )
 def test_end_to_end_local_rehearsal(tmp_path, pack_repo):
@@ -798,7 +798,7 @@ def test_end_to_end_local_rehearsal(tmp_path, pack_repo):
     default_set.write_text(yaml.safe_dump({"packs": ["ci-fixture"]}))
     out = tmp_path / "out"
     status = cut.main(
-        ["--empire", str(EMPIRE), "--registry", str(registry),
+        ["--simaptic-ce", str(SIMAPTIC_CE), "--registry", str(registry),
          "--default-set", str(default_set), "--out", str(out),
          "--local-rehearsal", "--skip-gate", "--packs-dir", str(repos)]
     )  # fmt: skip

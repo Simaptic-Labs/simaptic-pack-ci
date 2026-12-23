@@ -34,7 +34,7 @@ def lagging(packs_dir: Path, ci_repo: Path) -> list[str]:
             if name in (e.get("packs") or [])
         }
         if (lock.get("files") or {}) != mine:
-            out.append(f"{name}: lock (simaptic-pack-ci {lock.get('empire_pack_ci')}) "
+            out.append(f"{name}: lock (simaptic-pack-ci {lock.get('simaptic_pack_ci') or lock.get('empire_pack_ci')}) "
                        f"lags manifest head {head}")
     return out
 

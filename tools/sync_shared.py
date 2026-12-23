@@ -9,7 +9,7 @@ For every pack repo under ``--packs-dir`` that the manifest at ``SHA`` lists
   ``src/simaptic/server/data/module_source``; a file that already has the manifest's
   sha256 needs no source),
 - set the lock's ``files`` to the manifest's entries for the pack and its
-  ``empire_pack_ci`` to ``SHA``,
+  ``simaptic_pack_ci`` to ``SHA``,
 - move the ``simaptic-pack-ci/.github/workflows/pack.yml@<sha>`` pin in the
   pack's workflows to ``SHA``.
 
@@ -90,7 +90,7 @@ def sync_pack(repo: Path, sha: str, manifest: dict, source_root: Path | None):
                 f"{name}: --source-root copy of {rel} does not match the manifest"
             )
         writes[rel] = (Path(source_root) / rel).read_bytes()
-    new_lock = dict(lock, empire_pack_ci=sha, files=mine)
+    new_lock = dict(lock, simaptic_pack_ci=sha, files=mine)
     with branch_worktree(repo, branch) as work:
         for rel, data in writes.items():
             target = work / "pack" / "module_source" / rel

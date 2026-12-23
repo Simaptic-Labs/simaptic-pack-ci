@@ -3,7 +3,7 @@ git-tracked pack files plus CI-built ``.o`` files whose paths are supplied
 by a manifest. Covers determinism, membership checks, the no-tracked-``.o``
 rule, YAML path resolution, shared-``.o`` handling and the non-BOF pass-through.
 
-    poetry -C <empire> run pytest tests/test_package_built.py -v
+    poetry -C <simaptic-ce> run pytest tests/test_package_built.py -v
 """
 
 import hashlib

@@ -1,6 +1,6 @@
 """Self-test of the state-based reconcile decision (``registry-ci/reconcile.py``).
 
-poetry -C <empire> run pytest tests/test_reconcile.py -v
+poetry -C <simaptic-ce> run pytest tests/test_reconcile.py -v
 """
 
 import base64
@@ -304,7 +304,7 @@ def test_cli_dispatch_bodies(capsys):
                 "ref": "main",
                 "inputs": {
                     "registry-ref": SHA,
-                    "empire-ref": "main",
+                    "simaptic-ref": "main",
                     "publish": "true",
                 },
             },

@@ -2,7 +2,7 @@
 its argv: which modules compile, with which --source-root, and that the
 engine's bundled copy of each pack library is hidden first.
 
-    poetry -C <empire> run pytest tests/test_compile_csharp_cli.py -v
+    poetry -C <simaptic-ce> run pytest tests/test_compile_csharp_cli.py -v
 """
 
 import base64
@@ -169,7 +169,7 @@ def test_manifest_records_engine(tmp_path):
     assert "modules compiled: 1" in text
 
 
-def test_compile_mode_matches_empire():
+def test_compile_mode_matches_simaptic_ce():
     """compile_mode is a copy of Simaptic's derive_compile_mode over raw YAML."""
     from simaptic.server.core.compile_mode import derive_compile_mode  # noqa: PLC0415
     from simaptic.server.core.module_models import SimapticModule  # noqa: PLC0415

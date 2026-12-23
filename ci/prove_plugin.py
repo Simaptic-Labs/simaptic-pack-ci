@@ -1,4 +1,4 @@
-"""prove-plugin job: ``prove_plugin.py <extracted root> --empire <checkout>``.
+"""prove-plugin job: ``prove_plugin.py <extracted root> --simaptic-ce <checkout>``.
 
 Run under the Simaptic checkout's poetry environment, on the directory a plugin
 pack's tarball extracts to (the plugin root: ``plugin.yaml`` at its top; a
@@ -52,11 +52,11 @@ def _compile_problems(plugin_dir: Path) -> list[str]:
     return problems
 
 
-def _import_main(empire: Path, plugin_dir: Path, config: dict) -> list[str]:
+def _import_main(simaptic_ce: Path, plugin_dir: Path, config: dict) -> list[str]:
     main = config.get("main")
     if not main:
         return ["plugin.yaml sets no main"]
-    sys.path.insert(0, str(empire / "src"))  # src layout: the package is src/simaptic
+    sys.path.insert(0, str(simaptic_ce / "src"))  # src layout: the package is src/simaptic
     # Importing Simaptic core opens its database at import time, and the default
     # is MySQL, which a CI runner has none of. generate.py forces sqlite the
     # same way for module packs.
@@ -64,7 +64,7 @@ def _import_main(empire: Path, plugin_dir: Path, config: dict) -> list[str]:
     try:
         from simaptic.server.core import plugin_imports
     except Exception as e:  # noqa: BLE001
-        return [f"cannot import Simaptic's plugin loader from {empire}: {e!r}"]
+        return [f"cannot import Simaptic's plugin loader from {simaptic_ce}: {e!r}"]
     try:
         pid = plugin_id(config["name"])
     except Exception as e:  # noqa: BLE001
@@ -84,17 +84,17 @@ def _import_main(empire: Path, plugin_dir: Path, config: dict) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("root", type=Path, help="the extracted tarball root")
-    parser.add_argument("--empire", type=Path, required=True)
+    parser.add_argument("--simaptic-ce", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         plugin_dir = _plugin_dir(args.root.resolve())
     except FileNotFoundError as e:
         return report([str(e)])
-    empire = args.empire.resolve()
+    simaptic_ce = args.simaptic_ce.resolve()
     with tempfile.TemporaryDirectory() as tmp:
         # plugin_validate takes a repo whose plugin lives in pack/.
         (Path(tmp) / "pack").symlink_to(plugin_dir)
-        problems = validate.plugin_validate(Path(tmp), empire)
+        problems = validate.plugin_validate(Path(tmp), simaptic_ce)
     if problems:
         return report(problems)
     try:
@@ -104,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
         return report([f"unexpected error reading the plugin: {type(e).__name__}: {e}"])
     if problems:
         return report(problems)
-    return report(_import_main(empire, plugin_dir, config))
+    return report(_import_main(simaptic_ce, plugin_dir, config))
 
 
 if __name__ == "__main__":

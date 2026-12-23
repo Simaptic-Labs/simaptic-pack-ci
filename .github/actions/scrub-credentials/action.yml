@@ -12,7 +12,7 @@ runs:
     - name: Scrub git credentials
       shell: bash
       run: |
-        for repo in pack-repo ci empire registry default; do
+        for repo in pack-repo ci simaptic-ce registry default; do
           if [ -d "$repo/.git" ]; then
             git -C "$repo" config --unset-all http.extraheader 2>/dev/null || true
             git -C "$repo" config --remove-section 'http.https://github.com/' 2>/dev/null || true
