@@ -1,7 +1,7 @@
 """Self-test of ``ci/provenance.py``: UPSTREAM.yaml schema, licenses/notices,
 and the generated "Sources and licenses" README table.
 
-    poetry -C <empire> run pytest tests/test_provenance.py -v
+    poetry -C <simaptic-ce> run pytest tests/test_provenance.py -v
 """
 
 import sys

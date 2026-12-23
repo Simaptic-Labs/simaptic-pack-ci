@@ -1,6 +1,6 @@
 """Self-test of the core pin PR content and decision (``bundle/core_pin.py``).
 
-poetry -C <empire> run pytest tests/test_core_pin.py -v
+poetry -C <simaptic-ce> run pytest tests/test_core_pin.py -v
 """
 
 import difflib
@@ -282,7 +282,7 @@ def cli(tmp_path, monkeypatch):
 
     def argv(ref="1.4.1", sha=NEW_SHA, old=True):
         return [
-            "--ref", ref, "--sha256", sha, "--empire", "/clone",
+            "--ref", ref, "--sha256", sha, "--simaptic-ce", "/clone",
             *(("--old-registry", str(tmp_path / "old.yaml")) if old else ()),
             "--new-registry", str(tmp_path / "new.yaml"),
             "--links-registry", str(tmp_path / "links.yaml"),

@@ -29,7 +29,7 @@ from pathlib import Path
 import yaml
 
 HERE = Path(__file__).resolve().parent
-MOCK_HOST = "mock.empire.test"
+MOCK_HOST = "mock.simaptic.test"
 RELEASE_REPO = "Simaptic-Labs/simaptic-module-bundle"
 TOKEN = "test-token-not-a-secret"  # noqa: S105 - the mock's own token
 
@@ -74,7 +74,7 @@ def make_certs(directory: Path) -> tuple[Path, Path, Path]:
         ec.generate_private_key(ec.SECP256R1()),
     )
     ca = build(
-        name("empire bundle verify CA"), name("empire bundle verify CA"), ca_key,
+        name("simaptic bundle verify CA"), name("simaptic bundle verify CA"), ca_key,
         ca_key, [
             (x509.BasicConstraints(ca=True, path_length=None), True),
             (key_usage(key_cert_sign=True), True),
@@ -161,18 +161,18 @@ class MockReleaseAPI:
         self.server.server_close()
 
 
-def pruned_checkout(empire: Path, dest: Path, pack_tarballs: list[Path]) -> Path:
+def pruned_checkout(simaptic_ce: Path, dest: Path, pack_tarballs: list[Path]) -> Path:
     """A copy of the checkout's ``src/simaptic`` package, ``pyproject.toml`` and
     nothing else, with core's ``data/module_source/`` and every module file a pack in
     ``pack_tarballs`` ships removed: the tree a release without the moved trees
     has (the RC after PR 5a), so the packs' modules are the only ones with those
     ids. The checkout itself is not touched."""
     shutil.copytree(
-        empire / "src" / "simaptic",
+        simaptic_ce / "src" / "simaptic",
         dest / "src" / "simaptic",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
-    shutil.copy2(empire / "pyproject.toml", dest / "pyproject.toml")
+    shutil.copy2(simaptic_ce / "pyproject.toml", dest / "pyproject.toml")
     shutil.rmtree(dest / "src/simaptic/server/data/module_source", ignore_errors=True)
     core_modules = dest / "src/simaptic/server/modules"
     for archive in pack_tarballs:
@@ -189,7 +189,7 @@ def pruned_checkout(empire: Path, dest: Path, pack_tarballs: list[Path]) -> Path
 
 
 def run_driver(
-    empire: Path, tmp: Path, name: str, bundle: dict, *, token: bool = False,
+    simaptic_ce: Path, tmp: Path, name: str, bundle: dict, *, token: bool = False,
     mock: MockReleaseAPI | None = None, sync_only: bool = False,
 ) -> dict:  # fmt: skip
     """The driver under a fresh scratch XDG tree with ``module_bundle`` set to
@@ -219,7 +219,7 @@ def run_driver(
         XDG_DATA_HOME=str(root / "data"),
         XDG_CACHE_HOME=str(root / "cache"),
         DATABASE_USE="sqlite",
-        PYTHONPATH=os.pathsep.join([str(empire / "src"), str(HERE / "_sitecustomize")]),
+        PYTHONPATH=os.pathsep.join([str(simaptic_ce / "src"), str(HERE / "_sitecustomize")]),
     )
     if mock is not None:
         env["REQUESTS_CA_BUNDLE"] = str(mock.ca)
@@ -231,7 +231,7 @@ def run_driver(
     if sync_only:
         command.append("--sync-only")
     run = subprocess.run(
-        command, cwd=empire, env=env, capture_output=True, text=True, check=False
+        command, cwd=simaptic_ce, env=env, capture_output=True, text=True, check=False
     )
     output = run.stdout + run.stderr
     if run.returncode or not result_file.is_file():
@@ -274,19 +274,19 @@ def tamper(tarball: Path, dest: Path) -> Path:
 
 
 def verify_sources(
-    *, empire: Path, tarball: Path, ref: str, sha256: str,
+    *, simaptic_ce: Path, tarball: Path, ref: str, sha256: str,
     expected_ids: set[str], tmp: Path, pack_tarballs: list[Path],
 ) -> list[str]:  # fmt: skip
-    """Problems from the four installs; empty when all pass. ``empire`` is the
+    """Problems from the four installs; empty when all pass. ``simaptic_ce`` is the
     release candidate checkout; the installs run on a copy of it without the
     packs' module files."""
     problems: list[str] = []
-    empire = pruned_checkout(empire, tmp / "pruned-simaptic", pack_tarballs)
+    simaptic_ce = pruned_checkout(simaptic_ce, tmp / "pruned-simaptic", pack_tarballs)
     pin = {"ref": ref, "sha256": sha256}
 
     with MockReleaseAPI(tarball, ref, tmp / "mock-certs") as mock:
         result = run_driver(
-            empire, tmp, "release-asset",
+            simaptic_ce, tmp, "release-asset",
             {**pin, "release_repo": RELEASE_REPO}, token=True, mock=mock,
         )  # fmt: skip
         problems += _check_install(
@@ -304,10 +304,10 @@ def verify_sources(
     with tarfile.open(tarball) as tar:
         tar.extractall(relocated, filter="data")
     # Moved after the digest was taken: nothing in the bundle names its location.
-    result = run_driver(empire, tmp, "directory", {**pin, "directory": str(relocated)})
+    result = run_driver(simaptic_ce, tmp, "directory", {**pin, "directory": str(relocated)})
     problems += _check_install("relocated directory", result, expected_ids)
 
-    result = run_driver(empire, tmp, "mirror", {**pin, "url": tarball.as_uri()})
+    result = run_driver(simaptic_ce, tmp, "mirror", {**pin, "url": tarball.as_uri()})
     problems += _check_install("file:// mirror", result, expected_ids)
 
     bad = tamper(tarball, tmp)
@@ -315,7 +315,7 @@ def verify_sources(
     # core's own result: sync_module_bundle False, nothing installed, and the
     # reason core records.
     result = run_driver(
-        empire, tmp, "tampered-mirror", {**pin, "url": bad.as_uri()}, sync_only=True
+        simaptic_ce, tmp, "tampered-mirror", {**pin, "url": bad.as_uri()}, sync_only=True
     )
     problems += _check_refused("tampered mirror", result, "digest mismatch")
 
@@ -326,7 +326,7 @@ def verify_sources(
     with (edited / "registry.yaml").open("ab") as f:
         f.write(b"#")
     result = run_driver(
-        empire, tmp, "tampered-directory", {**pin, "directory": str(edited)},
+        simaptic_ce, tmp, "tampered-directory", {**pin, "directory": str(edited)},
         sync_only=True,
     )  # fmt: skip
     problems += _check_refused(
@@ -338,7 +338,7 @@ def verify_sources(
         bad, ref, tmp / "mock-certs-tampered", name=tarball.name
     ) as mock:
         result = run_driver(
-            empire, tmp, "tampered-release-asset",
+            simaptic_ce, tmp, "tampered-release-asset",
             {**pin, "release_repo": RELEASE_REPO}, token=True, mock=mock,
             sync_only=True,
         )  # fmt: skip

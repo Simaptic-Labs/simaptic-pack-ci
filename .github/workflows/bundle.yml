@@ -26,7 +26,7 @@ name: Bundle cut
 on:
   workflow_dispatch:
     inputs:
-      empire-ref:
+      simaptic-ref:
         description: simaptic-ce release candidate (branch or tag)
         required: true
         default: main
@@ -36,7 +36,7 @@ on:
       current-ref:
         description: >-
           simaptic-default version core pins now (stops with "pins unchanged"); empty
-          reads it from ModuleBundleConfig.ref at empire-ref
+          reads it from ModuleBundleConfig.ref at simaptic-ref
         required: false
       publish:
         description: Publish the bundle release and open the core pin PR
@@ -81,9 +81,9 @@ jobs:
           echo "::add-mask::$TOKEN"
           echo "SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
       - name: Simaptic release candidate
-        uses: ./ci/.github/actions/empire
+        uses: ./ci/.github/actions/simaptic-ce
         with:
-          ref: ${{ inputs.empire-ref }}
+          ref: ${{ inputs.simaptic-ref }}
           token: ${{ steps.app-token.outputs.token }}
       - name: Derive the pinned ref when current-ref is empty
         id: current
@@ -96,7 +96,7 @@ jobs:
           import sys
           sys.path.insert(0, "ci/bundle")
           import core_pin
-          path = "empire/" + core_pin.CONFIG_PATH
+          path = "simaptic-ce/" + core_pin.CONFIG_PATH
           print(core_pin.config_ref(open(path).read()))
           PY
             )
@@ -179,7 +179,7 @@ jobs:
           args=()
           if [ -n "$CURRENT_REF" ]; then args+=(--current-ref "$CURRENT_REF"); fi
           rc=0
-          poetry -P empire run python ci/bundle/cut.py --empire empire \
+          poetry -P simaptic-ce run python ci/bundle/cut.py --simaptic-ce simaptic-ce \
             --registry registry/registry.yaml --default-set default/default-set.yaml \
             --packs-dir packs --out bundle-out --check-origin --pins-file pins.txt \
             "${args[@]}" || rc=$?
@@ -341,7 +341,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
           echo "::add-mask::$b64"
           git -c http.extraheader="AUTHORIZATION: basic $b64" clone --branch main \
-            https://github.com/Simaptic-Labs/simaptic-ce.git empire
+            https://github.com/Simaptic-Labs/simaptic-ce.git simaptic-ce
       - name: Fetch the registries of the pinned and the new bundle
         id: registries
         env:
@@ -353,7 +353,7 @@ jobs:
           import sys
           sys.path.insert(0, "ci/bundle")
           import core_pin
-          print(core_pin.config_ref(open("empire/" + core_pin.CONFIG_PATH).read()))
+          print(core_pin.config_ref(open("simaptic-ce/" + core_pin.CONFIG_PATH).read()))
           PY
           )
           printf '%s' "$old_ref" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
@@ -399,5 +399,5 @@ jobs:
           args=()
           if [ -n "$HAS_OLD" ]; then args+=(--old-registry old/registry.yaml); fi
           python3 ci/bundle/core_pin.py --ref "$REF" --sha256 "$SHA256" \
-            --empire empire --new-registry new/registry.yaml \
+            --simaptic-ce simaptic-ce --new-registry new/registry.yaml \
             --links-registry links/registry.yaml --run-url "$RUN_URL" "${args[@]}"

@@ -1,11 +1,11 @@
 """Registry repo CI (spec R5): ``check.py --base <registry.yaml> --head
-<registry.yaml> --empire <checkout> [--local-rehearsal]``.
+<registry.yaml> --simaptic-ce <checkout> [--local-rehearsal]``.
 
 ``--base`` is the registry as it is on ``8.x`` (a missing file is an empty
 registry); ``--head`` is the proposed one. Run it under the Simaptic checkout's
 poetry environment so core's own schema code is importable:
 
-    poetry -P <empire> run python registry-ci/check.py --base ... --head ... --empire <empire>
+    poetry -P <simaptic-ce> run python registry-ci/check.py --base ... --head ... --simaptic-ce <simaptic-ce>
 
 Checks, all run so every problem is listed:
 
@@ -93,9 +93,9 @@ class _Capture(logging.Handler):
         self.messages.append(record.getMessage())
 
 
-def import_core(empire: Path):
+def import_core(simaptic_ce: Path):
     """Core's schema module from the checkout (no database or config import)."""
-    sys.path.insert(0, str(Path(empire).resolve() / "src"))  # src layout: the package is src/simaptic
+    sys.path.insert(0, str(Path(simaptic_ce).resolve() / "src"))  # src layout: the package is src/simaptic
     from simaptic.server.core import plugin_registry_schema  # noqa: PLC0415
 
     return plugin_registry_schema
@@ -310,14 +310,14 @@ def check_modules(head: dict, exported: dict) -> list[str]:
 
 
 def export_dry_run(
-    head_path: Path, plugins: list[str], empire: Path, base: dict
+    head_path: Path, plugins: list[str], simaptic_ce: Path, base: dict
 ) -> list[str]:
     """(4) ``marketplace export --plugin <changed> --relative`` into a tmp dir.
     ``base`` (the base registry document) limits the ``modules`` check to the
     versions that changed."""
     if not plugins:
         return []
-    empire = Path(empire).resolve()
+    simaptic_ce = Path(simaptic_ce).resolve()
     with tempfile.TemporaryDirectory(prefix="registry-ci-") as tmp:
         tmp = Path(tmp)
         config = tmp / "config" / "simaptic"
@@ -352,7 +352,7 @@ def export_dry_run(
             cmd += ["--plugin", plugin]
         cmd.append("--relative")
         run = subprocess.run(
-            cmd, cwd=empire, env=env, capture_output=True, text=True, check=False
+            cmd, cwd=simaptic_ce, env=env, capture_output=True, text=True, check=False
         )
         output = (run.stdout + run.stderr).strip()
         if run.returncode != 0:
@@ -369,29 +369,29 @@ def export_dry_run(
     return problems + check_modules(changed, exported)
 
 
-def run_checks(base_path, head_path, empire, *, local=False) -> list[str]:
+def run_checks(base_path, head_path, simaptic_ce, *, local=False) -> list[str]:
     base = load_registry(base_path, allow_missing=True)
     head = load_registry(head_path)
-    schema = import_core(empire)
+    schema = import_core(simaptic_ce)
     problems = check_schema(head, schema, local=local)
     problems += check_form(head, local=local)
     problems += check_immutable(base, head)
     if problems:
         # Downloading assets for a registry that is already refused only adds noise.
         return problems
-    return export_dry_run(Path(head_path), changed_plugins(base, head), empire, base)
+    return export_dry_run(Path(head_path), changed_plugins(base, head), simaptic_ce, base)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--base", required=True, type=Path)
     parser.add_argument("--head", required=True, type=Path)
-    parser.add_argument("--empire", required=True, type=Path)
+    parser.add_argument("--simaptic-ce", required=True, type=Path)
     parser.add_argument("--local-rehearsal", action="store_true")
     args = parser.parse_args(argv)
     try:
         problems = run_checks(
-            args.base, args.head, args.empire, local=args.local_rehearsal
+            args.base, args.head, args.simaptic_ce, local=args.local_rehearsal
         )
     except CheckError as e:
         problems = [str(e)]

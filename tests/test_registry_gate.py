@@ -1,6 +1,6 @@
 """Self-test of the registry bot-merge gate (``registry-ci/gate.py``).
 
-poetry -C <empire> run pytest tests/test_registry_gate.py -v
+poetry -C <simaptic-ce> run pytest tests/test_registry_gate.py -v
 """
 
 import copy

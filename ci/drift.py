@@ -1,7 +1,7 @@
 """drift job: ``drift.py <pack dir> [--ci-repo DIR]`` (spec R4).
 
 - Each file in the lock's ``files`` must hash to the lock's sha256.
-- The lock must equal ``shared-sources.yaml`` read at the ``empire_pack_ci``
+- The lock must equal ``shared-sources.yaml`` read at the ``simaptic_pack_ci``
   commit the lock records (``git show <sha>:shared-sources.yaml`` in
   ``--ci-repo``), not at a branch head or the caller's pin. The comparison is
   mandatory: a recorded commit with no manifest fails.
@@ -28,12 +28,20 @@ from ci_common import (  # noqa: E402
 )
 
 MANIFEST = "shared-sources.yaml"
+LOCK_KEY = "simaptic_pack_ci"
+LOCK_KEY_LEGACY = "empire_pack_ci"
+
+
+def _lock_ci_sha(lock: dict) -> str | None:
+    """Read the pack-ci commit SHA from the lock, accepting both the current
+    and the legacy key name."""
+    return lock.get(LOCK_KEY) or lock.get(LOCK_KEY_LEGACY)
 
 
 def manifest_at(ci_repo: Path, sha: str) -> dict | None:
     """The manifest at ``sha``; None when that commit has no manifest."""
     if not COMMIT.fullmatch(str(sha)):
-        raise CIError(f"lock empire_pack_ci {sha!r} is not a full commit SHA")
+        raise CIError(f"lock {LOCK_KEY} {sha!r} is not a full commit SHA")
     kind = subprocess.run(
         ["git", "-C", str(ci_repo), "cat-file", "-t", f"{sha}^{{commit}}"],
         capture_output=True,
@@ -42,7 +50,7 @@ def manifest_at(ci_repo: Path, sha: str) -> dict | None:
     )
     if kind.returncode:
         raise CIError(
-            f"lock empire_pack_ci {sha} is not a commit of {ci_repo} "
+            f"lock {LOCK_KEY} {sha} is not a commit of {ci_repo} "
             "(fetch full history)"
         )
     shown = subprocess.run(
@@ -85,13 +93,14 @@ def main(argv: list[str] | None = None) -> int:
             problems.append(f"lock lists {rel}, which is not in pack/module_source/")
         elif sha256_file(path) != digest:
             problems.append(f"{rel} differs from the lock (drifted from shared source)")
+    ci_sha = _lock_ci_sha(lock)
     try:
-        manifest = manifest_at(args.ci_repo.resolve(), lock.get("empire_pack_ci"))
+        manifest = manifest_at(args.ci_repo.resolve(), ci_sha)
     except CIError as e:
         return report(problems + [str(e)])
     if manifest is None:
         problems.append(
-            f"no {MANIFEST} at simaptic-pack-ci {lock['empire_pack_ci']} "
+            f"no {MANIFEST} at simaptic-pack-ci {ci_sha} "
             "(the lock must record a commit that holds the manifest)"
         )
         return report(problems)

@@ -1,4 +1,4 @@
-"""Local runner: ``run_all.py <pack dir> --empire <checkout> --registry <registry.yaml>``.
+"""Local runner: ``run_all.py <pack dir> --simaptic-ce <checkout> --registry <registry.yaml>``.
 
 Runs validate, drift, generate and metadata over one pack repository, in that
 order, and keeps going after a failure so every problem is listed. Exit 1 when
@@ -24,7 +24,7 @@ JOBS = ("validate", "drift", "generate", "metadata")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("pack_dir", type=Path)
-    parser.add_argument("--empire", required=True, type=Path)
+    parser.add_argument("--simaptic-ce", required=True, type=Path)
     parser.add_argument("--registry", required=True, type=Path)
     parser.add_argument(
         "--ci-repo",
@@ -34,11 +34,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--skip", action="append", default=[], choices=JOBS)
     args = parser.parse_args(argv)
-    pack, empire = str(args.pack_dir), str(args.empire)
+    pack, simaptic_ce = str(args.pack_dir), str(args.simaptic_ce)
     calls = {
-        "validate": lambda: validate.main([pack, "--empire", empire]),
+        "validate": lambda: validate.main([pack, "--simaptic-ce", simaptic_ce]),
         "drift": lambda: drift.main([pack, "--ci-repo", str(args.ci_repo)]),
-        "generate": lambda: generate.main([pack, "--empire", empire]),
+        "generate": lambda: generate.main([pack, "--simaptic-ce", simaptic_ce]),
         "metadata": lambda: metadata.main([pack, "--registry", str(args.registry)]),
     }
     failed = []

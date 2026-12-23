@@ -1,6 +1,6 @@
 """``ci/list_modules.py`` prints the module ids of one pack archive as JSON.
 
-    SIMAPTIC_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_list_modules.py -v
+    SIMAPTIC_CHECKOUT=<v8 checkout> poetry -C <simaptic-ce> run pytest tests/test_list_modules.py -v
 
 Skipped when Simaptic (``simaptic.server.core.plugin_validation``) is not importable.
 """

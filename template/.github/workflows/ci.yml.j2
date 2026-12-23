@@ -7,9 +7,9 @@ permissions:
   contents: read
 jobs:
   pack:
-    uses: Simaptic-Labs/simaptic-pack-ci/.github/workflows/pack.yml@{{ empire_pack_ci }}
+    uses: Simaptic-Labs/simaptic-pack-ci/.github/workflows/pack.yml@{{ simaptic_pack_ci }}
     with:
-      empire-ref: main
+      simaptic-ref: main
       build-bofs: {{ 'true' if build_bofs else 'false' }}
     secrets:
       {% raw %}CI_APP_ID: ${{ secrets.CI_APP_ID }}

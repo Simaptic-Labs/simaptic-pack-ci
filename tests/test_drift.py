@@ -47,7 +47,7 @@ def make_pack(path: Path, name: str, sha: str, content: bytes, lock_digest=None)
     (path / "pack/plugin.yaml").write_text(f"name: {name}\n")
     (path / "pack/module_source" / FILE).write_bytes(content)
     (path / "shared-sources.lock").write_text(
-        yaml.safe_dump({"empire_pack_ci": sha, "roots": ["x"],
+        yaml.safe_dump({"simaptic_pack_ci": sha, "roots": ["x"],
                         "files": {FILE: lock_digest or digest(content)}})
     )
     wf = path / ".github/workflows"
@@ -141,10 +141,10 @@ def test_sync_shared_updates_lock_and_pin(tmp_path, ci, capsys):
         git(repo, "checkout", "-q", f"sync/{new}")
         assert drift.main([str(repo), "--ci-repo", str(ci)]) == 0
     lock = yaml.safe_load((packs / "pa/shared-sources.lock").read_text())
-    assert lock["empire_pack_ci"] == new and lock["files"] == {FILE: digest(V2)}
+    assert lock["simaptic_pack_ci"] == new and lock["files"] == {FILE: digest(V2)}
     # pc is no longer listed: its lock drops the file entry, its file stays.
     pc_lock = yaml.safe_load(git(packs / "pc", "show", f"sync/{new}:shared-sources.lock"))
-    assert pc_lock["files"] == {} and pc_lock["empire_pack_ci"] == new
+    assert pc_lock["files"] == {} and pc_lock["simaptic_pack_ci"] == new
     assert git(packs / "pc", "diff", "--name-only", f"HEAD..sync/{new}").split() == [
         ".github/workflows/ci.yml", ".github/workflows/release.yml", "shared-sources.lock"
     ]

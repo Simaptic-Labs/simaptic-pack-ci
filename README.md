@@ -18,7 +18,7 @@ their own workflows. The registry repository pins it in `SIMAPTIC_PACK_CI_SHA`.
 | Path | Contents |
 | --- | --- |
 | `.github/workflows/` | `pack.yml` (reusable), `shared-sync.yml`, `nightly-drift.yml`, `bundle.yml` |
-| `.github/actions/` | composite actions: `poetry`, `empire`, `scrub-credentials` |
+| `.github/actions/` | composite actions: `poetry`, `simaptic-ce`, `scrub-credentials` |
 | `ci/` | scripts the pack jobs run: `validate`, `drift`, `generate`, `metadata`, `package`, `publish_entry`, `run_all` |
 | `bundle/` | `cut.py` and helpers that build and verify the offline module bundle |
 | `registry-ci/` | `check.py` and the `workflow.yml` copied into the registry repository; the bot-merge `gate.py`, `reconcile.py` and their workflow templates for the registry's `main` |

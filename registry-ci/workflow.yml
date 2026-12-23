@@ -55,7 +55,7 @@ jobs:
       - name: Python and poetry
         uses: ./ci/.github/actions/poetry
       - name: Simaptic
-        uses: ./ci/.github/actions/empire
+        uses: ./ci/.github/actions/simaptic-ce
         with:
           ref: main
           token: ${{ steps.app-token.outputs.token }}
@@ -66,6 +66,6 @@ jobs:
           SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN: >-
             ${{ steps.app-token.outputs.token }}
         run: >
-          poetry -P empire run python ci/registry-ci/check.py --base base/registry.yaml
-          --head head/registry.yaml --empire empire
+          poetry -P simaptic-ce run python ci/registry-ci/check.py --base base/registry.yaml
+          --head head/registry.yaml --simaptic-ce simaptic-ce
 

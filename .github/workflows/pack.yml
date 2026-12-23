@@ -11,7 +11,7 @@ name: Pack CI
 on:
   workflow_call:
     inputs:
-      empire-ref:
+      simaptic-ref:
         description: simaptic-ce branch or tag to test against (default main).
         type: string
         default: main
@@ -165,15 +165,15 @@ jobs:
         id: engine-ref
         env:
           TOKEN: ${{ steps.app-token.outputs.token }}
-          REF: ${{ inputs.empire-ref }}
+          REF: ${{ inputs.simaptic-ref }}
         run: |
           echo "::add-mask::$TOKEN"
           curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.raw" \
             "https://api.github.com/repos/Simaptic-Labs/simaptic-ce/contents/src/simaptic/server/config.yaml?ref=$REF" \
-            -o empire-config.yaml
+            -o simaptic-config.yaml
           python - >> "$GITHUB_OUTPUT" <<'PY'
           import yaml
-          c = yaml.safe_load(open("empire-config.yaml"))["empire_compiler"]
+          c = yaml.safe_load(open("simaptic-config.yaml"))["compiler"]
           print(f"repo={c['repo']}")
           print(f"ref={c['ref']}")
           PY
@@ -307,14 +307,14 @@ jobs:
       - name: Python and poetry
         uses: ./ci/.github/actions/poetry
       - name: Simaptic
-        uses: ./ci/.github/actions/empire
+        uses: ./ci/.github/actions/simaptic-ce
         with:
-          ref: ${{ inputs.empire-ref }}
+          ref: ${{ inputs.simaptic-ref }}
           token: ${{ steps.app-token.outputs.token }}
       - name: Scrub credentials before pack code runs
         uses: ./ci/.github/actions/scrub-credentials
       - name: Validate
-        run: poetry -P empire run python ci/ci/validate.py pack-repo --empire empire${{
+        run: poetry -P simaptic-ce run python ci/ci/validate.py pack-repo --simaptic-ce simaptic-ce${{
           inputs.plugin-pack && ' --plugin' || '' }}
   drift:
     # A plugin pack has no module sources to drift from.
@@ -354,7 +354,7 @@ jobs:
       - name: Drift
         run: python ci/ci/drift.py pack-repo --ci-repo ci
   generate:
-    name: generate (${{ matrix.empire-ref }})
+    name: generate (${{ matrix.simaptic-ref }})
     runs-on: ubuntu-latest
     if: ${{ always() && !inputs.plugin-pack && (needs.bof-build.result == 'success'
       || needs.bof-build.result == 'skipped') && (needs.csharp-build.result == 'success'
@@ -363,7 +363,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        empire-ref: ['${{ inputs.empire-ref }}', latest-tag]
+        simaptic-ref: ['${{ inputs.simaptic-ref }}', latest-tag]
     steps:
       - name: Check out the pack
         uses: actions/checkout@v7
@@ -433,17 +433,17 @@ jobs:
       - name: Python and poetry
         uses: ./ci/.github/actions/poetry
       - name: Simaptic
-        id: empire
-        uses: ./ci/.github/actions/empire
+        id: simaptic-ce
+        uses: ./ci/.github/actions/simaptic-ce
         with:
-          ref: ${{ matrix.empire-ref }}
+          ref: ${{ matrix.simaptic-ref }}
           token: ${{ steps.app-token.outputs.token }}
       - name: Scrub credentials before pack code runs
-        if: steps.empire.outputs.skip != 'true'
+        if: steps.simaptic-ce.outputs.skip != 'true'
         uses: ./ci/.github/actions/scrub-credentials
       - name: Generate against a checkout with core module_source removed
-        if: steps.empire.outputs.skip != 'true'
-        run: poetry -P empire run python ci/ci/generate.py pack-repo --empire empire
+        if: steps.simaptic-ce.outputs.skip != 'true'
+        run: poetry -P simaptic-ce run python ci/ci/generate.py pack-repo --simaptic-ce simaptic-ce
           --prune
   metadata:
     runs-on: ubuntu-latest
@@ -560,9 +560,9 @@ jobs:
       - name: Python and poetry
         uses: ./ci/.github/actions/poetry
       - name: Simaptic (for the prove step)
-        uses: ./ci/.github/actions/empire
+        uses: ./ci/.github/actions/simaptic-ce
         with:
-          ref: ${{ inputs.empire-ref }}
+          ref: ${{ inputs.simaptic-ref }}
           token: ${{ steps.app-token.outputs.token }}
       - name: Download built .o into the pack tree
         if: ${{ inputs.build-bofs }}
@@ -630,7 +630,7 @@ jobs:
           if [ -s built.manifest ]; then
             args+=(--built-manifest built.manifest)
           fi
-          poetry -P empire run python ci/ci/package.py "${args[@]}"
+          poetry -P simaptic-ce run python ci/ci/package.py "${args[@]}"
           archive=$(ls dist/*.tar.gz)
           echo "sha256=$(cut -d' ' -f1 "$archive.sha256")" >> "$GITHUB_OUTPUT"
           echo "archive=$(basename "$archive")" >> "$GITHUB_OUTPUT"
@@ -638,7 +638,7 @@ jobs:
       - name: List the archive's module ids
         id: modules
         run: |
-          json=$(poetry -P empire run python ci/ci/list_modules.py "dist/${{ steps.build.outputs.archive }}")
+          json=$(poetry -P simaptic-ce run python ci/ci/list_modules.py "dist/${{ steps.build.outputs.archive }}")
           echo "json=$json" >> "$GITHUB_OUTPUT"
       - name: Prove the release tarball installs and generates every module
         # Must run BEFORE "Upload to the private release": extract the
@@ -653,9 +653,9 @@ jobs:
           mkdir -p artifact
           tar -xzf "dist/${{ steps.build.outputs.archive }}" -C artifact
           if [ "$PLUGIN_PACK" = true ]; then
-            poetry -P empire run python ci/ci/prove_plugin.py artifact --empire empire
+            poetry -P simaptic-ce run python ci/ci/prove_plugin.py artifact --simaptic-ce simaptic-ce
           else
-            poetry -P empire run python ci/ci/generate.py artifact --empire empire --prune --artifact
+            poetry -P simaptic-ce run python ci/ci/generate.py artifact --simaptic-ce simaptic-ce --prune --artifact
           fi
       - name: Upload to the private release
         id: upload

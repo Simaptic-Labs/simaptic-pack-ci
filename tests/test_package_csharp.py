@@ -2,7 +2,7 @@
 module YAML names resolves to source in the tarball, and no binary is tracked
 under ``pack/``.
 
-    poetry -C <empire> run pytest tests/test_package_csharp.py -v
+    poetry -C <simaptic-ce> run pytest tests/test_package_csharp.py -v
 """
 
 import hashlib
