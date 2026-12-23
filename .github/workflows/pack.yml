@@ -161,32 +161,29 @@ jobs:
           python-version: '3.14'
       - name: Install PyYAML
         run: python -m pip install pyyaml
-      - name: Read the engine release Simaptic pins
-        id: engine-ref
-        env:
-          TOKEN: ${{ steps.app-token.outputs.token }}
-          REF: ${{ inputs.simaptic-ref }}
+      - name: Check out simaptic-ce (compiler source)
+        uses: actions/checkout@v7
+        with:
+          repository: Simaptic-Labs/simaptic-ce
+          ref: ${{ inputs.simaptic-ref }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          path: simaptic-ce
+          sparse-checkout: |
+            compiler
+            setup/build-compiler.sh
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.x'
+          dotnet-quality: 'preview'
+      - name: Build the compiler engine from source
         run: |
-          echo "::add-mask::$TOKEN"
-          curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.raw" \
-            "https://api.github.com/repos/Simaptic-Labs/simaptic-ce/contents/src/simaptic/server/config.yaml?ref=$REF" \
-            -o simaptic-config.yaml
-          python - >> "$GITHUB_OUTPUT" <<'PY'
-          import yaml
-          c = yaml.safe_load(open("simaptic-config.yaml"))["compiler"]
-          print(f"repo={c['repo']}")
-          print(f"ref={c['ref']}")
-          PY
-      - name: Download the engine
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ENGINE_REPO: ${{ steps.engine-ref.outputs.repo }}
-          ENGINE_REF: ${{ steps.engine-ref.outputs.ref }}
-        run: |
-          gh release download "$ENGINE_REF" --repo "$ENGINE_REPO" \
-            --pattern "EmpireCompiler-linux-x64-$ENGINE_REF.tgz" --dir engine-dl
-          mkdir engine
-          tar -xzf engine-dl/*.tgz -C engine
+          cd simaptic-ce
+          bash setup/build-compiler.sh
+          cd ..
+          mkdir -p engine/SimapticCompiler
+          cp -a simaptic-ce/src/simaptic/server/compiler/SimapticCompiler/. engine/SimapticCompiler/
       - name: Scrub credentials before pack content is compiled
         uses: ./ci/.github/actions/scrub-credentials
       - name: Fetch pinned reference assemblies
@@ -204,16 +201,15 @@ jobs:
       - name: Compile with the engine's bundled copies of the pack's libraries hidden
         env:
           RELEASE: ${{ inputs.release }}
-          ENGINE_REF: ${{ steps.engine-ref.outputs.ref }}
         run: |
-          engine_dir=$(dirname "$(find engine -maxdepth 3 -type f -name EmpireCompiler | head -n1)")
-          [ -x "$engine_dir/EmpireCompiler" ] || { echo "::error::no EmpireCompiler in the engine release"; exit 1; }
+          engine_dir=$(dirname "$(find engine -maxdepth 3 -type f -name SimapticCompiler -not -name '*.dll' -not -name '*.pdb' | head -n1)")
+          [ -x "$engine_dir/SimapticCompiler" ] || { echo "::error::no SimapticCompiler in the built engine"; exit 1; }
           mkdir -p csharp-build-meta
           args=(pack-repo --engine "$engine_dir" --manifest engine.manifest
             --prebuilt-manifest csharp-build-meta/csharp.manifest)
           [ "$RELEASE" != true ] || args+=(--release)
           python ci/ci/compile_csharp.py "${args[@]}"
-          { echo "ref: $ENGINE_REF"; cat engine.manifest; } > csharp-build-meta/engine.manifest
+          { echo "ref: built-from-source"; cat engine.manifest; } > csharp-build-meta/engine.manifest
           cat csharp-build-meta/engine.manifest
       - name: Upload built prebuilt .exe files
         uses: actions/upload-artifact@v4

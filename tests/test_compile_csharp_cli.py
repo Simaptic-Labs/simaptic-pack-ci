@@ -34,7 +34,7 @@ if "PartialMe" in name:
     sys.exit(1)
 if "FailMe" in name:
     print("Error occurred: error CS0246: missing type", file=sys.stderr)
-    print("   at EmpireCompiler.Program.Main() in Program.cs:line 147", file=sys.stderr)
+    print("   at SimapticCompiler.Program.Main() in Program.cs:line 147", file=sys.stderr)
     sys.exit(1)
 pathlib.Path(args[args.index("--output") + 1]).write_bytes(b"MZ")
 """
@@ -46,7 +46,7 @@ def _engine(tmp_path, libs=("Lib", "Other", "Sharpire")):
         (engine / "Data/ReferenceSourceLibraries" / lib).mkdir(parents=True)
         (engine / "Data/ReferenceSourceLibraries" / lib / "X.cs").write_text("//")
     (engine / "Data/abi").write_text("1\n")
-    exe = engine / "EmpireCompiler"
+    exe = engine / "SimapticCompiler"
     exe.write_text(STUB)
     exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     return engine
