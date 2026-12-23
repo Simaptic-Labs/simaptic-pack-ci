@@ -1,6 +1,6 @@
 name: Pack CI
-# Reusable workflow for the module pack repositories (spec R3). Callers pin it
-# by full commit SHA; the jobs check out their helper scripts at that same SHA
+# Reusable workflow for the module and plugin pack repositories (spec R3).
+# Callers pin it by full commit SHA; the jobs check out their helper scripts at that same SHA
 # (read back from the caller's own `uses:` line), so a pack's CI is exactly the
 # pinned commit. Credentials: a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner
 # Simaptic-Labs). Each job mints a short-lived, least-privilege installation token
@@ -32,6 +32,12 @@ on:
       skip-publish:
         description: Skip the registry PR after a release. Use for first-release
           smoke tests so the dry-run does not noise the registry.
+        type: boolean
+        default: false
+      plugin-pack:
+        description: The pack is a plugin pack (plugin.yaml sets main, no modules_dir).
+          Skips drift and generate, validates with --plugin, and proves the tarball
+          with plugin validate plus a main import.
         type: boolean
         default: false
     secrets:
@@ -155,32 +161,29 @@ jobs:
           python-version: '3.14'
       - name: Install PyYAML
         run: python -m pip install pyyaml
-      - name: Read the engine release Simaptic pins
-        id: engine-ref
-        env:
-          TOKEN: ${{ steps.app-token.outputs.token }}
-          REF: ${{ inputs.simaptic-ref }}
+      - name: Check out simaptic-ce (compiler source)
+        uses: actions/checkout@v7
+        with:
+          repository: Simaptic-Labs/simaptic-ce
+          ref: ${{ inputs.simaptic-ref }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          path: simaptic-ce
+          sparse-checkout: |
+            compiler
+            setup/build-compiler.sh
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.x'
+          dotnet-quality: 'preview'
+      - name: Build the compiler engine from source
         run: |
-          echo "::add-mask::$TOKEN"
-          curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.raw" \
-            "https://api.github.com/repos/Simaptic-Labs/simaptic-ce/contents/src/simaptic/server/config.yaml?ref=$REF" \
-            -o simaptic-config.yaml
-          python - >> "$GITHUB_OUTPUT" <<'PY'
-          import yaml
-          c = yaml.safe_load(open("simaptic-config.yaml"))["compiler"]
-          print(f"repo={c['repo']}")
-          print(f"ref={c['ref']}")
-          PY
-      - name: Download the engine
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ENGINE_REPO: ${{ steps.engine-ref.outputs.repo }}
-          ENGINE_REF: ${{ steps.engine-ref.outputs.ref }}
-        run: |
-          gh release download "$ENGINE_REF" --repo "$ENGINE_REPO" \
-            --pattern "EmpireCompiler-linux-x64-$ENGINE_REF.tgz" --dir engine-dl
-          mkdir engine
-          tar -xzf engine-dl/*.tgz -C engine
+          cd simaptic-ce
+          bash setup/build-compiler.sh
+          cd ..
+          mkdir -p engine/SimapticCompiler
+          cp -a simaptic-ce/src/simaptic/server/compiler/SimapticCompiler/. engine/SimapticCompiler/
       - name: Scrub credentials before pack content is compiled
         uses: ./ci/.github/actions/scrub-credentials
       - name: Fetch pinned reference assemblies
@@ -198,16 +201,15 @@ jobs:
       - name: Compile with the engine's bundled copies of the pack's libraries hidden
         env:
           RELEASE: ${{ inputs.release }}
-          ENGINE_REF: ${{ steps.engine-ref.outputs.ref }}
         run: |
-          engine_dir=$(dirname "$(find engine -maxdepth 3 -type f -name EmpireCompiler | head -n1)")
-          [ -x "$engine_dir/EmpireCompiler" ] || { echo "::error::no EmpireCompiler in the engine release"; exit 1; }
+          engine_dir=$(dirname "$(find engine -maxdepth 3 -type f -name SimapticCompiler -not -name '*.dll' -not -name '*.pdb' | head -n1)")
+          [ -x "$engine_dir/SimapticCompiler" ] || { echo "::error::no SimapticCompiler in the built engine"; exit 1; }
           mkdir -p csharp-build-meta
           args=(pack-repo --engine "$engine_dir" --manifest engine.manifest
             --prebuilt-manifest csharp-build-meta/csharp.manifest)
           [ "$RELEASE" != true ] || args+=(--release)
           python ci/ci/compile_csharp.py "${args[@]}"
-          { echo "ref: $ENGINE_REF"; cat engine.manifest; } > csharp-build-meta/engine.manifest
+          { echo "ref: built-from-source"; cat engine.manifest; } > csharp-build-meta/engine.manifest
           cat csharp-build-meta/engine.manifest
       - name: Upload built prebuilt .exe files
         uses: actions/upload-artifact@v4
@@ -308,8 +310,11 @@ jobs:
       - name: Scrub credentials before pack code runs
         uses: ./ci/.github/actions/scrub-credentials
       - name: Validate
-        run: poetry -P simaptic-ce run python ci/ci/validate.py pack-repo --simaptic-ce simaptic-ce
+        run: poetry -P simaptic-ce run python ci/ci/validate.py pack-repo --simaptic-ce simaptic-ce${{
+          inputs.plugin-pack && ' --plugin' || '' }}
   drift:
+    # A plugin pack has no module sources to drift from.
+    if: ${{ !inputs.plugin-pack }}
     runs-on: ubuntu-latest
     needs: pin
     steps:
@@ -347,9 +352,9 @@ jobs:
   generate:
     name: generate (${{ matrix.simaptic-ref }})
     runs-on: ubuntu-latest
-    if: ${{ always() && (needs.bof-build.result == 'success' || needs.bof-build.result
-      == 'skipped') && (needs.csharp-build.result == 'success' || needs.csharp-build.result
-      == 'skipped') }}
+    if: ${{ always() && !inputs.plugin-pack && (needs.bof-build.result == 'success'
+      || needs.bof-build.result == 'skipped') && (needs.csharp-build.result == 'success'
+      || needs.csharp-build.result == 'skipped') }}
     needs: [pin, bof-build, csharp-build]
     strategy:
       fail-fast: false
@@ -497,9 +502,13 @@ jobs:
     # have succeeded. The !cancelled() guard is required: without a status
     # function, a skipped build would propagate the skip to this job despite the
     # explicit checks.
+    # A plugin pack skips drift and generate on purpose; a skip is accepted only
+    # then, and pin must have succeeded so a failed pin cannot hide behind them.
     if: >-
-      ${{ !cancelled() && inputs.release && needs.validate.result == 'success' &&
-      needs.drift.result == 'success' && needs.generate.result == 'success' && needs.metadata.result
+      ${{ !cancelled() && inputs.release && needs.pin.result == 'success' && needs.validate.result
+      == 'success' && (needs.drift.result == 'success' || (inputs.plugin-pack &&
+      needs.drift.result == 'skipped')) && (needs.generate.result == 'success' ||
+      (inputs.plugin-pack && needs.generate.result == 'skipped')) && needs.metadata.result
       == 'success' && (needs.bof-build.result == 'success' || needs.bof-build.result
       == 'skipped') && (needs.csharp-build.result == 'success' || needs.csharp-build.result
       == 'skipped') }}
@@ -633,10 +642,17 @@ jobs:
         # extracted plugin root with --prune so the pack's files are the
         # ones generated even before PR 5b lands. If this step fails, no
         # GitHub release is created, so a broken artifact never ships.
+        # A plugin pack is proved with plugin validate plus a main import.
+        env:
+          PLUGIN_PACK: ${{ inputs.plugin-pack }}
         run: |
           mkdir -p artifact
           tar -xzf "dist/${{ steps.build.outputs.archive }}" -C artifact
-          poetry -P simaptic-ce run python ci/ci/generate.py artifact --simaptic-ce simaptic-ce --prune --artifact
+          if [ "$PLUGIN_PACK" = true ]; then
+            poetry -P simaptic-ce run python ci/ci/prove_plugin.py artifact --simaptic-ce simaptic-ce
+          else
+            poetry -P simaptic-ce run python ci/ci/generate.py artifact --simaptic-ce simaptic-ce --prune --artifact
+          fi
       - name: Upload to the private release
         id: upload
         working-directory: pack-repo

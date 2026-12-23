@@ -1,4 +1,4 @@
-"""Pinned reference assembly rules (mirrors EmpireCompiler ``ReferenceAssembly.ValidatePinned``).
+"""Pinned reference assembly rules (mirrors SimapticCompiler ``ReferenceAssembly.ValidatePinned``).
 
 A C# module YAML lists reference assemblies under ``csharp.ReferenceAssemblies``
 and ``csharp.ReferenceSourceLibraries[*].ReferenceAssemblies``. An entry is

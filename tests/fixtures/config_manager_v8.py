@@ -3,7 +3,7 @@
 from pathlib import Path
 
 
-class EmpireCompilerConfig(EmpireBaseModel):
+class SimapticCompilerConfig(EmpireBaseModel):
     repo: str = ""
     ref: str = ""
     confuser_proj: str = ""
@@ -20,7 +20,7 @@ class DecoyConfig(EmpireBaseModel):
 class ModuleBundleConfig(EmpireBaseModel):
     """The module bundle each release pins (see the module-packs design, D4).
 
-    Defaults live in code, like `EmpireCompilerConfig`, so an operator config
+    Defaults live in code, like `SimapticCompilerConfig`, so an operator config
     without the key still gets the release pin. As of the C# cutover (PR 5c)
     the defaults pin the published `bundle-1.4.0` of simaptic-module-bundle,
     which adds `csharp-core`, `csharp-ghostpack` and `csharp-sharpsploit` to

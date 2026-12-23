@@ -1,4 +1,4 @@
-"""csharp-build: ``compile_csharp.py <pack repo> --engine <EmpireCompiler dir>
+"""csharp-build: ``compile_csharp.py <pack repo> --engine <SimapticCompiler dir>
 [--release] [--manifest FILE]``.
 
 Compiles every ``ci_prebuilt`` / ``compile_at_install`` C# module in the pack
@@ -155,7 +155,7 @@ def compile_one(
         target = out if out is not None else Path(tmp) / "module.exe"
         target.parent.mkdir(parents=True, exist_ok=True)
         args = [
-            "./EmpireCompiler",
+            "./SimapticCompiler",
             "--output",
             str(target),
             "--dotnet-version",
@@ -408,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
         "--engine",
         type=Path,
         required=True,
-        help="EmpireCompiler dir (changed in place)",
+        help="SimapticCompiler dir (changed in place)",
     )
     parser.add_argument(
         "--release", action="store_true", help="also compile the release-only modules"
