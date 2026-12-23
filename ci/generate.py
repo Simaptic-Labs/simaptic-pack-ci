@@ -1,15 +1,15 @@
 """generate job: ``generate.py <pack dir> --empire <checkout> [--prune]
 [--artifact]`` (spec R3).
 
-Runs ``DATABASE_USE=sqlite pytest empire/test/test_pack_generation.py
---runslow --pack <pack dir>/pack`` from the Empire checkout. That test installs
+Runs ``DATABASE_USE=sqlite pytest src/simaptic/test/test_pack_generation.py
+--runslow --pack <pack dir>/pack`` from the Simaptic checkout. That test installs
 the pack as a local plugin into a throwaway install copy that has core's
 ``data/module_source/`` left out and the replaced core modules dropped, and its
 read audit fails any access under a ``module_source`` directory other than the
 installed pack's own. It changes nothing under the checkout.
 
 ``--prune`` additionally deletes, in the checkout itself, the pack's moved
-module trees and the whole ``empire/server/data/module_source/``. Use it only in
+module trees and the whole ``src/simaptic/server/data/module_source/``. Use it only in
 CI, on a throwaway checkout.
 
 ``--artifact`` says the positional argument is an *extracted release tarball*
@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ci_common import CIError, pack_root, report  # noqa: E402
 
-TEST = "empire/test/test_pack_generation.py"
+TEST = "src/simaptic/test/test_pack_generation.py"
 
 
 def prune(plugin_root: Path, empire: Path) -> None:
@@ -44,11 +44,11 @@ def prune(plugin_root: Path, empire: Path) -> None:
     from core.
     """
     modules = plugin_root / "modules"
-    core_modules = empire / "empire/server/modules"
+    core_modules = empire / "src/simaptic/server/modules"
     for path in modules.rglob("*"):
         if path.suffix in {".yaml", ".yml", ".py"} and path.is_file():
             (core_modules / path.relative_to(modules)).unlink(missing_ok=True)
-    shutil.rmtree(empire / "empire/server/data/module_source", ignore_errors=True)
+    shutil.rmtree(empire / "src/simaptic/server/data/module_source", ignore_errors=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -67,9 +67,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.artifact:
         # Extracted release tarball: plugin.yaml sits at the top of pack_dir.
         if not (repo / "plugin.yaml").is_file():
-            return report([
-                f"--artifact expects {repo}/plugin.yaml (extracted release tarball)"
-            ])
+            return report(
+                [f"--artifact expects {repo}/plugin.yaml (extracted release tarball)"]
+            )
         root = repo
     else:
         try:
@@ -77,7 +77,9 @@ def main(argv: list[str] | None = None) -> int:
         except CIError as e:
             return report([str(e)])
     if not (empire / TEST).is_file():
-        return report([f"{empire / TEST} not found: is --empire a simaptic-ce checkout?"])
+        return report(
+            [f"{empire / TEST} not found: is --empire a simaptic-ce checkout?"]
+        )
     if args.prune:
         prune(root, empire)
     env = {**os.environ, "DATABASE_USE": "sqlite"}
@@ -125,7 +127,9 @@ def failure_lines(output: str, limit: int = 30) -> list[str]:
         for line in output.splitlines()
         if line.startswith(("FAILED ", "E  ")) or re.match(r"ERROR \S+::", line)
     ]
-    return lines[:limit] or ["pytest printed no FAILED/ERROR lines: see its output above"]
+    return lines[:limit] or [
+        "pytest printed no FAILED/ERROR lines: see its output above"
+    ]
 
 
 if __name__ == "__main__":

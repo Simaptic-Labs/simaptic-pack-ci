@@ -170,9 +170,9 @@ def test_manifest_records_engine(tmp_path):
 
 
 def test_compile_mode_matches_empire():
-    """compile_mode is a copy of Empire's derive_compile_mode over raw YAML."""
-    from empire.server.core.compile_mode import derive_compile_mode  # noqa: PLC0415
-    from empire.server.core.module_models import EmpireModule  # noqa: PLC0415
+    """compile_mode is a copy of Simaptic's derive_compile_mode over raw YAML."""
+    from simaptic.server.core.compile_mode import derive_compile_mode  # noqa: PLC0415
+    from simaptic.server.core.module_models import SimapticModule  # noqa: PLC0415
 
     cases = [
         _module("Lib"),
@@ -187,7 +187,7 @@ def test_compile_mode_matches_empire():
         },
     ]
     for raw in cases:
-        model = EmpireModule(id="x", authors=[], description="", options=[], **raw)
+        model = SimapticModule(id="x", authors=[], description="", options=[], **raw)
         assert compile_csharp.compile_mode(raw) == derive_compile_mode(model), raw[
             "name"
         ]

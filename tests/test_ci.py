@@ -1,9 +1,9 @@
 """Self-test of the pack CI job scripts: ``pack-ok`` passes every job and each
 deliberately bad copy is rejected by the job that owns the rule.
 
-    EMPIRE_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_ci.py -v
+    SIMAPTIC_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_ci.py -v
 
-``validate`` and ``generate`` need an Empire checkout (``EMPIRE_CHECKOUT``,
+``validate`` and ``generate`` need a Simaptic checkout (``SIMAPTIC_CHECKOUT``,
 default ``../../simaptic-ce/blenny`` beside this repo's parent).
 """
 
@@ -32,25 +32,38 @@ import validate  # noqa: E402
 FIXTURE = ROOT / "tests/fixtures/pack-ok"
 PLUGIN_FIXTURE = ROOT / "tests/fixtures/plugin-ok"
 EMPIRE = Path(
-    os.environ.get(
-        "EMPIRE_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny"
-    )
+    os.environ.get("SIMAPTIC_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
 ).resolve()
-CORE_SOURCE = "empire/server/data/module_source/situational_awareness/network/powerview.ps1"
+CORE_SOURCE = (
+    "src/simaptic/server/data/module_source/situational_awareness/network/powerview.ps1"
+)
 MODULES = "pack/modules/powershell/cifix"
 SHA = "a" * 64
 ASSET = "https://api.github.com/repos/Simaptic-Labs/simaptic-pack-ci-fixture/releases/assets/1"
 
 needs_empire = pytest.mark.skipif(
-    not (EMPIRE / "ps-empire").is_file(), reason="set EMPIRE_CHECKOUT to a v8 checkout"
+    not (EMPIRE / "simaptic").is_file(),
+    reason="set SIMAPTIC_CHECKOUT to a simaptic-ce checkout",
 )
 
 
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(
-        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
-         "-c", "commit.gpgsign=false", *args],
-        capture_output=True, text=True, check=True,
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            *args,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout.strip()
 
 
@@ -174,7 +187,9 @@ def test_pack_ok_validates(pack, capsys):
 
 def test_pack_ok_drift_and_metadata(pack, ci_repo, registry, capsys):
     assert run_drift(pack, ci_repo) == 0, capsys.readouterr().err
-    assert metadata.main([str(pack), "--registry", str(registry), "--tag", "v1.0.0"]) == 0
+    assert (
+        metadata.main([str(pack), "--registry", str(registry), "--tag", "v1.0.0"]) == 0
+    )
 
 
 def test_pack_ok_package(pack, tmp_path, capsys):
@@ -196,21 +211,46 @@ def test_pack_ok_package(pack, tmp_path, capsys):
 @pytest.mark.slow
 @needs_empire
 def test_pack_ok_generates_and_run_all(pack, ci_repo, registry, capsys):
-    assert run_all.main([str(pack), "--empire", str(EMPIRE), "--registry", str(registry),
-                         "--ci-repo", str(ci_repo[0])]) == 0
+    assert (
+        run_all.main(
+            [
+                str(pack),
+                "--empire",
+                str(EMPIRE),
+                "--registry",
+                str(registry),
+                "--ci-repo",
+                str(ci_repo[0]),
+            ]
+        )
+        == 0
+    )
 
 
 # --- metadata -------------------------------------------------------------
 
 
 def test_tag_version_mismatch_fails_metadata(pack, registry, capsys):
-    assert metadata.main([str(pack), "--registry", str(registry), "--tag", "v1.0.1"]) == 1
+    assert (
+        metadata.main([str(pack), "--registry", str(registry), "--tag", "v1.0.1"]) == 1
+    )
     assert "does not equal v1.0.0" in capsys.readouterr().err
 
 
 def test_version_not_newer_than_registry_fails_metadata(pack, registry, capsys):
-    registry.write_text(yaml.safe_dump({"schema_version": 2, "plugins": [
-        {"name": "ci-fixture", "versions": [{"name": "1.0.0"}, {"name": "0.9.0"}]}]}))
+    registry.write_text(
+        yaml.safe_dump(
+            {
+                "schema_version": 2,
+                "plugins": [
+                    {
+                        "name": "ci-fixture",
+                        "versions": [{"name": "1.0.0"}, {"name": "0.9.0"}],
+                    }
+                ],
+            }
+        )
+    )
     assert metadata.main([str(pack), "--registry", str(registry), "--release"]) == 1
     assert "not newer" in capsys.readouterr().err
 
@@ -222,9 +262,17 @@ def test_missing_changelog_section_fails_metadata(pack, registry, capsys):
 
 
 def test_unbumped_version_passes_metadata_outside_a_release(pack, registry):
-    registry.write_text(yaml.safe_dump({"schema_version": 2, "plugins": [
-        {"name": "ci-fixture", "versions": [{"name": "1.0.0"}]}]}))
-    edit(pack / "pack/plugin.yaml", "version: 1.0.0", "version: 1.1.0")  # no changelog section
+    registry.write_text(
+        yaml.safe_dump(
+            {
+                "schema_version": 2,
+                "plugins": [{"name": "ci-fixture", "versions": [{"name": "1.0.0"}]}],
+            }
+        )
+    )
+    edit(
+        pack / "pack/plugin.yaml", "version: 1.0.0", "version: 1.1.0"
+    )  # no changelog section
     assert metadata.main([str(pack), "--registry", str(registry)]) == 0
     edit(pack / "pack/plugin.yaml", "version: 1.1.0", "version: 1.0.0")
     assert metadata.main([str(pack), "--registry", str(registry)]) == 0
@@ -255,8 +303,11 @@ def test_yaml_outside_roots_fails_validate(pack, capsys):
 
 @needs_empire
 def test_unresolvable_script_path_fails_validate(pack, capsys):
-    edit(pack / MODULES / "plain.yaml", "script_path: cifix/clean.ps1",
-         "script_path: cifix/missing.ps1")
+    edit(
+        pack / MODULES / "plain.yaml",
+        "script_path: cifix/clean.ps1",
+        "script_path: cifix/missing.ps1",
+    )
     assert run_validate(pack) == 1
     assert "script_path 'cifix/missing.ps1'" in capsys.readouterr().err
 
@@ -279,8 +330,11 @@ def test_unpaired_python_fails_validate(pack, capsys):
 
 @needs_empire
 def test_bof_path_that_does_not_resolve_fails_validate(pack, capsys):
-    edit(pack / MODULES / "plain.yaml", "script_path: cifix/clean.ps1",
-         "script_path: ''\nbof:\n  x86: cifix/a.x86.o\n  x64: cifix/a.x64.o")
+    edit(
+        pack / MODULES / "plain.yaml",
+        "script_path: cifix/clean.ps1",
+        "script_path: ''\nbof:\n  x86: cifix/a.x86.o\n  x64: cifix/a.x64.o",
+    )
     assert run_validate(pack) == 1
     assert "bof.x86" in capsys.readouterr().err
 
@@ -313,9 +367,7 @@ def test_bof_pack_without_csharp_core_dependency_fails(pack):
 
 def test_bof_pack_with_csharp_core_dependency_passes(pack):
     _add_bof_module(pack)
-    _set_plugin_yaml(
-        pack, dependencies=[{"name": "csharp-core", "version": ">=1.1.0"}]
-    )
+    _set_plugin_yaml(pack, dependencies=[{"name": "csharp-core", "version": ">=1.1.0"}])
     assert _bof_dependency_problems(pack) == []
 
 
@@ -363,7 +415,7 @@ def test_lock_at_unknown_commit_fails_drift(pack, ci_repo, capsys):
 def _generate_with(pack, body):
     (pack / MODULES / "gen.py").write_text(
         "from pathlib import Path\n\n"
-        "from empire.server.core.module_context import ModuleContext\n\n\n"
+        "from simaptic.server.core.module_context import ModuleContext\n\n\n"
         "class Module:\n    @staticmethod\n    def generate(context: ModuleContext):\n"
         f"{body}\n        return context.finish(' # ' + str(note))\n"
     )
@@ -380,20 +432,28 @@ def _assert_checkout_rootdir(out):
 @pytest.mark.slow
 @needs_empire
 def test_failing_module_fails_generate(pack, capsys):
-    assert _generate_with(pack, "        raise RuntimeError('boom')\n        note = 1") == 1
+    assert (
+        _generate_with(pack, "        raise RuntimeError('boom')\n        note = 1")
+        == 1
+    )
     captured = capsys.readouterr()
     err = captured.err
     _assert_checkout_rootdir(captured.out)
     assert "pack generation failed (pytest exit 1)" in err
-    assert "error: E " in err and "cifix_gen" in err and "Error generating script" in err
+    assert (
+        "error: E " in err and "cifix_gen" in err and "Error generating script" in err
+    )
     assert "read outside" not in err
 
 
 @pytest.mark.slow
 @needs_empire
+@pytest.mark.skipif(
+    not (EMPIRE / CORE_SOURCE).is_file(),
+    reason="checkout has no core module_source tree (module sources moved into packs)",
+)
 def test_core_source_read_fails_generate(pack, capsys):
     core = EMPIRE / CORE_SOURCE
-    assert core.is_file()
     body = f"        note = len(Path({str(core)!r}).read_bytes())"
     assert _generate_with(pack, body) == 1
     captured = capsys.readouterr()
@@ -408,7 +468,7 @@ def test_generate_passes_pack_as_one_argument(pack, tmp_path, monkeypatch):
     """``--pack PATH`` as two arguments is read by pytest as a path argument and
     moves the rootdir off the checkout; it must be one ``--pack=PATH`` argument."""
     empire = tmp_path / "empire"
-    (empire / "empire/test").mkdir(parents=True)
+    (empire / "src/simaptic/test").mkdir(parents=True)
     (empire / generate.TEST).write_text("")
     seen = {}
 
@@ -431,11 +491,13 @@ def test_generate_prune_on_artifact_layout(tmp_path, monkeypatch):
     and would fail on an artifact.
     """
     empire = tmp_path / "empire"
-    (empire / "empire/test").mkdir(parents=True)
+    (empire / "src/simaptic/test").mkdir(parents=True)
     (empire / generate.TEST).write_text("")
-    (empire / "empire/server/modules/bof/credentials").mkdir(parents=True)
-    (empire / "empire/server/modules/bof/credentials/nanodump.yaml").write_text("name: nanodump")
-    (empire / "empire/server/data/module_source/bof").mkdir(parents=True)
+    (empire / "src/simaptic/server/modules/bof/credentials").mkdir(parents=True)
+    (empire / "src/simaptic/server/modules/bof/credentials/nanodump.yaml").write_text(
+        "name: nanodump"
+    )
+    (empire / "src/simaptic/server/data/module_source/bof").mkdir(parents=True)
     extracted = tmp_path / "artifact"
     (extracted / "modules/bof/credentials").mkdir(parents=True)
     (extracted / "plugin.yaml").write_text(
@@ -443,15 +505,21 @@ def test_generate_prune_on_artifact_layout(tmp_path, monkeypatch):
     )
     (extracted / "modules/bof/credentials/nanodump.yaml").write_text("name: nanodump")
     monkeypatch.setattr(
-        generate.subprocess, "run",
+        generate.subprocess,
+        "run",
         lambda c, **k: subprocess.CompletedProcess(c, 0, stdout="ok\n"),
     )
-    assert generate.main(
-        [str(extracted), "--empire", str(empire), "--artifact", "--prune"]
-    ) == 0
+    assert (
+        generate.main(
+            [str(extracted), "--empire", str(empire), "--artifact", "--prune"]
+        )
+        == 0
+    )
     # Prune removed the matching core module YAML and the whole module_source tree.
-    assert not (empire / "empire/server/modules/bof/credentials/nanodump.yaml").exists()
-    assert not (empire / "empire/server/data/module_source").exists()
+    assert not (
+        empire / "src/simaptic/server/modules/bof/credentials/nanodump.yaml"
+    ).exists()
+    assert not (empire / "src/simaptic/server/data/module_source").exists()
 
 
 def test_generate_accepts_extracted_artifact(tmp_path, monkeypatch):
@@ -459,7 +527,7 @@ def test_generate_accepts_extracted_artifact(tmp_path, monkeypatch):
     (the plugin root with plugin.yaml, modules/, module_source/ at its top),
     not a pack repository. ``--pack`` is still the resolved directory."""
     empire = tmp_path / "empire"
-    (empire / "empire/test").mkdir(parents=True)
+    (empire / "src/simaptic/test").mkdir(parents=True)
     (empire / generate.TEST).write_text("")
     extracted = tmp_path / "artifact"
     (extracted / "modules").mkdir(parents=True)
@@ -473,21 +541,19 @@ def test_generate_accepts_extracted_artifact(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(command, 0, stdout="ok\n")
 
     monkeypatch.setattr(generate.subprocess, "run", fake_run)
-    assert generate.main(
-        [str(extracted), "--empire", str(empire), "--artifact"]
-    ) == 0
+    assert generate.main([str(extracted), "--empire", str(empire), "--artifact"]) == 0
     assert f"--pack={extracted.resolve()}" in seen["command"]
 
 
 def test_generate_failure_names_the_cause(pack, tmp_path, monkeypatch, capsys):
     empire = tmp_path / "empire"
-    (empire / "empire/test").mkdir(parents=True)
+    (empire / "src/simaptic/test").mkdir(parents=True)
     (empire / generate.TEST).write_text("")
     out = (
         "E   AssertionError: m [powershell]: read outside the installed pack's "
         "module_source (/x): /core/powerview.ps1\n"
-        "ERROR    empire.server.core.module_service:x.py:1 noise\n"
-        "FAILED empire/test/test_pack_generation.py::test_pack_generation[m]\n"
+        "ERROR    simaptic.server.core.module_service:x.py:1 noise\n"
+        "FAILED src/simaptic/test/test_pack_generation.py::test_pack_generation[m]\n"
     )
     monkeypatch.setattr(
         generate.subprocess,
@@ -496,7 +562,11 @@ def test_generate_failure_names_the_cause(pack, tmp_path, monkeypatch, capsys):
     )
     assert generate.main([str(pack), "--empire", str(empire)]) == 1
     err = capsys.readouterr().err
-    assert "read outside" in err and "FAILED empire/test" in err and "noise" not in err
+    assert (
+        "read outside" in err
+        and "FAILED src/simaptic/test" in err
+        and "noise" not in err
+    )
 
 
 # --- package and publish_entry -------------------------------------------
@@ -514,13 +584,26 @@ def test_package_refuses_missing_tag_and_dirty_tree(pack, tmp_path, capsys):
 
 
 def test_publish_entry_appends_and_refuses_duplicates(pack, registry, capsys):
-    args = ["--asset-url", ASSET, "--sha256", SHA,
-            "--pack-yaml", str(pack / "pack/plugin.yaml"), "--registry", str(registry)]
+    args = [
+        "--asset-url",
+        ASSET,
+        "--sha256",
+        SHA,
+        "--pack-yaml",
+        str(pack / "pack/plugin.yaml"),
+        "--registry",
+        str(registry),
+    ]
     assert publish_entry.main(args) == 0
     assert "+++ registry.yaml (after)" in capsys.readouterr().out
     entry = yaml.safe_load(registry.read_text())["plugins"][0]["versions"][0]
-    assert entry == {"name": "1.0.0", "tar_url": ASSET, "sha256": SHA,
-                     "plugin_api": 1, "contents": ["modules"]}
+    assert entry == {
+        "name": "1.0.0",
+        "tar_url": ASSET,
+        "sha256": SHA,
+        "plugin_api": 1,
+        "contents": ["modules"],
+    }
     assert publish_entry.main(args) == 1
     assert "already in the registry" in capsys.readouterr().err
 
@@ -534,11 +617,19 @@ def _version(registry):
 
 
 def test_add_entry_writes_modules_for_content_pack():
-    config = _config(modules_dir="modules", dependencies=[{"name": "d", "version": "==1.0.0"}])
+    config = _config(
+        modules_dir="modules", dependencies=[{"name": "d", "version": "==1.0.0"}]
+    )
     entry = _version(publish_entry.add_entry({}, config, ASSET, SHA, modules=["a_b"]))
     assert entry["modules"] == ["a_b"]
     assert list(entry) == [
-        "name", "tar_url", "sha256", "plugin_api", "contents", "dependencies", "modules",
+        "name",
+        "tar_url",
+        "sha256",
+        "plugin_api",
+        "contents",
+        "dependencies",
+        "modules",
     ]
 
 
@@ -562,7 +653,9 @@ def test_add_entry_copies_kind_and_language_on_create():
 
 
 def test_add_entry_omits_absent_kind_language():
-    plugin = publish_entry.add_entry({}, _config(modules_dir="m"), ASSET, SHA)["plugins"][0]
+    plugin = publish_entry.add_entry({}, _config(modules_dir="m"), ASSET, SHA)[
+        "plugins"
+    ][0]
     assert "kind" not in plugin and "language" not in plugin
 
 
@@ -575,8 +668,17 @@ def test_add_entry_existing_plugin_keeps_its_labels():
 
 
 def _publish_args(pack, registry, *extra):
-    return ["--asset-url", ASSET, "--sha256", SHA, *extra,
-            "--pack-yaml", str(pack / "pack/plugin.yaml"), "--registry", str(registry)]
+    return [
+        "--asset-url",
+        ASSET,
+        "--sha256",
+        SHA,
+        *extra,
+        "--pack-yaml",
+        str(pack / "pack/plugin.yaml"),
+        "--registry",
+        str(registry),
+    ]
 
 
 @pytest.mark.parametrize("text", ['{"a": 1}', '["a", ""]', '["a", 1]', "not json", ""])
@@ -592,14 +694,25 @@ def test_publish_entry_reads_modules_json(pack, registry):
     assert entry["modules"] == ["a_b", "c_d"]
 
 
-@pytest.mark.parametrize("url,sha", [
-    ("https://github.com/Simaptic-Labs/x/releases/download/v1/x.tar.gz", SHA),
-    ("https://api.github.com/repos/evil/x/releases/assets/1", SHA),
-    (ASSET, "xyz"),
-])
+@pytest.mark.parametrize(
+    "url,sha",
+    [
+        ("https://github.com/Simaptic-Labs/x/releases/download/v1/x.tar.gz", SHA),
+        ("https://api.github.com/repos/evil/x/releases/assets/1", SHA),
+        (ASSET, "xyz"),
+    ],
+)
 def test_publish_entry_refuses_bad_urls_and_digests(pack, registry, url, sha):
-    args = ["--asset-url", url, "--sha256", sha,
-            "--pack-yaml", str(pack / "pack/plugin.yaml"), "--registry", str(registry)]
+    args = [
+        "--asset-url",
+        url,
+        "--sha256",
+        sha,
+        "--pack-yaml",
+        str(pack / "pack/plugin.yaml"),
+        "--registry",
+        str(registry),
+    ]
     assert publish_entry.main(args) == 1
     assert yaml.safe_load(registry.read_text()) == {}
 
@@ -610,11 +723,24 @@ def test_publish_entry_refuses_bad_urls_and_digests(pack, registry, url, sha):
 @needs_empire
 def test_run_all_reports_every_failing_job(pack, ci_repo, registry, capsys):
     (pack / "pack/module_source/cifix/clean.ps1").write_text("tampered\n")
-    edit(pack / MODULES / "plain.yaml", "script_path: cifix/clean.ps1",
-         "script_path: cifix/missing.ps1")
-    code = run_all.main([str(pack), "--empire", str(EMPIRE),
-                         "--registry", str(registry), "--ci-repo", str(ci_repo[0]),
-                         "--skip", "generate"])
+    edit(
+        pack / MODULES / "plain.yaml",
+        "script_path: cifix/clean.ps1",
+        "script_path: cifix/missing.ps1",
+    )
+    code = run_all.main(
+        [
+            str(pack),
+            "--empire",
+            str(EMPIRE),
+            "--registry",
+            str(registry),
+            "--ci-repo",
+            str(ci_repo[0]),
+            "--skip",
+            "generate",
+        ]
+    )
     assert code == 1
     assert "FAILED validate, drift" in capsys.readouterr().out
 
@@ -622,10 +748,18 @@ def test_run_all_reports_every_failing_job(pack, ci_repo, registry, capsys):
 @needs_empire
 def test_core_data_literal_is_noted_but_core_module_source_is_not(pack, capsys):
     generator = pack / MODULES / "gen.py"
-    generator.write_text(generator.read_text() + '\nDATA = "data/misc/python_modules/mss.zip"\n')
+    generator.write_text(
+        generator.read_text() + '\nDATA = "data/misc/python_modules/mss.zip"\n'
+    )
     assert run_validate(pack) == 0, capsys.readouterr().err
-    assert "note: pack/modules/powershell/cifix/gen.py reads core file data/misc/python_modules/mss.zip" in capsys.readouterr().out
-    generator.write_text(generator.read_text() + '\nLEAK = "situational_awareness/network/powerview.ps1"\n')
+    assert (
+        "note: pack/modules/powershell/cifix/gen.py reads core file data/misc/python_modules/mss.zip"
+        in capsys.readouterr().out
+    )
+    generator.write_text(
+        generator.read_text()
+        + '\nLEAK = "situational_awareness/network/powerview.ps1"\n'
+    )
     assert run_validate(pack) == 1
     assert "situational_awareness/network/powerview.ps1" in capsys.readouterr().err
 
@@ -650,7 +784,9 @@ def _names(job):
 def test_csharp_build_fetches_references_before_compile():
     names = _names("csharp-build")
     fetch = "Fetch pinned reference assemblies"
-    assert names.index("Scrub credentials before pack content is compiled") < names.index(fetch)
+    assert names.index(
+        "Scrub credentials before pack content is compiled"
+    ) < names.index(fetch)
     assert names.index(fetch) < names.index(
         "Compile with the engine's bundled copies of the pack's libraries hidden"
     )
@@ -679,7 +815,9 @@ def test_reference_artifact_restored_in_validate_generate_package(job):
 def test_package_concatenates_references_manifest():
     run = _step("package", "Build the source + BOF archive")["run"]
     assert "csharp-build-meta/references.manifest" in run
-    assert ">> built.manifest" in run.split("references.manifest", 1)[1].split("\n", 1)[0]
+    assert (
+        ">> built.manifest" in run.split("references.manifest", 1)[1].split("\n", 1)[0]
+    )
 
 
 # --- prove_plugin ---------------------------------------------------------
@@ -718,12 +856,15 @@ def test_prove_plugin_import_error_fails(plugin_pack, tmp_path, capsys):
 
 @pytest.mark.slow
 @needs_empire
-def test_prove_plugin_imports_main_under_sqlite(plugin_pack, tmp_path, monkeypatch, capsys):
-    # A runner has no MySQL: importing Empire core must not reach for it.
+def test_prove_plugin_imports_main_under_sqlite(
+    plugin_pack, tmp_path, monkeypatch, capsys
+):
+    # A runner has no MySQL: importing Simaptic core must not reach for it.
     monkeypatch.setenv("DATABASE_USE", "mysql")
     plugin = plugin_pack / "pack/plugin.py"
     plugin.write_text(
-        'import os\nassert os.environ["DATABASE_USE"] == "sqlite"\n' + plugin.read_text()
+        'import os\nassert os.environ["DATABASE_USE"] == "sqlite"\n'
+        + plugin.read_text()
     )
     git(plugin_pack, "commit", "-qam", "assert sqlite")
     git(plugin_pack, "tag", "-f", "v1.0.0")
@@ -753,7 +894,9 @@ def test_prove_plugin_sibling_syntax_error_fails(plugin_pack, tmp_path, capsys):
 
 @pytest.mark.slow
 @needs_empire
-def test_prove_plugin_unreadable_py_is_reported_not_a_traceback(plugin_pack, tmp_path, capsys):
+def test_prove_plugin_unreadable_py_is_reported_not_a_traceback(
+    plugin_pack, tmp_path, capsys
+):
     root = _extract_plugin(plugin_pack, tmp_path)
     (root / "broken.py").symlink_to(root / "does_not_exist.py")
     assert _prove(root) == 1
@@ -777,3 +920,21 @@ def test_prove_plugin_unexpected_config_error_is_reported(
     err = capsys.readouterr().err
     assert err.startswith("error: ")
     assert "KeyError" in err
+
+
+def test_plugin_validate_invokes_the_simaptic_checkout_wrapper(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_run(command, **kwargs):
+        seen["command"] = command
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(validate.subprocess, "run", fake_run)
+    empire = tmp_path / "simaptic"
+    validate.plugin_validate(tmp_path / "repo", empire)
+    assert seen["command"] == [
+        str(empire / "simaptic"),
+        "plugin",
+        "validate",
+        str(tmp_path / "repo" / "pack"),
+    ]

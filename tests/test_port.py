@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import port_core  # noqa: E402
 
-MODS = "empire/server/modules"
-SRC = "empire/server/data/module_source"
+MODS = "src/simaptic/server/modules"
+SRC = "src/simaptic/server/data/module_source"
 YAML_REL = "powershell/credentials/mimikatz/logonpasswords.yaml"
 PS1_REL = "credentials/Invoke-Mimikatz.ps1"
 BOF_YAML = "bof/credentials/foo/foo.yaml"
@@ -29,8 +29,10 @@ PACKS_YAML = {
         {"name": "powershell-credentials", "roots": ["powershell/credentials"]},
         {"name": "powershell-management", "roots": ["powershell/management"]},
         {"name": "powershell-persistence", "roots": ["powershell/persistence"]},
-        {"name": "powershell-situational-awareness",
-         "roots": ["powershell/situational_awareness"]},
+        {
+            "name": "powershell-situational-awareness",
+            "roots": ["powershell/situational_awareness"],
+        },
         {"name": "bof-credentials", "roots": ["bof/credentials"]},
     ]
 }
@@ -38,9 +40,21 @@ PACKS_YAML = {
 
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(
-        ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com",
-         "-c", "commit.gpgsign=false", *args],
-        capture_output=True, text=True, check=True,
+        [
+            "git",
+            "-C",
+            str(repo),
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            *args,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout.strip()
 
 
@@ -83,9 +97,13 @@ def world(tmp_path):
     ci = tmp_path / "ci"
     ci.mkdir()
     git(ci, "init", "-q")
-    write(ci, "shared-sources.yaml", yaml.safe_dump(
-        {PS1_REL: {"packs": sorted(SHARED), "sha256": sha256("mimikatz v1\n")}}
-    ))
+    write(
+        ci,
+        "shared-sources.yaml",
+        yaml.safe_dump(
+            {PS1_REL: {"packs": sorted(SHARED), "sha256": sha256("mimikatz v1\n")}}
+        ),
+    )
     commit(ci, "manifest")
     packs_yaml = tmp_path / "packs.yaml"
     packs_yaml.write_text(yaml.safe_dump(PACKS_YAML))
@@ -95,8 +113,17 @@ def world(tmp_path):
 def port(world, rng, **kw):
     core, _, packs, ci, packs_yaml = world
     return port_core.main(
-        [str(core), rng, "--packs-dir", str(packs), "--packs-yaml", str(packs_yaml),
-         "--ci-repo", str(ci)] + [x for k, v in kw.items() for x in (f"--{k}", v)]
+        [
+            str(core),
+            rng,
+            "--packs-dir",
+            str(packs),
+            "--packs-yaml",
+            str(packs_yaml),
+            "--ci-repo",
+            str(ci),
+        ]
+        + [x for k, v in kw.items() for x in (f"--{k}", v)]
     )
 
 
@@ -114,7 +141,9 @@ def test_port_from_core_maps_paths(world, capsys):
 
     def changed(name):
         repo = packs / port_core.repo_name(name)
-        return branches(repo), sorted(git(repo, "diff", "--name-only", f"HEAD..{branch}").split())
+        return branches(repo), sorted(
+            git(repo, "diff", "--name-only", f"HEAD..{branch}").split()
+        )
 
     got, files = changed("powershell-credentials")
     assert got == [branch]
@@ -125,7 +154,10 @@ def test_port_from_core_maps_paths(world, capsys):
     repo = packs / port_core.repo_name("powershell-credentials")
     assert git(repo, "show", f"{branch}:pack/module_source/{PS1_REL}") == "mimikatz v2"
     message = git(repo, "log", "-1", "--format=%B", branch)
-    assert message.startswith("fix: mimikatz output") and f"Ported-from-core: {fix}" in message
+    assert (
+        message.startswith("fix: mimikatz output")
+        and f"Ported-from-core: {fix}" in message
+    )
     # The pack's checked-out branch and tree are untouched.
     assert (repo / f"pack/module_source/{PS1_REL}").read_text() == "mimikatz v1\n"
     # Manifest patch: same branch in the ci repo, new sha256 for the shared file.
@@ -133,6 +165,22 @@ def test_port_from_core_maps_paths(world, capsys):
     manifest = yaml.safe_load(git(ci, "show", f"{branch}:shared-sources.yaml"))
     assert manifest[PS1_REL]["sha256"] == sha256("mimikatz v2\n")
     assert manifest[PS1_REL]["packs"] == sorted(SHARED)
+
+
+def test_port_maps_src_layout_module_path(world, capsys):
+    """A core commit touching the src/-layout module tree (the current core
+    checkout) maps into the owning pack, not into nothing."""
+    core, base, packs, ci, _ = world
+    rel = "src/simaptic/server/modules/powershell/credentials/foo/foo.yaml"
+    write(core, rel, "name: foo\n")
+    fix = commit(core, "add src-layout module")
+    assert port(world, f"{base}..{fix}") == 0, capsys.readouterr().err
+    repo = cred_pack(packs)
+    assert branches(repo) == [f"port/{fix}"]
+    assert (
+        git(repo, "diff", "--name-only", f"HEAD..port/{fix}")
+        == "pack/modules/powershell/credentials/foo/foo.yaml"
+    )
 
 
 def test_port_bof_only_commit_yields_nothing(world, capsys):
@@ -157,7 +205,9 @@ def test_port_unmapped_paths_are_reported(world, capsys):
     assert "powershell/newcat/x/x.yaml: no pack in packs.yaml has this root" in err
     assert "brandnew/Thing.ps1: no pack holds this source file" in err
     # The mapped path is still ported.
-    assert branches(packs / port_core.repo_name("powershell-credentials")) == [f"port/{fix}"]
+    assert branches(packs / port_core.repo_name("powershell-credentials")) == [
+        f"port/{fix}"
+    ]
 
 
 def test_port_single_commit_and_patch_dir(world, tmp_path):
@@ -196,14 +246,18 @@ def cred_pack(packs: Path) -> Path:
 
 def test_port_awkward_filenames_land_under_pack(world, capsys):
     core, base, packs, ci, _ = world
-    names = ["powershell/credentials/été/é.yaml",
-             "powershell/credentials/with space/a b.yaml"]
+    names = [
+        "powershell/credentials/été/é.yaml",
+        "powershell/credentials/with space/a b.yaml",
+    ]
     for rel in names:
         write(core, f"{MODS}/{rel}", "name: x\n")
     fix = commit(core, "add awkward names")
     assert port(world, f"{base}..{fix}") == 0, capsys.readouterr().err
     repo = cred_pack(packs)
-    added = git(repo, "-c", "core.quotepath=off", "diff", "--name-only", f"HEAD..port/{fix}")
+    added = git(
+        repo, "-c", "core.quotepath=off", "diff", "--name-only", f"HEAD..port/{fix}"
+    )
     assert sorted(added.split("\n")) == sorted(f"pack/modules/{n}" for n in names)
 
 
@@ -220,10 +274,14 @@ def test_port_binary_file_and_deletion(world, capsys):
     assert port(world, f"{c0}..{fix}") == 0, capsys.readouterr().err
     repo = cred_pack(packs)
     branch = f"port/{fix}"
-    assert subprocess.run(
-        ["git", "-C", str(repo), "show", f"{branch}:pack/module_source/{blob}"],
-        capture_output=True, check=True,
-    ).stdout == b"\x00\xff\x02v2"
+    assert (
+        subprocess.run(
+            ["git", "-C", str(repo), "show", f"{branch}:pack/module_source/{blob}"],
+            capture_output=True,
+            check=True,
+        ).stdout
+        == b"\x00\xff\x02v2"
+    )
     status = git(repo, "diff", "--name-status", f"HEAD..{branch}").split("\n")
     assert f"D\tpack/modules/{YAML_REL}" in status
     assert f"M\tpack/module_source/{blob}" in status
@@ -246,7 +304,8 @@ def test_port_guard_rejects_paths_outside_pack(world, monkeypatch, capsys):
     real = port_core.rewrite_patch
     # A forged mapping that points outside pack/ applies cleanly; the guard refuses.
     monkeypatch.setattr(
-        port_core, "rewrite_patch",
+        port_core,
+        "rewrite_patch",
         lambda patch, mapping: real(patch, {k: "evil/new.yaml" for k in mapping}),
     )
     assert port(world, f"{base}..{fix}") == 1

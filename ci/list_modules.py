@@ -2,7 +2,7 @@
 
     poetry -P empire run python ci/list_modules.py dist/<archive>.tar.gz
 
-Imports Empire, so it runs in Empire's environment. The package job captures
+Imports Simaptic, so it runs in Simaptic's environment. The package job captures
 the output for the publish job's ``publish_entry.py --modules``.
 """
 
@@ -16,7 +16,7 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) != 1:
         print("usage: list_modules.py <archive>", file=sys.stderr)
         return 2
-    from empire.server.core.plugin_validation import module_ids_in_tar  # noqa: PLC0415
+    from simaptic.server.core.plugin_validation import module_ids_in_tar  # noqa: PLC0415
 
     print(json.dumps(module_ids_in_tar(Path(args[0])), separators=(",", ":")))
     return 0

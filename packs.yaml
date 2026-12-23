@@ -1,5 +1,5 @@
 # Snapshot of core tools/module_packs/packs.yaml (core deletes its copy at PR 5b); port-from-core defaults to this file.
-# Module pack inventory (spec R1). Roots are directories under empire/server/modules/.
+# Module pack inventory (spec R1). Roots are directories under src/simaptic/server/modules/.
 # extra_sources maps a module id to source files (relative to data/module_source/)
 # that discovery cannot find; unreferenced lists source files dropped from the split (R2).
 packs:

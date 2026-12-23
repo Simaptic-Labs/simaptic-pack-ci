@@ -27,7 +27,7 @@
 ## Plugin packs
 
 A plugin pack has `main` in `pack/plugin.yaml` and no `modules_dir`: it ships
-code that Empire loads as a plugin, not modules. Its `ci.yml` and `release.yml`
+code that Simaptic loads as a plugin, not modules. Its `ci.yml` and `release.yml`
 call `pack.yml` with `plugin-pack: true`. Otherwise the release above applies,
 with these differences:
 
@@ -55,7 +55,7 @@ docs/BUNDLING.md).
 ## Re-cutting the bundle
 
 The offline bundle is cut by the `Bundle cut` workflow, dispatched by reconcile
-or by hand (or locally with `bundle/cut.py`), for an Empire release candidate. Inputs: the Empire ref, an `8.x`
+or by hand (or locally with `bundle/cut.py`), for a Simaptic release candidate. Inputs: the Simaptic ref, an `8.x`
 registry commit, and optionally the `simaptic-default` version core pins now.
 
 1. `cut.py` selects, for each pack in `default-set.yaml`, the newest version

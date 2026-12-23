@@ -459,3 +459,7 @@ def test_cli_validates_ref_and_sha(cli, flag, value):
     argv[argv.index(flag) + 1] = value
     with pytest.raises(SystemExit):
         core_pin.main(argv, api=_api(), run=FakeGit())
+
+
+def test_core_pin_config_path_is_src_layout():
+    assert core_pin.CONFIG_PATH == "src/simaptic/server/core/config/config_manager.py"

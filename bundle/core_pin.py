@@ -32,7 +32,7 @@ from release_origin import repo_from_tar_url  # noqa: E402
 CORE_REPO = "Simaptic-Labs/simaptic-ce"
 BASE = "main"
 BRANCH = "bot/bundle-pin"
-CONFIG_PATH = "empire/server/core/config/config_manager.py"
+CONFIG_PATH = "src/simaptic/server/core/config/config_manager.py"
 CHANGELOG_PATH = "CHANGELOG.md"
 TOKEN_ENV = "GITHUB_TOKEN_CORE"  # noqa: S105 - the env var's name
 DEFAULT_PACK = "simaptic-default"

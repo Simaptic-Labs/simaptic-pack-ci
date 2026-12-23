@@ -1,12 +1,12 @@
 """validate job: ``validate.py <pack dir> --empire <checkout>`` (spec R3).
 
-1. ``./ps-empire plugin validate pack/`` must report no error and no "an
+1. ``./simaptic plugin validate pack/`` must report no error and no "an
    install skips this module" warning.
 2. Every module YAML lies under one of the lock's ``roots``.
 3. Every ``script_path``, ``bof.x86``/``bof.x64`` and source-like string literal
    (a ``/`` and a known extension) in a module ``.py`` resolves to a file under
-   ``pack/module_source/``. A literal naming one of Empire's own non-module-source
-   files under ``empire/server/data`` (``data/misc/...``) is a core-data reference:
+   ``pack/module_source/``. A literal naming one of Simaptic's own non-module-source
+   files under ``src/simaptic/server/data`` (``data/misc/...``) is a core-data reference:
    allowed, with a note.
 4. No ``.py`` under ``pack/`` other than in ``module_source/`` or paired with a
    same-named module YAML (it would count as server Python,
@@ -65,7 +65,7 @@ RUNCOFF_PACK = "csharp-core"
 
 def plugin_validate(repo: Path, empire: Path) -> list[str]:
     result = subprocess.run(
-        [str(empire / "ps-empire"), "plugin", "validate", str(repo / "pack")],
+        [str(empire / "simaptic"), "plugin", "validate", str(repo / "pack")],
         cwd=empire,
         capture_output=True,
         text=True,
@@ -78,9 +78,7 @@ def plugin_validate(repo: Path, empire: Path) -> list[str]:
             "plugin validate failed:\n  "
             + "\n  ".join(line for line in lines if line.strip())
         )
-    problems += [
-        f"plugin validate: {line}" for line in lines if SKIPPED in line
-    ]
+    problems += [f"plugin validate: {line}" for line in lines if SKIPPED in line]
     return problems
 
 
@@ -121,10 +119,10 @@ def _is_source_like(value: str) -> bool:
 
 
 def _core_data(empire: Path, value: str) -> bool:
-    """A literal that names a file of Empire's own ``empire/server/data`` tree
+    """A literal that names a file of Simaptic's own ``src/simaptic/server/data`` tree
     other than a module source (``data/misc/python_modules/mss.zip``): the module
     reads it from the install, not from the pack."""
-    data = empire / "empire/server/data"
+    data = empire / "src/simaptic/server/data"
     path = data / Path(value).relative_to("data") if value.startswith("data/") else None
     return (
         path is not None

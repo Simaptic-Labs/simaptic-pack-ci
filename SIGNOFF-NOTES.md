@@ -4,12 +4,12 @@
 
 Callers pin `simaptic-pack-ci` by full commit SHA: a pack repo in its
 `.github/workflows/*.yml` `uses:` line, and the registry repo in
-`EMPIRE_PACK_CI_SHA` (`registry-ci/workflow.yml`). Both live in files a same-repo
+`SIMAPTIC_PACK_CI_SHA` (`registry-ci/workflow.yml`). Both live in files a same-repo
 PR can edit, and the pinned code mints credentials from the CI GitHub App
 (`CI_APP_ID` + `CI_APP_PRIVATE_KEY`, the App's id and PEM private key). Each job
 mints a short-lived, least-privilege installation token (owner `Simaptic-Labs`),
 and jobs that run pack-supplied code (`validate`, `generate`) hold it only as a
-step output, use it command-scoped for the Empire clone, and scrub it before the
+step output, use it command-scoped for the Simaptic clone, and scrub it before the
 pack code runs. A PR that changes the pin to a commit it controls could still
 mint and misuse a token with whatever scope that commit asks for. That is
 inherent to pinning by SHA, so before S2 turns these repos on, install the App on

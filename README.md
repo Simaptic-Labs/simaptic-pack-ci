@@ -1,6 +1,6 @@
 # simaptic-pack-ci
 
-The shared CI and packaging tooling for Empire's module and plugin pack repositories.
+The shared CI and packaging tooling for Simaptic's module and plugin pack repositories.
 
 It holds:
 
@@ -11,7 +11,7 @@ It holds:
 - the registry check and the offline bundle cut.
 
 Pack repositories pin this repository by full commit SHA in the `uses:` line of
-their own workflows. The registry repository pins it in `EMPIRE_PACK_CI_SHA`.
+their own workflows. The registry repository pins it in `SIMAPTIC_PACK_CI_SHA`.
 
 ## Layout
 

@@ -5,7 +5,7 @@ pack repos (spec R9). Entry point: ``tools/port-from-core``.
                    [--ci-repo DIR] [--flipped powershell,python] [--patch-dir DIR]
 
 For each non-merge commit in the range, every path under
-``empire/server/modules/`` and ``empire/server/data/module_source/`` is mapped:
+``src/simaptic/server/modules/`` and ``src/simaptic/server/data/module_source/`` is mapped:
 
 - ``modules/<lang>/<cat>/...`` to ``pack/modules/<lang>/<cat>/...`` of the pack
   whose ``packs.yaml`` roots hold it (longest root wins);
@@ -46,10 +46,10 @@ from _gitutil import (  # noqa: E402
     git,
     tree_files,
 )
-from ci_common import report, sha256_file  # noqa: E402
+from ci_common import report  # noqa: E402
 
-CORE_MODULES = "empire/server/modules/"
-CORE_SOURCE = "empire/server/data/module_source/"
+CORE_MODULES = "src/simaptic/server/modules/"
+CORE_SOURCE = "src/simaptic/server/data/module_source/"
 MANIFEST = "shared-sources.yaml"
 
 
@@ -89,7 +89,7 @@ class Mapper:
         """``(targets, shared_rel, note)``: ``targets`` is ``{pack: path}``;
         ``note`` is ``('skipped'|'unmapped', reason)`` or None."""
         if path.startswith(CORE_MODULES):
-            rel = path[len(CORE_MODULES):]
+            rel = path[len(CORE_MODULES) :]
             lang = rel.split("/")[0]
             if lang not in self.flipped:
                 return {}, None, ("skipped", f"{lang} is still authoritative in core")
@@ -97,7 +97,7 @@ class Mapper:
             if pack is None:
                 return {}, None, ("unmapped", "no pack in packs.yaml has this root")
             return {pack: f"pack/modules/{rel}"}, None, None
-        rel = path[len(CORE_SOURCE):]
+        rel = path[len(CORE_SOURCE) :]
         entry = self.manifest.get(rel)
         names = set(entry["packs"]) if entry else set()
         names |= self.holders.get(rel, set())
@@ -105,8 +105,13 @@ class Mapper:
         if not live:
             if names:
                 return {}, None, ("skipped", "held only by packs not yet flipped")
-            return {}, None, (
-                "unmapped", "no pack holds this source file (assign it in packs.yaml)"
+            return (
+                {},
+                None,
+                (
+                    "unmapped",
+                    "no pack holds this source file (assign it in packs.yaml)",
+                ),
             )
         return (
             {n: f"pack/module_source/{rel}" for n in sorted(live)},
@@ -161,8 +166,17 @@ def commits_in(core: Path, rng: str) -> list[str]:
 
 def touched(core: Path, sha: str) -> list[str]:
     out = git(
-        core, "diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames",
-        "-z", sha, "--", CORE_MODULES.rstrip("/"), CORE_SOURCE.rstrip("/"),
+        core,
+        "diff-tree",
+        "--no-commit-id",
+        "--name-only",
+        "-r",
+        "--no-renames",
+        "-z",
+        sha,
+        "--",
+        CORE_MODULES.rstrip("/"),
+        CORE_SOURCE.rstrip("/"),
     ).stdout
     return [p for p in out.split("\0") if p]
 
@@ -181,7 +195,7 @@ def run(core, rng, packs_dir, packs_yaml, ci_repo, flipped, patch_dir=None):
         prefix = "pack/module_source/"
         for f in tree_files(repo):
             if f.startswith(prefix):
-                holders.setdefault(f[len(prefix):], set()).add(name)
+                holders.setdefault(f[len(prefix) :], set()).add(name)
     mapper = Mapper(packs, holders, manifest, flipped)
     commits = commits_in(core, rng)
     if not commits:
@@ -224,9 +238,18 @@ def run(core, rng, packs_dir, packs_yaml, ci_repo, flipped, patch_dir=None):
                 base = git(work, "rev-parse", "HEAD").stdout.strip()
                 for sha, mapping in per_pack[pack]:
                     raw = git(
-                        core, "-c", "core.quotepath=off", "format-patch", "-1",
-                        "--stdout", "--binary", "--no-renames", sha, "--",
-                        *[f":(literal){p}" for p in mapping], text=False,
+                        core,
+                        "-c",
+                        "core.quotepath=off",
+                        "format-patch",
+                        "-1",
+                        "--stdout",
+                        "--binary",
+                        "--no-renames",
+                        sha,
+                        "--",
+                        *[f":(literal){p}" for p in mapping],
+                        text=False,
                     ).stdout
                     text = rewrite_patch(
                         raw.decode("utf-8", "surrogateescape"), mapping
@@ -241,8 +264,15 @@ def run(core, rng, packs_dir, packs_yaml, ci_repo, flipped, patch_dir=None):
                         git(work, "am", "--abort", check=False)
                         err = applied.stderr.decode("utf-8", "replace").strip()
                         raise CIError(f"{pack}: core {sha[:12]} does not apply: {err}")
-                    git(work, "commit", "-q", "--amend", "--no-edit",
-                        "--trailer", f"Ported-from-core: {sha}")
+                    git(
+                        work,
+                        "commit",
+                        "-q",
+                        "--amend",
+                        "--no-edit",
+                        "--trailer",
+                        f"Ported-from-core: {sha}",
+                    )
                 check_inside_pack(work, base, pack)
             created.append(pack)
             print(f"{pack}: created {branch} ({len(per_pack[pack])} commit(s))")
@@ -271,8 +301,9 @@ def _manifest_branch(core, ci_repo, branch, edits, manifest):
         for sha in dict.fromkeys(e[0] for e in edits):
             changed = []
             for _, rel, core_path in (e for e in edits if e[0] == sha):
-                if git(core, "cat-file", "-e", f"{sha}:{core_path}",
-                       check=False).returncode:
+                if git(
+                    core, "cat-file", "-e", f"{sha}:{core_path}", check=False
+                ).returncode:
                     raise CIError(
                         f"core {sha[:12]} deletes shared file {rel}; remove it "
                         "from the manifest by hand"
@@ -282,15 +313,21 @@ def _manifest_branch(core, ci_repo, branch, edits, manifest):
                 changed.append(rel)
             path.write_text(yaml.safe_dump(data, sort_keys=True))
             git(work, "add", MANIFEST)
-            git(work, "commit", "-q", "-m",
+            git(
+                work,
+                "commit",
+                "-q",
+                "-m",
                 f"chore: shared source {', '.join(changed)} changed in core\n\n"
-                f"Ported-from-core: {sha}")
+                f"Ported-from-core: {sha}",
+            )
 
 
 def _blob(core: Path, sha: str, path: str) -> bytes:
     return subprocess.run(
         ["git", "-C", str(core), "show", f"{sha}:{path}"],
-        capture_output=True, check=True,
+        capture_output=True,
+        check=True,
     ).stdout
 
 
@@ -313,8 +350,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return run(
-            args.core, args.commit_range, args.packs_dir, args.packs_yaml,
-            args.ci_repo, set(args.flipped.split(",")), args.patch_dir,
+            args.core,
+            args.commit_range,
+            args.packs_dir,
+            args.packs_yaml,
+            args.ci_repo,
+            set(args.flipped.split(",")),
+            args.patch_dir,
         )
     except CIError as e:
         return report([str(e)])

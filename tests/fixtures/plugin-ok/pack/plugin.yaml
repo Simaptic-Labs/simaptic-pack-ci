@@ -3,7 +3,7 @@ description: Plugin-pack fixture for the pack CI self-test.
 version: 1.0.0
 plugin_api: 1
 authors:
-  - name: Empire Tests
+  - name: Simaptic Tests
     handle: '@empire-tests'
     link: https://example.com
 main: plugin.py

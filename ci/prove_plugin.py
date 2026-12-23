@@ -1,14 +1,14 @@
 """prove-plugin job: ``prove_plugin.py <extracted root> --empire <checkout>``.
 
-Run under the Empire checkout's poetry environment, on the directory a plugin
+Run under the Simaptic checkout's poetry environment, on the directory a plugin
 pack's tarball extracts to (the plugin root: ``plugin.yaml`` at its top; a
 repo-style ``pack/plugin.yaml`` is accepted too). Before the release uploads
 the tarball this proves it loads as shipped (an import check, not a run of its
 runtime behavior):
 
-- ``ps-empire plugin validate`` passes on the extracted tree, and
+- ``./simaptic plugin validate`` passes on the extracted tree, and
 - every ``.py`` file under it compiles (siblings may be imported lazily), and
-- its ``main`` imports the way Empire's plugin service loads it
+- its ``main`` imports the way Simaptic's plugin service loads it
   (``plugin_imports.register`` + ``load_main``, so ``from . import x`` and
   ``from <package>.x import y`` resolve) and defines ``Plugin``.
 
@@ -56,15 +56,15 @@ def _import_main(empire: Path, plugin_dir: Path, config: dict) -> list[str]:
     main = config.get("main")
     if not main:
         return ["plugin.yaml sets no main"]
-    sys.path.insert(0, str(empire))
-    # Importing Empire core opens its database at import time, and the default
+    sys.path.insert(0, str(empire / "src"))  # src layout: the package is src/simaptic
+    # Importing Simaptic core opens its database at import time, and the default
     # is MySQL, which a CI runner has none of. generate.py forces sqlite the
     # same way for module packs.
     os.environ["DATABASE_USE"] = "sqlite"
     try:
-        from empire.server.core import plugin_imports
+        from simaptic.server.core import plugin_imports
     except Exception as e:  # noqa: BLE001
-        return [f"cannot import Empire's plugin loader from {empire}: {e!r}"]
+        return [f"cannot import Simaptic's plugin loader from {empire}: {e!r}"]
     try:
         pid = plugin_id(config["name"])
     except Exception as e:  # noqa: BLE001

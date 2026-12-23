@@ -19,7 +19,7 @@ from ci_common import CIError  # noqa: E402,F401
 
 def _env() -> dict:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.setdefault("GIT_COMMITTER_NAME", "Empire pack tools")
+    env.setdefault("GIT_COMMITTER_NAME", "Simaptic pack tools")
     env.setdefault("GIT_COMMITTER_EMAIL", "noreply@bc-security.org")
     env.setdefault("GIT_AUTHOR_NAME", env["GIT_COMMITTER_NAME"])
     env.setdefault("GIT_AUTHOR_EMAIL", env["GIT_COMMITTER_EMAIL"])
@@ -31,8 +31,16 @@ def git(repo, *args, input=None, check=True, text=True):
     False (then stdout is bytes)."""
     binary = isinstance(input, bytes) or not text
     result = subprocess.run(
-        ["git", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false",
-         "-C", str(repo), *args],
+        [
+            "git",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.autocrlf=false",
+            "-C",
+            str(repo),
+            *args,
+        ],
         input=input,
         capture_output=True,
         text=not binary,
@@ -48,8 +56,12 @@ def git(repo, *args, input=None, check=True, text=True):
 
 
 def branch_exists(repo, branch: str) -> bool:
-    return git(repo, "rev-parse", "--verify", "-q", f"refs/heads/{branch}",
-               check=False).returncode == 0
+    return (
+        git(
+            repo, "rev-parse", "--verify", "-q", f"refs/heads/{branch}", check=False
+        ).returncode
+        == 0
+    )
 
 
 def tree_files(repo, rev: str = "HEAD") -> set[str]:

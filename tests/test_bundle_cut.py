@@ -4,7 +4,7 @@
 
 The unit tests need no Empire checkout. ``test_end_to_end_local_rehearsal`` cuts a
 real bundle from a one-pack set and installs it through core, so it needs
-``EMPIRE_CHECKOUT`` (default ``../../simaptic-ce/blenny``) and
+``SIMAPTIC_CHECKOUT`` (default ``../../simaptic-ce/blenny``) and
 ``RUN_BUNDLE_E2E=1`` (about a minute).
 """
 
@@ -41,7 +41,7 @@ local_registry = _load("bundle_local_registry", ROOT / "bundle/local_registry.py
 
 FIXTURE = ROOT / "tests/fixtures/pack-ok"
 EMPIRE = Path(
-    os.environ.get("EMPIRE_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
+    os.environ.get("SIMAPTIC_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
 ).resolve()
 SHA = "a" * 64
 
@@ -212,7 +212,7 @@ def test_throwaway_env_drops_the_origin_token_keeps_the_marketplace_one(
 
 
 def test_gate_runs_pack_code_without_the_token(tmp_path, monkeypatch):
-    (tmp_path / "empire/test").mkdir(parents=True)
+    (tmp_path / cut.GENERATION_TEST).parent.mkdir(parents=True)
     (tmp_path / cut.GENERATION_TEST).write_text("")
     for name in (
         cut.TOKEN_ENV,
@@ -240,6 +240,38 @@ def test_gate_runs_pack_code_without_the_token(tmp_path, monkeypatch):
         f"--pack={tmp_path / 'b'}",
     ]
     assert "--runslow" in seen["command"]
+
+
+def test_cut_generation_test_path_src_layout(tmp_path):
+    assert cut.GENERATION_TEST == "src/simaptic/test/test_pack_generation.py"
+    with pytest.raises(cut.Stop, match="src/simaptic/test/test_pack_generation.py"):
+        cut.gate(tmp_path, {"pack-a": tmp_path / "a"})
+
+
+def test_cut_export_invokes_module_entrypoint(tmp_path, monkeypatch):
+    registry_file = tmp_path / "registry.yaml"
+    registry_file.write_text("schema_version: 2\nplugins: []\n")
+    out = tmp_path / "exported"
+    seen = {}
+
+    def fake_run(command, **kwargs):
+        seen.update(command=command, cwd=kwargs["cwd"], env=kwargs["env"])
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(cut.subprocess, "run", fake_run)
+    cut.export(tmp_path, registry_file, out, tmp_path / "tmp")
+    command = seen["command"]
+    assert command == [
+        sys.executable, "-m", "simaptic", "marketplace", "export", str(out),
+        "--registry", cut.REGISTRY_NAME, "--relative",
+    ]  # fmt: skip
+    assert "empire.py" not in command
+    assert seen["cwd"] == tmp_path
+    # The core reads its config from $XDG_CONFIG_HOME/simaptic (config_manager's
+    # _APP_NAME), so the throwaway registry config must be written there.
+    user_config = tmp_path / "tmp/export-xdg/config/simaptic/config.user.yaml"
+    assert str(registry_file) in user_config.read_text()
+    assert seen["env"]["XDG_CONFIG_HOME"] == str(tmp_path / "tmp/export-xdg/config")
 
 
 def single_pack_registry(default_version, pack_version):
@@ -730,8 +762,8 @@ def test_bundle_cut_accepts_tarball_with_references(tmp_path, pack_repo):
 
 
 @pytest.mark.skipif(
-    not (EMPIRE / "ps-empire").is_file() or not os.environ.get("RUN_BUNDLE_E2E"),
-    reason="set EMPIRE_CHECKOUT and RUN_BUNDLE_E2E=1",
+    not (EMPIRE / "simaptic").is_file() or not os.environ.get("RUN_BUNDLE_E2E"),
+    reason="set SIMAPTIC_CHECKOUT and RUN_BUNDLE_E2E=1",
 )
 def test_end_to_end_local_rehearsal(tmp_path, pack_repo):
     """A real cut of a one-module set: export, package, then core installs the

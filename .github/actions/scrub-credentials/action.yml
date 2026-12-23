@@ -4,8 +4,8 @@ description: >-
   from every checkout and from git's global config, so the steps after this one (which
   run pack-supplied code) hold no credential. Defense in depth: the clones already
   use persist-credentials:false and command-scoped auth, so nothing should persist.
-  It does not touch EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN, which the bundle and
-  registry jobs deliberately keep for Empire to read release assets.
+  It does not touch SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN, which the bundle and
+  registry jobs deliberately keep for Simaptic to read release assets.
 runs:
   using: composite
   steps:

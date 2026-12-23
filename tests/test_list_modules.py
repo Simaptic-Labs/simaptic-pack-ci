@@ -1,8 +1,8 @@
 """``ci/list_modules.py`` prints the module ids of one pack archive as JSON.
 
-    EMPIRE_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_list_modules.py -v
+    SIMAPTIC_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_list_modules.py -v
 
-Skipped when Empire (``empire.server.core.plugin_validation``) is not importable.
+Skipped when Simaptic (``simaptic.server.core.plugin_validation``) is not importable.
 """
 
 import io
@@ -15,10 +15,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-EMPIRE = os.environ.get("EMPIRE_CHECKOUT")
+EMPIRE = os.environ.get("SIMAPTIC_CHECKOUT")
 if EMPIRE:
-    sys.path.insert(0, EMPIRE)
-pytest.importorskip("empire.server.core.plugin_validation")
+    sys.path.insert(0, str(Path(EMPIRE) / "src"))  # src layout: the package is src/simaptic
+pytest.importorskip("simaptic.server.core.plugin_validation")
 sys.path.insert(0, str(ROOT / "ci"))
 
 import list_modules  # noqa: E402

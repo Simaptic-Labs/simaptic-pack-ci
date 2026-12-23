@@ -2,7 +2,7 @@
 <registry.yaml> --empire <checkout> [--local-rehearsal]``.
 
 ``--base`` is the registry as it is on ``8.x`` (a missing file is an empty
-registry); ``--head`` is the proposed one. Run it under the Empire checkout's
+registry); ``--head`` is the proposed one. Run it under the Simaptic checkout's
 poetry environment so core's own schema code is importable:
 
     poetry -P <empire> run python registry-ci/check.py --base ... --head ... --empire <empire>
@@ -28,7 +28,7 @@ Checks, all run so every problem is listed:
 4. Export dry run: ``marketplace export --plugin <changed> --relative`` against
    a throwaway ``location:`` config named ``simaptic`` must succeed with
    nothing failed or pruned. Assets download with the token the environment
-   carries (``EMPIRE_PLUGIN_MARKETPLACE__GITHUB__TOKEN``). It runs only when
+   carries (``SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN``). It runs only when
    checks 1-3 pass. Each version that is new or changed (a backfill) and
    lists ``modules`` must list exactly what the export computed from its
    archive; an unchanged published version is not re-checked.
@@ -56,7 +56,7 @@ EXACT_PIN = re.compile(r"==\d+\.\d+\.\d+")
 KINDS = ("pack", "plugin", "agent", "bundle")
 CONTENT_KINDS = {"main", "modules", "parsers"}
 REGISTRY_NAME = "simaptic"
-SCHEMA_LOGGER = "empire.server.core.plugin_registry_schema"
+SCHEMA_LOGGER = "simaptic.server.core.plugin_registry_schema"
 
 
 class CheckError(Exception):
@@ -95,8 +95,8 @@ class _Capture(logging.Handler):
 
 def import_core(empire: Path):
     """Core's schema module from the checkout (no database or config import)."""
-    sys.path.insert(0, str(Path(empire).resolve()))
-    from empire.server.core import plugin_registry_schema  # noqa: PLC0415
+    sys.path.insert(0, str(Path(empire).resolve() / "src"))  # src layout: the package is src/simaptic
+    from simaptic.server.core import plugin_registry_schema  # noqa: PLC0415
 
     return plugin_registry_schema
 
@@ -320,7 +320,7 @@ def export_dry_run(
     empire = Path(empire).resolve()
     with tempfile.TemporaryDirectory(prefix="registry-ci-") as tmp:
         tmp = Path(tmp)
-        config = tmp / "config" / "empire"
+        config = tmp / "config" / "simaptic"
         config.mkdir(parents=True)
         # Overlays the seeded config.yaml; the export reads its registries here.
         (config / "config.user.yaml").write_text(
@@ -345,7 +345,9 @@ def export_dry_run(
             "XDG_DATA_HOME": str(tmp / "data"),
             "XDG_CACHE_HOME": str(tmp / "cache"),
         }
-        cmd = [sys.executable, "empire.py", "marketplace", "export", str(tmp / "out")]
+        cmd = [
+            sys.executable, "-m", "simaptic", "marketplace", "export", str(tmp / "out"),
+        ]  # fmt: skip
         for plugin in plugins:
             cmd += ["--plugin", plugin]
         cmd.append("--relative")

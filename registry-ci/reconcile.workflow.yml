@@ -2,7 +2,7 @@ name: Registry reconcile
 # Lives on the registry's default branch (main, the v7 registry) because
 # workflow_run and schedule only run from the default branch. It reads registry
 # 8.x, simaptic-default, simaptic-ce and the bundle repo as data through the
-# API; it never checks out or runs registry code. Pin EMPIRE_PACK_CI_SHA to a
+# API; it never checks out or runs registry code. Pin SIMAPTIC_PACK_CI_SHA to a
 # full simaptic-pack-ci commit SHA; the job refuses anything else.
 # Re-pin it after the pack-ci release-automation PR merges (the current value is
 # a pre-merge local commit).
@@ -24,7 +24,7 @@ on:
 permissions:
   contents: read
 env:
-  EMPIRE_PACK_CI_SHA: '69f6ecb387a7db183501e289b91efe4081454754'
+  SIMAPTIC_PACK_CI_SHA: '69f6ecb387a7db183501e289b91efe4081454754'
 concurrency:
   group: reconcile
   cancel-in-progress: false
@@ -44,8 +44,8 @@ jobs:
         env:
           BOT_LOGIN: ${{ vars.CI_BOT_LOGIN }}
         run: |
-          [[ "$EMPIRE_PACK_CI_SHA" =~ ^[0-9a-f]{40}$ ]] \
-            || { echo "::error::EMPIRE_PACK_CI_SHA must be a full commit SHA"; exit 1; }
+          [[ "$SIMAPTIC_PACK_CI_SHA" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "::error::SIMAPTIC_PACK_CI_SHA must be a full commit SHA"; exit 1; }
           [ -n "$BOT_LOGIN" ] \
             || { echo "::error::repo variable CI_BOT_LOGIN is empty"; exit 1; }
       - name: Mint the read-only token
@@ -67,7 +67,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: Simaptic-Labs/simaptic-pack-ci
-          ref: ${{ env.EMPIRE_PACK_CI_SHA }}
+          ref: ${{ env.SIMAPTIC_PACK_CI_SHA }}
           token: ${{ steps.read-token.outputs.token }}
           persist-credentials: false
           path: ci

@@ -2,11 +2,11 @@
 ``simaptic-default/ci/pins.py``. Every deliberately bad registry or pack
 is rejected by the check that owns the rule.
 
-    EMPIRE_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_registry_ci.py -v
+    SIMAPTIC_CHECKOUT=<v8 checkout> poetry -C <empire> run pytest tests/test_registry_ci.py -v
 
 The registries are built on tmp: pack tarballs are local ``file://`` copies, so
 check.py runs with ``--local-rehearsal`` (the only place ``file://`` is
-accepted) and the export dry run needs no network. ``EMPIRE_DEFAULT_REPO``
+accepted) and the export dry run needs no network. ``SIMAPTIC_DEFAULT_REPO``
 points at ``simaptic-default`` (default: the sibling directory).
 """
 
@@ -24,10 +24,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 EMPIRE = Path(
-    os.environ.get("EMPIRE_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
+    os.environ.get("SIMAPTIC_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
 ).resolve()
 DEFAULT_REPO = Path(
-    os.environ.get("EMPIRE_DEFAULT_REPO", ROOT.parent / "simaptic-default")
+    os.environ.get("SIMAPTIC_DEFAULT_REPO", ROOT.parent / "simaptic-default")
 ).resolve()
 
 
@@ -230,10 +230,17 @@ def test_form_lists_bad_kind_and_language_on_same_plugin():
 
 
 def test_form_isolates_bad_labels_to_their_plugin():
-    doc = {"plugins": [
-        {"name": "pack-a", "kind": "pack", "language": "c", "versions": [_form_entry()]},
-        {"name": "pack-b", "kind": "widget", "versions": [_form_entry()]},
-    ]}
+    doc = {
+        "plugins": [
+            {
+                "name": "pack-a",
+                "kind": "pack",
+                "language": "c",
+                "versions": [_form_entry()],
+            },
+            {"name": "pack-b", "kind": "widget", "versions": [_form_entry()]},
+        ]
+    }
     problems = check.check_form(doc, local=False)
     assert len(problems) == 1
     assert "pack-b" in problems[0]
@@ -243,7 +250,11 @@ def test_form_isolates_bad_labels_to_their_plugin():
 def test_plugin_level_kind_language_backfill_passes_immutability():
     version = {"name": "1.0.0", "sha256": "a" * 64}
     base = _doc_with(version)
-    head = {"plugins": [{"name": "pack-a", "kind": "pack", "language": "bof", "versions": [version]}]}
+    head = {
+        "plugins": [
+            {"name": "pack-a", "kind": "pack", "language": "bof", "versions": [version]}
+        ]
+    }
     assert check.check_immutable(base, head) == []
 
 
@@ -900,7 +911,7 @@ def test_bof_pack_in_registry_empire_default_entry_ok(reg, capsys):
     )
     # Without any BOF-specific guard, a bof-* pinned dep with a matching
     # registry entry is accepted at the form stage.
-    rc = run(tmp_path, base, head, "--local-rehearsal")
+    run(tmp_path, base, head, "--local-rehearsal")
     err = capsys.readouterr().err
     assert "pins BOF pack" not in err, err
     # Other checks may still reject (e.g. export dry-run), so we only assert
