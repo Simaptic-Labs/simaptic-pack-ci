@@ -111,3 +111,26 @@ exempt:
 - pack: csharp-sharpsploit
   version: 1.0.1
   commit: a7cf8197ca6136ed416cd7bb7d9ee9bfd63f393d
+# Empire→Simaptic import rename: direct-pushed fixes to default-set packs,
+# released without PRs. Bundle 1.9.0 needs these.
+- pack: powershell-situational-awareness
+  version: 1.0.3
+  commit: 8b4d7713f62603ed6736d7322ea86b26de3f480c
+- pack: powershell-credentials
+  version: 1.1.2
+  commit: 87a626ee1c5400ca4cbf04816b8ca7002d3d1a27
+- pack: powershell-management
+  version: 1.0.3
+  commit: 871d57236c85e59a7338fac55b03f506b6d2474a
+- pack: python-situational-awareness
+  version: 1.0.2
+  commit: 712e5cf3e46a0e410e5e2b8dfddcb9ae14121946
+- pack: python-management
+  version: 1.0.1
+  commit: 7fab8d34aa02882320113f4fc11cda69c779174a
+- pack: bof-trustedsec-sa
+  version: 1.1.1
+  commit: 48a327ac2f18e8d030ff30bec0b32a2ab8a7c50d
+- pack: csharp-core
+  version: 1.2.2
+  commit: 30032a11570b6f1974f2c0496c2442b7e28bc1f3
