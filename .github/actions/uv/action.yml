@@ -12,6 +12,9 @@ runs:
     - name: Install uv
       uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
+        # Without this it installs the latest, and packs pin this repository so that
+        # their CI changes only when they move the pin.
+        version: '0.13.5'
         # Later steps run pack code, which must not be able to write to a
         # cache that other runs read.
         enable-cache: false
