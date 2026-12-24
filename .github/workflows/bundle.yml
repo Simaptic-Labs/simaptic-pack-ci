@@ -64,8 +64,8 @@ jobs:
         with:
           path: ci
           persist-credentials: false
-      - name: Python and poetry
-        uses: ./ci/.github/actions/poetry
+      - name: Python and uv
+        uses: ./ci/.github/actions/uv
       - name: Mint a read-only token for the clones and the marketplace
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
@@ -179,7 +179,7 @@ jobs:
           args=()
           if [ -n "$CURRENT_REF" ]; then args+=(--current-ref "$CURRENT_REF"); fi
           rc=0
-          poetry -P simaptic-ce run python ci/bundle/cut.py --simaptic-ce simaptic-ce \
+          uv run --project simaptic-ce/server --no-sync python ci/bundle/cut.py --simaptic-ce simaptic-ce \
             --registry registry/registry.yaml --default-set default/default-set.yaml \
             --packs-dir packs --out bundle-out --check-origin --pins-file pins.txt \
             "${args[@]}" || rc=$?

@@ -1,6 +1,6 @@
 """Self-test of the state-based reconcile decision (``registry-ci/reconcile.py``).
 
-poetry -C <simaptic-ce> run pytest tests/test_reconcile.py -v
+uv run --project <simaptic-ce>/server --no-sync pytest tests/test_reconcile.py -v
 """
 
 import base64
@@ -187,7 +187,7 @@ def test_only_first_applicable_step_is_emitted_plus_regates():
 REG = "/repos/Simaptic-Labs/simaptic-plugin-registry"
 DEF = "/repos/Simaptic-Labs/simaptic-default"
 CORE = "/repos/Simaptic-Labs/simaptic-ce"
-CFG = f"{CORE}/contents/src/simaptic/server/core/config/config_manager.py"
+CFG = f"{CORE}/contents/server/src/simaptic/server/core/config/config_manager.py"
 SHA = "c0ffee" * 6 + "abcd"
 BOT = "empire-ci[bot]"
 

@@ -3,9 +3,9 @@
 
 ``--base`` is the registry as it is on ``8.x`` (a missing file is an empty
 registry); ``--head`` is the proposed one. Run it under the Simaptic checkout's
-poetry environment so core's own schema code is importable:
+Python environment so core's own schema code is importable:
 
-    poetry -P <simaptic-ce> run python registry-ci/check.py --base ... --head ... --simaptic-ce <simaptic-ce>
+    uv run --project <simaptic-ce>/server --no-sync python registry-ci/check.py --base ... --head ... --simaptic-ce <simaptic-ce>
 
 Checks, all run so every problem is listed:
 
@@ -95,7 +95,7 @@ class _Capture(logging.Handler):
 
 def import_core(simaptic_ce: Path):
     """Core's schema module from the checkout (no database or config import)."""
-    sys.path.insert(0, str(Path(simaptic_ce).resolve() / "src"))  # src layout: the package is src/simaptic
+    sys.path.insert(0, str(Path(simaptic_ce).resolve() / "server" / "src"))
     from simaptic.server.core import plugin_registry_schema  # noqa: PLC0415
 
     return plugin_registry_schema

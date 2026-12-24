@@ -52,8 +52,8 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: ci
-      - name: Python and poetry
-        uses: ./ci/.github/actions/poetry
+      - name: Python and uv
+        uses: ./ci/.github/actions/uv
       - name: Simaptic
         uses: ./ci/.github/actions/simaptic-ce
         with:
@@ -66,6 +66,6 @@ jobs:
           SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN: >-
             ${{ steps.app-token.outputs.token }}
         run: >
-          poetry -P simaptic-ce run python ci/registry-ci/check.py --base base/registry.yaml
+          uv run --project simaptic-ce/server --no-sync python ci/registry-ci/check.py --base base/registry.yaml
           --head head/registry.yaml --simaptic-ce simaptic-ce
 

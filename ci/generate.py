@@ -9,7 +9,7 @@ read audit fails any access under a ``module_source`` directory other than the
 installed pack's own. It changes nothing under the checkout.
 
 ``--prune`` additionally deletes, in the checkout itself, the pack's moved
-module trees and the whole ``src/simaptic/server/data/module_source/``. Use it only in
+module trees and the whole ``server/src/simaptic/server/data/module_source/``. Use it only in
 CI, on a throwaway checkout.
 
 ``--artifact`` says the positional argument is an *extracted release tarball*
@@ -32,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ci_common import CIError, pack_root, report  # noqa: E402
 
+# Relative to server/, where core's pytest.ini is.
 TEST = "src/simaptic/test/test_pack_generation.py"
 
 
@@ -44,11 +45,11 @@ def prune(plugin_root: Path, simaptic_ce: Path) -> None:
     from core.
     """
     modules = plugin_root / "modules"
-    core_modules = simaptic_ce / "src/simaptic/server/modules"
+    core_modules = simaptic_ce / "server/src/simaptic/server/modules"
     for path in modules.rglob("*"):
         if path.suffix in {".yaml", ".yml", ".py"} and path.is_file():
             (core_modules / path.relative_to(modules)).unlink(missing_ok=True)
-    shutil.rmtree(simaptic_ce / "src/simaptic/server/data/module_source", ignore_errors=True)
+    shutil.rmtree(simaptic_ce / "server/src/simaptic/server/data/module_source", ignore_errors=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -76,19 +77,18 @@ def main(argv: list[str] | None = None) -> int:
             root = pack_root(repo)
         except CIError as e:
             return report([str(e)])
-    if not (simaptic_ce / TEST).is_file():
+    if not (simaptic_ce / "server" / TEST).is_file():
         return report(
-            [f"{simaptic_ce / TEST} not found: is --simaptic-ce a simaptic-ce checkout?"]
+            [f"{simaptic_ce / 'server' / TEST} not found: is --simaptic-ce a simaptic-ce checkout?"]
         )
     if args.prune:
         prune(root, simaptic_ce)
     env = {**os.environ, "DATABASE_USE": "sqlite"}
     result = subprocess.run(
         [
-            "poetry",
-            "-C",
-            str(simaptic_ce),
+            "uv",
             "run",
+            "--no-sync",
             "pytest",
             TEST,
             "--runslow",
@@ -102,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
             "-rfE",
             "--tb=short",
         ],
-        cwd=simaptic_ce,
+        cwd=simaptic_ce / "server",
         env=env,
         check=False,
         stdout=subprocess.PIPE,

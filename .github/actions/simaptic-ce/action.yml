@@ -1,10 +1,10 @@
 name: Simaptic CE checkout
 description: >-
   Clone Simaptic-Labs/simaptic-ce at a ref (a branch or tag, or "latest-tag" for
-  the newest stable v8.* tag) into ./simaptic-ce and install it with poetry. The
+  the newest stable v8.* tag) into ./simaptic-ce and install it with uv. The
   clone and the latest-tag ls-remote use a GitHub App installation token over
   HTTPS with command-scoped auth (git -c http.extraheader=...), so the token is
-  never written to the clone's config and origin stays tokenless. Run the poetry
+  never written to the clone's config and origin stays tokenless. Run the uv
   action first.
 inputs:
   ref:
@@ -20,7 +20,7 @@ outputs:
   skip:
     description: >-
       "true" when ref was latest-tag and there is no usable v8.* tag yet (none, or
-      none with src/simaptic/test/test_pack_generation.py); nothing was cloned.
+      none with server/src/simaptic/test/test_pack_generation.py); nothing was cloned.
     value: ${{ steps.clone.outputs.skip }}
 runs:
   using: composite
@@ -37,7 +37,7 @@ runs:
         echo "::add-mask::$b64"
         hdr="AUTHORIZATION: basic $b64"
         url=https://github.com/Simaptic-Labs/simaptic-ce.git
-        test_file=src/simaptic/test/test_pack_generation.py
+        test_file=server/src/simaptic/test/test_pack_generation.py
         if [ "$REF" = latest-tag ]; then
           tags=$(git -c http.extraheader="$hdr" ls-remote --tags --refs --sort=-v:refname "$url" 'v8.*' \
             | sed 's|.*refs/tags/||')
@@ -63,7 +63,4 @@ runs:
     - name: Install Simaptic CE
       if: steps.clone.outputs.skip != 'true'
       shell: bash
-      run: |
-        cd simaptic-ce
-        poetry env use 3.14
-        poetry install
+      run: uv sync --project simaptic-ce/server --locked --managed-python

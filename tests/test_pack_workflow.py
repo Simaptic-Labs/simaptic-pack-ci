@@ -136,7 +136,7 @@ def test_module_steps_unchanged_text(cur, base):
         "\n".join(base_run[:2])
         + """
 if [ "$PLUGIN_PACK" = true ]; then
-  poetry -P simaptic-ce run python ci/ci/prove_plugin.py artifact --simaptic-ce simaptic-ce
+  uv run --project simaptic-ce/server --no-sync python ci/ci/prove_plugin.py artifact --simaptic-ce simaptic-ce
 else
   """
         + base_run[2]

@@ -162,19 +162,21 @@ class MockReleaseAPI:
 
 
 def pruned_checkout(simaptic_ce: Path, dest: Path, pack_tarballs: list[Path]) -> Path:
-    """A copy of the checkout's ``src/simaptic`` package, ``pyproject.toml`` and
+    """A copy of the checkout's ``server/src/simaptic`` package, ``pyproject.toml`` and
     nothing else, with core's ``data/module_source/`` and every module file a pack in
     ``pack_tarballs`` ships removed: the tree a release without the moved trees
     has (the RC after PR 5a), so the packs' modules are the only ones with those
     ids. The checkout itself is not touched."""
     shutil.copytree(
-        simaptic_ce / "src" / "simaptic",
-        dest / "src" / "simaptic",
+        simaptic_ce / "server" / "src" / "simaptic",
+        dest / "server" / "src" / "simaptic",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
-    shutil.copy2(simaptic_ce / "pyproject.toml", dest / "pyproject.toml")
-    shutil.rmtree(dest / "src/simaptic/server/data/module_source", ignore_errors=True)
-    core_modules = dest / "src/simaptic/server/modules"
+    shutil.copy2(
+        simaptic_ce / "server" / "pyproject.toml", dest / "server" / "pyproject.toml"
+    )
+    shutil.rmtree(dest / "server/src/simaptic/server/data/module_source", ignore_errors=True)
+    core_modules = dest / "server/src/simaptic/server/modules"
     for archive in pack_tarballs:
         with tarfile.open(archive) as tar:
             manifest = tar.extractfile("plugin.yaml")
@@ -219,7 +221,7 @@ def run_driver(
         XDG_DATA_HOME=str(root / "data"),
         XDG_CACHE_HOME=str(root / "cache"),
         DATABASE_USE="sqlite",
-        PYTHONPATH=os.pathsep.join([str(simaptic_ce / "src"), str(HERE / "_sitecustomize")]),
+        PYTHONPATH=os.pathsep.join([str(simaptic_ce / "server" / "src"), str(HERE / "_sitecustomize")]),
     )
     if mock is not None:
         env["REQUESTS_CA_BUNDLE"] = str(mock.ca)

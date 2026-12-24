@@ -1,6 +1,6 @@
 """Self-test of the idempotent bundle publish (``bundle/publish.py``).
 
-poetry -C <simaptic-ce> run pytest tests/test_bundle_publish.py -v
+uv run --project <simaptic-ce>/server --no-sync pytest tests/test_bundle_publish.py -v
 """
 
 import hashlib

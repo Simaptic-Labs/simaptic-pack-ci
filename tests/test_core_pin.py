@@ -1,6 +1,6 @@
 """Self-test of the core pin PR content and decision (``bundle/core_pin.py``).
 
-poetry -C <simaptic-ce> run pytest tests/test_core_pin.py -v
+uv run --project <simaptic-ce>/server --no-sync pytest tests/test_core_pin.py -v
 """
 
 import difflib
@@ -462,4 +462,4 @@ def test_cli_validates_ref_and_sha(cli, flag, value):
 
 
 def test_core_pin_config_path_is_src_layout():
-    assert core_pin.CONFIG_PATH == "src/simaptic/server/core/config/config_manager.py"
+    assert core_pin.CONFIG_PATH == "server/src/simaptic/server/core/config/config_manager.py"

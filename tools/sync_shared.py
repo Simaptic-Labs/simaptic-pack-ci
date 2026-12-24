@@ -6,7 +6,7 @@ For every pack repo under ``--packs-dir`` that the manifest at ``SHA`` lists
 
 - write each shared file the manifest assigns to the pack (its content comes
   from ``--source-root``, a ``module_source`` tree such as core's
-  ``src/simaptic/server/data/module_source``; a file that already has the manifest's
+  ``server/src/simaptic/server/data/module_source``; a file that already has the manifest's
   sha256 needs no source),
 - set the lock's ``files`` to the manifest's entries for the pack and its
   ``simaptic_pack_ci`` to ``SHA``,

@@ -1,6 +1,6 @@
 """prove-plugin job: ``prove_plugin.py <extracted root> --simaptic-ce <checkout>``.
 
-Run under the Simaptic checkout's poetry environment, on the directory a plugin
+Run under the Simaptic checkout's environment, on the directory a plugin
 pack's tarball extracts to (the plugin root: ``plugin.yaml`` at its top; a
 repo-style ``pack/plugin.yaml`` is accepted too). Before the release uploads
 the tarball this proves it loads as shipped (an import check, not a run of its
@@ -56,7 +56,7 @@ def _import_main(simaptic_ce: Path, plugin_dir: Path, config: dict) -> list[str]
     main = config.get("main")
     if not main:
         return ["plugin.yaml sets no main"]
-    sys.path.insert(0, str(simaptic_ce / "src"))  # src layout: the package is src/simaptic
+    sys.path.insert(0, str(simaptic_ce / "server" / "src"))
     # Importing Simaptic core opens its database at import time, and the default
     # is MySQL, which a CI runner has none of. generate.py forces sqlite the
     # same way for module packs.
