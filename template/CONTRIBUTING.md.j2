@@ -16,4 +16,4 @@
   archive, uploads it to a private release and opens the registry PR; nothing is
   merged automatically.
 - Check a change locally with `ci/run_all.py` from `simaptic-pack-ci`:
-  `poetry -C <simaptic-ce> run python <simaptic-pack-ci>/ci/run_all.py . --simaptic-ce <simaptic-ce> --registry <registry.yaml>`.
+  `uv run --project <simaptic-ce>/server --no-sync python <simaptic-pack-ci>/ci/run_all.py . --simaptic-ce <simaptic-ce> --registry <registry.yaml>`.

@@ -26,8 +26,9 @@ Steps (local only: nothing is uploaded; ``bundle/publish.py`` publishes the outp
    tree equals ``git archive <tag> pack/`` of its repository in ``--packs-dir``.
 8. Print ``ref``, ``sha256`` and ``release_repo``.
 
-Run it under the Simaptic checkout's poetry environment (``poetry -P <simaptic-ce> run
-python bundle/cut.py ...``): core's code, ``requests`` and ``cryptography`` are
+Run it under the Simaptic checkout's uv environment
+(``uv run --project <simaptic-ce>/server --no-sync python bundle/cut.py ...``):
+core's code, ``requests`` and ``cryptography`` are
 imported or launched from it. Asset downloads use
 ``SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN`` and only reach
 ``https://api.github.com/repos/Simaptic-Labs/...``. Exit codes: 0 done or
@@ -89,6 +90,9 @@ TOKEN_ENV = "SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN"  # noqa: S105 - the env
 GATE_STRIPPED = frozenset(
     {TOKEN_ENV, ORIGIN_TOKEN_ENV, "GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK"}
 )
+# Core's Python project (a uv project) lives under server/; GENERATION_TEST is
+# relative to it.
+SERVER = "server"
 GENERATION_TEST = "src/simaptic/test/test_pack_generation.py"
 
 
@@ -242,7 +246,7 @@ def check_urls(trimmed: dict, *, local: bool) -> None:
 def fetch_bytes(url: str) -> bytes:
     if url.startswith("file://"):
         return Path(url.removeprefix("file://")).read_bytes()
-    import requests  # noqa: PLC0415 - only the poetry env has it
+    import requests  # noqa: PLC0415 - only the uv env has it
 
     if not BC_ASSET.fullmatch(url):
         raise Stop(f"refusing to fetch {url!r}")
@@ -283,13 +287,14 @@ def fetch_packs(
 
 
 def gate(simaptic_ce: Path, roots: dict[str, Path]) -> None:
-    if not (simaptic_ce / GENERATION_TEST).is_file():
+    if not (simaptic_ce / SERVER / GENERATION_TEST).is_file():
         raise Stop(
-            f"{simaptic_ce / GENERATION_TEST} not found: is --simaptic-ce a simaptic-ce checkout?"
+            f"{simaptic_ce / SERVER / GENERATION_TEST} not found: "
+            "is --simaptic-ce a simaptic-ce checkout?"
         )
     command = [
-        "poetry", "-C", str(simaptic_ce), "run", "pytest", GENERATION_TEST,
-        "--runslow", "-p", "no:cacheprovider",
+        "uv", "run", "--project", str(simaptic_ce / SERVER), "--no-sync",
+        "pytest", GENERATION_TEST, "--runslow", "-p", "no:cacheprovider",
     ]  # fmt: skip
     for root in roots.values():
         # "--pack=PATH": see ci/generate.py (a separate value is read as a path).
@@ -297,7 +302,7 @@ def gate(simaptic_ce: Path, roots: dict[str, Path]) -> None:
     # The packs' own code runs here: it never sees the marketplace token.
     env = {k: v for k, v in os.environ.items() if k not in GATE_STRIPPED}
     env["DATABASE_USE"] = "sqlite"
-    if subprocess.run(command, cwd=simaptic_ce, env=env, check=False).returncode:
+    if subprocess.run(command, cwd=simaptic_ce / SERVER, env=env, check=False).returncode:
         raise Stop("gate: pack generation failed over the selected set")
 
 

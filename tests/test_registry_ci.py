@@ -2,7 +2,7 @@
 ``simaptic-default/ci/pins.py``. Every deliberately bad registry or pack
 is rejected by the check that owns the rule.
 
-    SIMAPTIC_CHECKOUT=<v8 checkout> poetry -C <simaptic-ce> run pytest tests/test_registry_ci.py -v
+    SIMAPTIC_CHECKOUT=<v8 checkout> uv run --project <simaptic-ce>/server --no-sync pytest tests/test_registry_ci.py -v
 
 The registries are built on tmp: pack tarballs are local ``file://`` copies, so
 check.py runs with ``--local-rehearsal`` (the only place ``file://`` is

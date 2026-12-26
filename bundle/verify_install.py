@@ -162,17 +162,18 @@ class MockReleaseAPI:
 
 
 def pruned_checkout(simaptic_ce: Path, dest: Path, pack_tarballs: list[Path]) -> Path:
-    """A copy of the checkout's ``src/simaptic`` package, ``pyproject.toml`` and
-    nothing else, with core's ``data/module_source/`` and every module file a pack in
-    ``pack_tarballs`` ships removed: the tree a release without the moved trees
+    """A copy of the checkout's ``server/src/simaptic`` package, its
+    ``server/pyproject.toml`` and nothing else (laid out src-layout at ``dest``, run
+    via PYTHONPATH), with core's ``data/module_source/`` and every module file a pack
+    in ``pack_tarballs`` ships removed: the tree a release without the moved trees
     has (the RC after PR 5a), so the packs' modules are the only ones with those
     ids. The checkout itself is not touched."""
     shutil.copytree(
-        simaptic_ce / "src" / "simaptic",
+        simaptic_ce / "server" / "src" / "simaptic",
         dest / "src" / "simaptic",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
-    shutil.copy2(simaptic_ce / "pyproject.toml", dest / "pyproject.toml")
+    shutil.copy2(simaptic_ce / "server" / "pyproject.toml", dest / "pyproject.toml")
     shutil.rmtree(dest / "src/simaptic/server/data/module_source", ignore_errors=True)
     core_modules = dest / "src/simaptic/server/modules"
     for archive in pack_tarballs:

@@ -4,7 +4,7 @@ Every script is ``main(argv) -> int``: 0 when the pack passes, 1 after printing
 one ``error: ...`` line per problem to stderr. ``<pack dir>`` is a pack
 *repository* root: it holds ``pack/`` (the plugin root), ``shared-sources.lock``
 and ``CHANGELOG.md``. Only the standard library and PyYAML are used, so the
-scripts run under the Simaptic checkout's poetry environment or any Python with
+scripts run under the Simaptic checkout's uv environment or any Python with
 PyYAML.
 """
 
@@ -19,7 +19,7 @@ VERSION = re.compile(r"\d+\.\d+\.\d+")
 TAG = re.compile(r"v(\d+\.\d+\.\d+)")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 COMMIT = re.compile(r"[0-9a-f]{40}")
-# Simaptic's slugify (src/simaptic/server/utils/string_util.py): the plugin id.
+# Simaptic's slugify (server/src/simaptic/server/utils/string_util.py): the plugin id.
 _SLUG = re.compile(r"[/_\-\s]")
 
 

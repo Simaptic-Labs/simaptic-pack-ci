@@ -1,7 +1,7 @@
 """``tools/backfill_modules.py``. Needs core importable, so run under the Simaptic
 checkout's environment:
 
-    poetry -C <simaptic-ce> run pytest tests/test_backfill_modules.py
+    uv run --project <simaptic-ce>/server --no-sync pytest tests/test_backfill_modules.py
 """
 
 import hashlib

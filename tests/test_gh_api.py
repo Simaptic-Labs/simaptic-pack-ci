@@ -1,6 +1,6 @@
 """Self-test of the GitHub API client (``ci/gh_api.py``). No network.
 
-poetry -C <simaptic-ce> run pytest tests/test_gh_api.py -v
+uv run --project <simaptic-ce>/server --no-sync pytest tests/test_gh_api.py -v
 """
 
 import io
