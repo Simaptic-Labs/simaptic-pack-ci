@@ -28,7 +28,9 @@
    PR more than half an hour old), and then the PR merges. To merge sooner, run
    `gh workflow run gate.yml -R Simaptic-Labs/simaptic-plugin-registry -f pr=<n>`.
    If two PRs wait for the same pack, approve the newest and close the others:
-   they edit the same lines, so once one merges the rest conflict.
+   they edit the same lines, so once one merges the rest conflict. Close a
+   `simaptic-default` PR that is in conflict too: reconcile fails until you do, and
+   then opens a new one.
 8. Reconcile (`registry-ci/reconcile.py`) carries the release on: the
    `simaptic-default` bump and release, the bundle, then the core pin PR. Two of
    these wait for a person: the `simaptic-default` release opens a registry PR of

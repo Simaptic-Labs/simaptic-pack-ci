@@ -6,10 +6,12 @@ Runs from the registry's default branch. Gathers the state with read-only
 calls, prints the actions as JSON and, with ``--dispatch``, performs them as
 ``workflow_dispatch`` calls. The first applicable step of bump, release,
 bundle and core pin is emitted (each depends on the one before it), plus one
-``regate`` per open bot PR, which is how an approved PR gets merged: the gate
-decides again, so a regate is always safe. The chain fails closed: on any read
-error, or when ``default-set.yaml`` names a pack the registry cannot satisfy, none
-of its steps is dispatched, the regates still are, and the exit code is 1. An
+``regate`` per bot PR open for more than 30 minutes, which is how an approved PR
+gets merged: the gate decides again, so a regate is always safe. The chain fails
+closed: on a read error, when ``default-set.yaml`` names a pack the registry cannot
+satisfy, or when the open ``simaptic-default`` release PR is in conflict, none of
+its steps is dispatched and the exit code is 1. The regates still are, unless the
+list of PRs itself could not be read. An
 open ``bot/bundle-pin`` PR that GitHub reports unmergeable gets core-pin
 dispatched again (core_pin.py rebuilds it). Tokens: ``GITHUB_TOKEN_READ`` and,
 for ``--dispatch``, ``GITHUB_TOKEN_DISPATCH``.
@@ -67,6 +69,7 @@ class State:
     # The open bot/bundle-pin PR's ``mergeable``: None when there is no PR or
     # GitHub has not computed it yet (neither is a reason to rebuild).
     bundle_pin_mergeable: bool | None = None
+    default_release_conflicts: bool = False
 
 
 @dataclass(frozen=True)
@@ -99,14 +102,22 @@ def _notice(message: str) -> None:
     print(f"notice: {message}", file=sys.stderr)
 
 
+def _default_releases(prs: list[tuple[int, str, datetime]]) -> list[int]:
+    return [n for n, head, _ in prs if head.startswith(f"pack/{cut.DEFAULT_PACK}-")]
+
+
 def _chain(state: State) -> list[Action]:
     """The one step of bump, release-default, bundle, core-pin that applies."""
     latest = cut.latest_default(state.registry)
     if latest is None:
         _notice(f"no {cut.DEFAULT_PACK} in the registry's 8.x")
     main_version = state.default_main_version
-    release = f"pack/{cut.DEFAULT_PACK}-"
-    if any(head.startswith(release) for _, head, _ in state.open_registry_prs):
+    if state.default_release_conflicts:
+        raise ValueError(
+            f"the open {cut.DEFAULT_PACK} registry PR is in conflict and cannot "
+            "merge; close it, and the next run opens a new one"
+        )
+    if _default_releases(state.open_registry_prs):
         # A second one would conflict with it as soon as it merges.
         _notice(f"a {cut.DEFAULT_PACK} release is open; waiting for it")
         return []
@@ -238,6 +249,10 @@ def gather(api, open_prs: list[tuple[int, str, datetime]]) -> tuple[State, str]:
         v8_ref=_core_ref(api, CORE_BASE),
         bundle_pin_ref=pin_ref,
         bundle_pin_mergeable=None if pin_ref is None else _pin_pr_mergeable(api),
+        default_release_conflicts=any(
+            api.get(f"/repos/{REGISTRY}/pulls/{n}").get("mergeable") is False
+            for n in _default_releases(open_prs)
+        ),
     )
     return state, sha
 

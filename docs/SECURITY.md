@@ -35,8 +35,10 @@ on the tag at once, with no PR in their repositories. So:
   this repository private would remove both.
 
 The `uses:` line itself is a file that a same-repo PR in the calling repository can
-edit, to point at code it controls. Recommended there, per repository (the packs and
-`simaptic-default` do not have the first two yet):
+edit, to point at code it controls. Recommended there, per repository. Not all of it
+is in place yet: the registry requires reviews and refuses force-pushes, but has no
+required status checks or `CODEOWNERS`, and the packs and `simaptic-default` have
+neither of the first two.
 
 - Branch protection on the default branch (`main` and `8.x` for the registry): required
   reviews and status checks, no force-push.

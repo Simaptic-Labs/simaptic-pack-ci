@@ -118,6 +118,29 @@ def test_open_release_pr_suppresses_release():
     assert kinds(s) == []
 
 
+def test_open_default_release_of_an_older_version_holds_the_next_one():
+    prs = [(7, "pack/simaptic-default-1.1.0", NOW - timedelta(minutes=5))]
+    s = state(default_main_version="2.0.0", open_registry_prs=prs)
+    assert kinds(s) == []
+
+
+@pytest.mark.parametrize("mergeable,rc", [(False, 1), (True, 0), (None, 0)])
+def test_cli_conflicted_default_release_is_an_error(capsys, mergeable, rc):
+    # It can never merge, so waiting for it in silence would stop every release.
+    waiting = {
+        "number": 3,
+        "created_at": "2026-11-19T08:00:00Z",
+        "head": {"ref": "pack/simaptic-default-1.1.0"},
+        "user": {"login": BOT},
+    }
+    api, _, _ = cli_api(make_registry(defaults=["1.0.0"]), prs=[waiting])
+    api.responses[("GET", f"{REG}/pulls/3")] = {"mergeable": mergeable}
+    assert run(api) == rc
+    out, err = capsys.readouterr()
+    assert json.loads(out) == [{"kind": "regate", "arg": "3"}]
+    assert ("close it" in err) == (rc == 1)
+
+
 def test_open_default_release_holds_the_next_bump(capsys):
     # A second simaptic-default PR would conflict with the first once that merges.
     s = state(
