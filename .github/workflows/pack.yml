@@ -781,7 +781,7 @@ jobs:
           echo "::add-mask::$b64"
           cd registry
           git config user.name "simaptic-pack-ci"
-          git config user.email "noreply@bc-security.org"
+          git config user.email "noreply@simaptic.ai"
           git checkout -b "$branch"
           git commit -am "$name $VERSION"
           git -c http.extraheader="AUTHORIZATION: basic $b64" push origin "$branch"

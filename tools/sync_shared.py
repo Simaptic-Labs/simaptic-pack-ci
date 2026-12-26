@@ -10,8 +10,8 @@ For every pack repo under ``--packs-dir`` that the manifest at ``SHA`` lists
   sha256 needs no source),
 - set the lock's ``files`` to the manifest's entries for the pack and its
   ``simaptic_pack_ci`` to ``SHA``,
-- move the ``simaptic-pack-ci/.github/workflows/pack.yml@<sha>`` pin in the
-  pack's workflows to ``SHA``.
+- move a ``simaptic-pack-ci/.github/workflows/pack.yml@<sha>`` pin in the pack's
+  workflows to ``SHA``. A pack that calls ``@v1`` keeps it.
 
 One commit per pack. A pack already in sync gets no branch. Nothing is pushed;
 CI turns the branches into PRs only after the flip (S2).

@@ -277,7 +277,7 @@ def _build_branch(run, simaptic_ce: str, ref: str, sha256: str, line: str, token
                 "-c",
                 "user.name=simaptic-pack-ci",
                 "-c",
-                "user.email=noreply@bc-security.org",
+                "user.email=noreply@simaptic.ai",
             ]
             run([*git, *ident, "commit", "-m", f"Pin bundle-{ref}"])
             run(

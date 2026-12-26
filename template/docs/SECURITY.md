@@ -13,8 +13,8 @@ They are for authorized security testing, red-team engagements and research only
 - Shared source files (listed in `shared-sources.lock`) are copies kept in step
   with `simaptic-pack-ci`'s `shared-sources.yaml` through sync PRs. Do not edit one
   in this repository.
-- CI is the reusable workflow of `Simaptic-Labs/simaptic-pack-ci`, pinned by full
-  commit SHA in `.github/workflows/`.
+- CI is the reusable workflow of `Simaptic-Labs/simaptic-pack-ci`, called by its
+  `v1` tag in `.github/workflows/`. Only that repository's admins can move the tag.
 
 ## Reporting
 

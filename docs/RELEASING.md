@@ -15,12 +15,18 @@
    branch `pack/<name>-<version>` to `simaptic-plugin-registry` and opens a
    PR against `8.x`.
 6. The registry gate (`registry-ci/gate.py`, run from the registry's `main`)
-   merges an App-authored `pack/*` PR once it touches only `registry.yaml`,
+   checks that an App-authored `pack/*` PR touches only `registry.yaml`, that
    each added version passes the release-origin check (a green PR merge into
-   the pack's `main`, or the exemption list) and the asset check, and Registry
-   CI is green on the PR head. It leaves any other PR, a human's included, for
-   the owner, and marks a refusal with a failing `registry-gate` status.
-7. Reconcile (`registry-ci/reconcile.py`) carries the release on: the
+   the pack's `main`, or the exemption list) and the asset check, and that
+   Registry CI is green on the PR head. It leaves any other PR, a human's
+   included, for the owner, and marks a refusal with a failing `registry-gate`
+   status.
+7. A PR that passes waits, with a pending `registry-gate` status, until someone
+   with write access approves its head commit. A commit pushed later needs a new
+   approval. Approving does not start the gate: the daily reconcile run does, and
+   then the PR merges. To merge sooner, run
+   `gh workflow run gate.yml -R Simaptic-Labs/simaptic-plugin-registry -f pr=<n>`.
+8. Reconcile (`registry-ci/reconcile.py`) carries the release on: the
    `simaptic-default` bump and release, the bundle, then the core pin PR. The
    owner merges the core pin PR; nothing merges it automatically.
 
