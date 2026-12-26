@@ -2,6 +2,9 @@
 
 ## S2 checklist: the SHA pin is a trust boundary
 
+> Written when every caller had to pin a commit. They can now use the `v1` tag; see
+> [docs/SECURITY.md](docs/SECURITY.md) for the current trust boundary.
+
 Callers pin `simaptic-pack-ci` by full commit SHA: a pack repo in its
 `.github/workflows/*.yml` `uses:` line, and the registry repo in
 `SIMAPTIC_PACK_CI_SHA` (`registry-ci/workflow.yml`). Both live in files a same-repo

@@ -128,6 +128,41 @@ def test_every_ci_checkout_uses_the_pinned_commit(cur):
     assert set(refs.values()) == {"${{ needs.pin.outputs.sha }}"}, refs
 
 
+# --- wiring between jobs ------------------------------------------------------
+
+
+def test_jobs_use_only_outputs_of_jobs_they_need(cur):
+    jobs = cur["jobs"]
+    for name, job in jobs.items():
+        needs = job.get("needs", [])
+        needs = {needs} if isinstance(needs, str) else set(needs)
+        text = yaml.safe_dump(job, width=10**6)
+        assert set(re.findall(r"needs\.([\w-]+)\.", text)) <= needs, name
+        for other, output in re.findall(r"needs\.([\w-]+)\.outputs\.([\w-]+)", text):
+            assert output in jobs[other]["outputs"], (name, other, output)
+
+
+def test_downloaded_artifacts_come_from_an_earlier_job(cur):
+    jobs = cur["jobs"]
+
+    def upstream(name):
+        needs = jobs[name].get("needs", [])
+        for other in [needs] if isinstance(needs, str) else needs:
+            yield other
+            yield from upstream(other)
+
+    def artifacts(name, action):
+        return {
+            s["with"]["name"]
+            for s in jobs[name]["steps"]
+            if f"actions/{action}@" in s.get("uses", "")
+        }
+
+    for name in jobs:
+        built = {a for o in upstream(name) for a in artifacts(o, "upload-artifact")}
+        assert artifacts(name, "download-artifact") <= built, name
+
+
 # --- tokens -------------------------------------------------------------------
 
 

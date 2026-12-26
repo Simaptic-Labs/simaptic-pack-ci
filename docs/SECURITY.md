@@ -21,23 +21,29 @@ CI authenticates as a GitHub App, `simaptic-pack-ci`, owned by `Simaptic-Labs`.
   and each job mints a token scoped to only the repositories and permissions it
   needs.
 
-## The SHA pin is a trust boundary
+## The `v1` tag is a trust boundary
 
-Callers pin `simaptic-pack-ci` by full commit SHA: a pack in its workflow `uses:`
-line, the registry in `SIMAPTIC_PACK_CI_SHA`. Both are files a same-repo PR can
-edit, and the pinned code runs with the App key. A PR that moves the pin to a
-commit it controls could mint and misuse a token with whatever scope that commit
-asks for. This is inherent to pinning by SHA. Mitigations, per protected repository:
+Packs and the registry run this repository's code with the App key. They call it by
+the `v1` tag, or by a full commit SHA. Moving `v1` changes that code for every caller
+on the tag at once, with no PR in their repositories. So:
+
+- A ruleset on this repository lets only admins create, move or delete `v*` tags.
+  The App is not an admin and cannot.
+- `main` takes changes only through a reviewed PR. Move `v1` only to a commit on `main`.
+- Rulesets are not available for private repositories on the Free plan, so making
+  this repository private would remove both.
+
+The `uses:` line itself is a file that a same-repo PR in the calling repository can
+edit, to point at code it controls. Mitigations there, per repository:
 
 - Branch protection on the default branch (`8.x` for the registry): required
-  reviews and status checks, no force-push, no admin bypass.
+  reviews and status checks, no force-push.
 - A `CODEOWNERS` file naming owners for `/.github/workflows/`, requiring their
-  review of any pin change.
+  review of any change to the workflows.
 - Fork-PR secret withholding: GitHub does not pass secrets to workflows from
   forked pull requests.
-- Scoping the App secrets to the protected branch or an environment with required
-  reviewers. Environments with required reviewers on private repositories need the
-  Team plan, so this is not available on Free.
+- Scoping the App secrets to an environment with required reviewers. On the Free
+  plan this works for public repositories only.
 
 ## Pack code and credentials
 

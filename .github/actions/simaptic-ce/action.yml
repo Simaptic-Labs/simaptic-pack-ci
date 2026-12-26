@@ -43,8 +43,8 @@ runs:
         if [ "$REF" = latest-tag ]; then
           tags=$(git -c http.extraheader="$hdr" ls-remote --tags --refs --sort=-v:refname "$url" 'v1.*' \
             | sed 's|.*refs/tags/||')
-          # The newest stable tag; a pre-release only when there is no stable one.
-          REF=$(echo "$tags" | grep -v -- '-' | head -n1 || true)
+          # The newest stable tag; a pre-release (v1.0.0b1) only when there is none.
+          REF=$(echo "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1 || true)
           [ -n "$REF" ] || REF=$(echo "$tags" | head -n1)
           if [ -z "$REF" ]; then
             echo "::notice::no v1.* tag exists yet; skipping the latest-tag leg"

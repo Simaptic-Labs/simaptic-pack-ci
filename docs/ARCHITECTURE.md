@@ -40,8 +40,9 @@ pushes to `main`) and `release.yml` (`v*` tags, with `release: true`). Input
 | `upload` | Release only. Creates the GitHub release with the tarball and its `.sha256`. Runs no pack code. |
 | `publish` | Release only. Adds the registry entry with `ci/publish_entry.py`, pushes a `pack/<name>-<version>` branch and opens a PR on `8.x`. The registry gate merges it once its checks pass (see `registry-ci/gate.py`). |
 
-Helper scripts and actions are checked out at the pinned SHA, so a pack's CI is
-exactly the pinned commit. Dependabot and the sync PRs bump the pin in each pack.
+Helper scripts and actions are checked out at the commit `pack.yml` runs from, so a
+run uses exactly one commit of this repository. A pack on `v1` follows the tag; for a
+pack pinned to a commit, the sync PRs bump the pin.
 `package` runs after `validate`, `drift`, `generate` and `metadata` pass, and after
 `csharp-build` passes or is skipped.
 

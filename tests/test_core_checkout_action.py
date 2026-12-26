@@ -23,7 +23,9 @@ def clone_script():
     "tags,picked",
     [
         (["v8.9.0", "v1.0.0", "v1.10.0", "v1.9.0", "v1.11.0-rc1"], "v1.10.0"),
-        (["v1.0.0-rc1"], "v1.0.0-rc1"),
+        # Core tags a beta as v1.0.0b1, which git sorts above v1.0.0.
+        (["v1.0.0b1", "v1.0.0", "v1.1.0b1"], "v1.0.0"),
+        (["v1.0.0b1"], "v1.0.0b1"),
         (["v8.9.0"], None),
         ([], None),
     ],

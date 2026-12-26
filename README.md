@@ -10,8 +10,8 @@ It holds:
   keep their shared source files in step,
 - the registry check and the offline bundle cut.
 
-Pack repositories pin this repository by full commit SHA in the `uses:` line of
-their own workflows. The registry repository pins it in `SIMAPTIC_PACK_CI_SHA`.
+Pack repositories call it in the `uses:` line of their own workflows, by the `v1`
+tag or a full commit SHA. The registry's workflows use the `v1` tag.
 
 ## Layout
 
