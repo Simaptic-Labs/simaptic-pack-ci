@@ -15,7 +15,7 @@ CI authenticates as a GitHub App, `simaptic-pack-ci`, owned by `Simaptic-Labs`.
 - The App's private key is the one long-lived secret. The secrets are `CI_APP_ID`
   and `CI_APP_PRIVATE_KEY`, set per repository: Simaptic-Labs is on the Free plan,
   where organization secrets do not reach private repositories.
-- `GITHUB_TOKEN` is not used across repositories.
+- `GITHUB_TOKEN` is used across repositories only to check out public ones.
 - The App is installed on every repository CI touches — Simaptic core
   (`simaptic-ce`), `simaptic-pack-ci`, the pack repositories,
   `simaptic-default`, `simaptic-module-bundle` and the registry —

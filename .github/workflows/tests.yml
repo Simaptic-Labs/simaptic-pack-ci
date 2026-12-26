@@ -1,0 +1,35 @@
+name: Tests
+# pack-ci's own test suite. simaptic-ce is private and this job holds no secrets,
+# so the tests that import core skip here; run them locally in core's
+# environment with SIMAPTIC_CHECKOUT set.
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out simaptic-pack-ci
+        uses: actions/checkout@v7
+        with:
+          path: simaptic-pack-ci
+          persist-credentials: false
+      # tests/test_registry_ci.py also covers simaptic-default's ci/pins.py, and
+      # looks for the repository beside this one.
+      - name: Check out simaptic-default
+        uses: actions/checkout@v7
+        with:
+          repository: Simaptic-Labs/simaptic-default
+          path: simaptic-default
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: python -m pip install pytest pyyaml
+      - name: Run the tests
+        working-directory: simaptic-pack-ci
+        run: python -m pytest tests -q -rs

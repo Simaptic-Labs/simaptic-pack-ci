@@ -1,6 +1,35 @@
 """Shared test helpers."""
 
 import copy
+import importlib.util
+import os
+from pathlib import Path
+
+import pytest
+
+# The simaptic-ce checkout some tests run against: SIMAPTIC_CHECKOUT, or the
+# directory beside this repository's parent.
+SIMAPTIC_CE = Path(
+    os.environ.get(
+        "SIMAPTIC_CHECKOUT", Path(__file__).resolve().parents[3] / "simaptic-ce"
+    )
+).resolve()
+
+
+def core_missing(*, checkout=True):
+    """Why tests that need core cannot run here, or ``None`` when they can."""
+    if checkout and not (SIMAPTIC_CE / "simaptic").is_file():
+        return "needs a simaptic-ce checkout"
+    # A dependency of core, not a core module: if core moves a module that these
+    # tests need, they must fail, not skip.
+    if importlib.util.find_spec("fastapi") is None:
+        return "needs core's environment"
+    return None
+
+
+def require_core(*, checkout=True):
+    if reason := core_missing(checkout=checkout):
+        pytest.skip(reason)
 
 
 class FakeGhApi:

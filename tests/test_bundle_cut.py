@@ -4,7 +4,7 @@
 
 The unit tests need no Empire checkout. ``test_end_to_end_local_rehearsal`` cuts a
 real bundle from a one-pack set and installs it through core, so it needs
-``SIMAPTIC_CHECKOUT`` (default ``../../simaptic-ce/blenny``) and
+``SIMAPTIC_CHECKOUT`` (default ``../../simaptic-ce``) and
 ``RUN_BUNDLE_E2E=1`` (about a minute).
 """
 
@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from conftest import SIMAPTIC_CE
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
@@ -40,9 +41,6 @@ cut = _load("bundle_cut", ROOT / "bundle/cut.py")
 local_registry = _load("bundle_local_registry", ROOT / "bundle/local_registry.py")
 
 FIXTURE = ROOT / "tests/fixtures/pack-ok"
-SIMAPTIC_CE = Path(
-    os.environ.get("SIMAPTIC_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
-).resolve()
 SHA = "a" * 64
 
 
