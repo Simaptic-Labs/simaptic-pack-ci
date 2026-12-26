@@ -10,14 +10,13 @@ subset the file uses (``always()``, ``!cancelled()``, ``&&``, ``||``, ``!``,
 
 import hashlib
 import itertools
-import os
 import re
-import subprocess
 import tarfile
 from pathlib import Path
 
 import pytest
 import yaml
+from conftest import run_step
 
 ROOT = Path(__file__).resolve().parent.parent
 CURRENT = ROOT / ".github" / "workflows" / "pack.yml"
@@ -70,31 +69,6 @@ def evaluate(expr, needs, inputs):
 
 def step(wf, job, name):
     return next(s for s in wf["jobs"][job]["steps"] if s.get("name") == name)
-
-
-def run_step(tmp_path, script, stubs, env):
-    """Run a step's shell script the way Actions does, with stub commands first
-    on PATH. Returns the process and what it wrote to ``$GITHUB_OUTPUT``."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir(exist_ok=True)
-    for name, body in stubs.items():
-        (bin_dir / name).write_text("#!/bin/bash\n" + body)
-        (bin_dir / name).chmod(0o755)
-    output = tmp_path / "github_output"
-    output.write_text("")
-    proc = subprocess.run(
-        ["bash", "-eo", "pipefail", "-c", script],
-        cwd=tmp_path,
-        env={
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "GITHUB_OUTPUT": str(output),
-            **env,
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return proc, output.read_text()
 
 
 # --- the commit the helper scripts come from ----------------------------------

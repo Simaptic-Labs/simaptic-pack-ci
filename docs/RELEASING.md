@@ -15,14 +15,27 @@
    branch `pack/<name>-<version>` to `simaptic-plugin-registry` and opens a
    PR against `8.x`.
 6. The registry gate (`registry-ci/gate.py`, run from the registry's `main`)
-   merges an App-authored `pack/*` PR once it touches only `registry.yaml`,
+   checks that an App-authored `pack/*` PR touches only `registry.yaml`, that
    each added version passes the release-origin check (a green PR merge into
-   the pack's `main`, or the exemption list) and the asset check, and Registry
-   CI is green on the PR head. It leaves any other PR, a human's included, for
-   the owner, and marks a refusal with a failing `registry-gate` status.
-7. Reconcile (`registry-ci/reconcile.py`) carries the release on: the
-   `simaptic-default` bump and release, the bundle, then the core pin PR. The
-   owner merges the core pin PR; nothing merges it automatically.
+   the pack's `main`, or the exemption list) and the asset check, and that
+   Registry CI is green on the PR head. It leaves any other PR, a human's
+   included, for the owner, and marks a refusal with a failing `registry-gate`
+   status. It also refuses the first version of a new pack: the owner merges that
+   PR.
+7. A PR that passes waits, with a pending `registry-gate` status, until someone
+   with write access approves its head commit. A commit pushed later needs a new
+   approval. Approving does not start the gate: the daily reconcile run does (for a
+   PR more than half an hour old), and then the PR merges. To merge sooner, run
+   `gh workflow run gate.yml -R Simaptic-Labs/simaptic-plugin-registry -f pr=<n>`.
+   If two PRs wait for the same pack, approve the newest and close the others:
+   they edit the same lines, so once one merges the rest conflict. Close a
+   `simaptic-default` PR too if it is in conflict or you will not merge it: no later
+   bump, bundle or core pin starts while it is open. Reconcile then opens a new one.
+8. Reconcile (`registry-ci/reconcile.py`) carries the release on: the
+   `simaptic-default` bump and release, the bundle, then the core pin PR. Two of
+   these wait for a person: the `simaptic-default` release opens a registry PR of
+   its own, which needs the approval in step 7 before the bundle is cut, and the
+   owner merges the core pin PR.
 
 ## Plugin packs
 
@@ -40,8 +53,7 @@ with these differences:
   release exists.
 - `pack.yml` does not run the pack's own tests. The pack's `ci.yml` must call
   `pack.yml` (with `release` off) and also run its tests.
-- The registry entry lists `main` in `contents`. A new pack's first registry
-  PR is left for a human to merge; the gate does not merge it.
+- The registry entry lists `main` in `contents`.
 
 ## simaptic-default
 

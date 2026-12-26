@@ -2,10 +2,8 @@ name: Registry reconcile
 # Lives on the registry's default branch (main, the v7 registry) because
 # workflow_run and schedule only run from the default branch. It reads registry
 # 8.x, simaptic-default, simaptic-ce and the bundle repo as data through the
-# API; it never checks out or runs registry code. Pin SIMAPTIC_PACK_CI_SHA to a
-# full simaptic-pack-ci commit SHA; the job refuses anything else.
-# Re-pin it after the pack-ci release-automation PR merges (the current value is
-# a pre-merge local commit).
+# API; it never checks out or runs registry code. It checks out
+# simaptic-pack-ci at the v1 tag.
 # Owner setup at rollout: repo variable CI_BOT_LOGIN (the job fails if it is
 # empty) and secrets CI_APP_ID / CI_APP_PRIVATE_KEY.
 # Credentials: a GitHub App. GITHUB_TOKEN_READ is one read-only token (contents,
@@ -24,7 +22,7 @@ on:
 permissions:
   contents: read
 env:
-  SIMAPTIC_PACK_CI_SHA: '69f6ecb387a7db183501e289b91efe4081454754'
+  PACK_CI_REF: v1
 concurrency:
   group: reconcile
   cancel-in-progress: false
@@ -40,12 +38,10 @@ jobs:
       github.event.workflow_run.repository.full_name == github.repository &&
       github.event.workflow_run.head_repository.full_name == github.repository) }}
     steps:
-      - name: Require a pinned simaptic-pack-ci SHA and a bot login
+      - name: Require a bot login
         env:
           BOT_LOGIN: ${{ vars.CI_BOT_LOGIN }}
         run: |
-          [[ "$SIMAPTIC_PACK_CI_SHA" =~ ^[0-9a-f]{40}$ ]] \
-            || { echo "::error::SIMAPTIC_PACK_CI_SHA must be a full commit SHA"; exit 1; }
           [ -n "$BOT_LOGIN" ] \
             || { echo "::error::repo variable CI_BOT_LOGIN is empty"; exit 1; }
       - name: Mint the read-only token
@@ -63,11 +59,11 @@ jobs:
             simaptic-module-bundle
           permission-contents: read
           permission-pull-requests: read
-      - name: Check out simaptic-pack-ci at the pinned SHA
+      - name: Check out simaptic-pack-ci at v1
         uses: actions/checkout@v7
         with:
           repository: Simaptic-Labs/simaptic-pack-ci
-          ref: ${{ env.SIMAPTIC_PACK_CI_SHA }}
+          ref: ${{ env.PACK_CI_REF }}
           token: ${{ steps.read-token.outputs.token }}
           persist-credentials: false
           path: ci

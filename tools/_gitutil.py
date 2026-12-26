@@ -20,7 +20,7 @@ from ci_common import CIError  # noqa: E402,F401
 def _env() -> dict:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.setdefault("GIT_COMMITTER_NAME", "Simaptic pack tools")
-    env.setdefault("GIT_COMMITTER_EMAIL", "noreply@bc-security.org")
+    env.setdefault("GIT_COMMITTER_EMAIL", "noreply@simaptic.ai")
     env.setdefault("GIT_AUTHOR_NAME", env["GIT_COMMITTER_NAME"])
     env.setdefault("GIT_AUTHOR_EMAIL", env["GIT_COMMITTER_EMAIL"])
     return env

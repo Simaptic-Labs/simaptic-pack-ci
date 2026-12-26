@@ -152,6 +152,23 @@ def test_sync_shared_updates_lock_and_pin(tmp_path, ci, capsys):
     assert sync_shared.main(argv) == 0
 
 
+def test_sync_shared_leaves_a_tag_pin_alone(tmp_path, ci, capsys):
+    old = commit_manifest(ci, entry("pa"))
+    pack = tmp_path / "packs/pa"
+    make_pack(pack, "pa", old, V1)
+    ci_yml = pack / ".github/workflows/ci.yml"
+    ci_yml.write_text(ci_yml.read_text().replace(f"{PIN}{old}", f"{PIN}v1"))
+    git(pack, "commit", "-qam", "call v1")
+    new = commit_manifest(ci, entry("pa", "pb"))
+    argv = ["--manifest-commit", new, "--packs-dir", str(tmp_path / "packs"),
+            "--ci-repo", str(ci)]
+    assert sync_shared.main(argv) == 0, capsys.readouterr().err
+    workflow = git(pack, "show", f"sync/{new}:.github/workflows/ci.yml")
+    assert workflow == f"uses: {PIN}v1"
+    lock = yaml.safe_load(git(pack, "show", f"sync/{new}:shared-sources.lock"))
+    assert lock["simaptic_pack_ci"] == new
+
+
 def test_sync_shared_without_source_fails(tmp_path, ci, capsys):
     old = commit_manifest(ci, entry("pa"))
     make_pack(tmp_path / "packs/pa", "pa", old, V1)

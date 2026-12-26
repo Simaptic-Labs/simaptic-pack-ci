@@ -1,13 +1,12 @@
 name: Registry CI
-# Copied into simaptic-plugin-registry (8.x) at S2 (spec R5). Pin
-# SIMAPTIC_PACK_CI_SHA to a full simaptic-pack-ci commit SHA when copying; the job
-# refuses anything else. Credentials (R3): a GitHub App (CI_APP_ID +
+# Copied into simaptic-plugin-registry (8.x) at S2 (spec R5). It checks out
+# simaptic-pack-ci at the v1 tag. Credentials (R3): a GitHub App (CI_APP_ID +
 # CI_APP_PRIVATE_KEY, owner Simaptic-Labs). One minted read-only token clones
-# simaptic-pack-ci and Simaptic over HTTPS (command-scoped, nothing persisted) and is
-# exported as SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN so the check can read the
-# private pack release assets. The git clone auth is scrubbed before the registry
-# check runs; the read-only marketplace token stays, as before. GITHUB_TOKEN is
-# never used cross-repo.
+# simaptic-pack-ci and Simaptic CE over HTTPS (command-scoped, nothing persisted)
+# and is exported as SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN so the check can
+# read the private pack release assets. The git clone auth is scrubbed before the
+# registry check runs; the read-only marketplace token stays, as before.
+# GITHUB_TOKEN is never used cross-repo.
 on:
   pull_request:
     branches: ['8.x']
@@ -16,15 +15,11 @@ on:
 permissions:
   contents: read
 env:
-  SIMAPTIC_PACK_CI_SHA: 'set-to-a-40-character-commit-sha'
+  PACK_CI_REF: v1
 jobs:
   registry:
     runs-on: ubuntu-latest
     steps:
-      - name: Require a pinned simaptic-pack-ci SHA
-        run: |
-          echo "$SIMAPTIC_PACK_CI_SHA" | grep -Eq '^[0-9a-f]{40}$' \
-            || { echo "::error::SIMAPTIC_PACK_CI_SHA must be a full commit SHA"; exit 1; }
       - name: Check out the proposed registry
         uses: actions/checkout@v7
         with:
@@ -44,17 +39,17 @@ jobs:
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
           owner: Simaptic-Labs
           permission-contents: read
-      - name: Check out simaptic-pack-ci at the pinned SHA
+      - name: Check out simaptic-pack-ci at v1
         uses: actions/checkout@v7
         with:
           repository: Simaptic-Labs/simaptic-pack-ci
-          ref: ${{ env.SIMAPTIC_PACK_CI_SHA }}
+          ref: ${{ env.PACK_CI_REF }}
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: ci
       - name: Python and uv
         uses: ./ci/.github/actions/uv
-      - name: Simaptic
+      - name: Simaptic CE
         uses: ./ci/.github/actions/simaptic-ce
         with:
           ref: main
@@ -66,6 +61,5 @@ jobs:
           SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN: >-
             ${{ steps.app-token.outputs.token }}
         run: >
-          uv run --project simaptic-ce/server --no-sync python ci/registry-ci/check.py --base base/registry.yaml
-          --head head/registry.yaml --simaptic-ce simaptic-ce
+          uv run --project simaptic-ce/server --no-sync python ci/registry-ci/check.py --base base/registry.yaml --head head/registry.yaml --simaptic-ce simaptic-ce
 

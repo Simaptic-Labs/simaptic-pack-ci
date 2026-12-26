@@ -781,11 +781,11 @@ jobs:
           echo "::add-mask::$b64"
           cd registry
           git config user.name "simaptic-pack-ci"
-          git config user.email "noreply@bc-security.org"
+          git config user.email "noreply@simaptic.ai"
           git checkout -b "$branch"
           git commit -am "$name $VERSION"
           git -c http.extraheader="AUTHORIZATION: basic $b64" push origin "$branch"
-          # Opened for review: nothing merges automatically.
+          # The registry gate merges it after a maintainer approves it.
           gh pr create --repo Simaptic-Labs/simaptic-plugin-registry --base 8.x \
             --head "$branch" --title "$name $VERSION" \
             --body "Registry entry for $name $VERSION, from $GITHUB_REPOSITORY@$GITHUB_REF_NAME."
