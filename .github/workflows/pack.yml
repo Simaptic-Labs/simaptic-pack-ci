@@ -465,11 +465,11 @@ jobs:
           persist-credentials: false
           path: ci
           fetch-depth: 0
-      - name: Check out the registry (8.x)
+      - name: Check out the registry (1.x)
         uses: actions/checkout@v7
         with:
           repository: Simaptic-Labs/simaptic-plugin-registry
-          ref: 8.x
+          ref: 1.x
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: registry
@@ -747,11 +747,11 @@ jobs:
           persist-credentials: false
           path: ci
           fetch-depth: 0
-      - name: Check out the registry (8.x)
+      - name: Check out the registry (1.x)
         uses: actions/checkout@v7
         with:
           repository: Simaptic-Labs/simaptic-plugin-registry
-          ref: 8.x
+          ref: 1.x
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: registry
@@ -761,7 +761,7 @@ jobs:
           python-version: '3.14'
       - name: Install PyYAML
         run: python -m pip install pyyaml
-      - name: Add the registry entry and open a PR on 8.x
+      - name: Add the registry entry and open a PR on 1.x
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TOKEN: ${{ steps.app-token.outputs.token }}
@@ -786,6 +786,6 @@ jobs:
           git commit -am "$name $VERSION"
           git -c http.extraheader="AUTHORIZATION: basic $b64" push origin "$branch"
           # The registry gate merges it after a maintainer approves it.
-          gh pr create --repo Simaptic-Labs/simaptic-plugin-registry --base 8.x \
+          gh pr create --repo Simaptic-Labs/simaptic-plugin-registry --base 1.x \
             --head "$branch" --title "$name $VERSION" \
             --body "Registry entry for $name $VERSION, from $GITHUB_REPOSITORY@$GITHUB_REF_NAME."

@@ -1,7 +1,7 @@
 """Registry repo CI (spec R5): ``check.py --base <registry.yaml> --head
 <registry.yaml> --simaptic-ce <checkout> [--local-rehearsal]``.
 
-``--base`` is the registry as it is on ``8.x`` (a missing file is an empty
+``--base`` is the registry as it is on ``1.x`` (a missing file is an empty
 registry); ``--head`` is the proposed one. Run it under the Simaptic checkout's
 uv environment so core's own schema code is importable:
 

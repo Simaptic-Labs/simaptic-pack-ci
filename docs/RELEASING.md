@@ -13,7 +13,7 @@
    `upload` then puts it, with its `.sha256`, on a release of the pack repository.
 5. `publish` adds the registry entry (asset URL, sha256, plugin metadata), pushes
    branch `pack/<name>-<version>` to `simaptic-plugin-registry` and opens a
-   PR against `8.x`.
+   PR against `1.x`.
 6. The registry gate (`registry-ci/gate.py`, run from the registry's `main`)
    checks that an App-authored `pack/*` PR touches only `registry.yaml`, that
    each added version passes the release-origin check (a green PR merge into
@@ -24,8 +24,9 @@
    PR.
 7. A PR that passes waits, with a pending `registry-gate` status, until someone
    with write access approves its head commit. A commit pushed later needs a new
-   approval. Approving does not start the gate: the daily reconcile run does (for a
-   PR more than half an hour old), and then the PR merges. To merge sooner, run
+   approval. Approving does not start the gate: the next reconcile run does (daily and
+   after each merge into `1.x`, for a PR more than half an hour old), and then the PR
+   merges. To merge sooner, run
    `gh workflow run gate.yml -R Simaptic-Labs/simaptic-plugin-registry -f pr=<n>`.
    If two PRs wait for the same pack, approve the newest and close the others:
    they edit the same lines, so once one merges the rest conflict. Close a
@@ -68,7 +69,7 @@ docs/BUNDLING.md).
 ## Re-cutting the bundle
 
 The offline bundle is cut by the `Bundle cut` workflow, dispatched by reconcile
-or by hand (or locally with `bundle/cut.py`), for a Simaptic release candidate. Inputs: the Simaptic ref, an `8.x`
+or by hand (or locally with `bundle/cut.py`), for a Simaptic release candidate. Inputs: the Simaptic ref, a `1.x`
 registry commit, and optionally the `simaptic-default` version core pins now.
 
 1. `cut.py` selects, for each pack in `default-set.yaml`, the newest version

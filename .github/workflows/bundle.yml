@@ -31,7 +31,7 @@ on:
         required: true
         default: main
       registry-ref:
-        description: simaptic-plugin-registry 8.x commit
+        description: simaptic-plugin-registry 1.x commit
         required: true
       current-ref:
         description: >-
@@ -374,7 +374,7 @@ jobs:
             echo "::notice::no predecessor bundle-$old_ref; pinning the first bundle without an old diff"
             echo "has-old=" >> "$GITHUB_OUTPUT"
           fi
-      - name: Fetch the 8.x registry for the per-pack release links
+      - name: Fetch the 1.x registry for the per-pack release links
         # The bundle's registry.yaml has relative tar_urls; the published
         # registry at registry-ref names each pack's repository.
         env:

@@ -1,7 +1,7 @@
 name: Registry reconcile
-# Lives on the registry's default branch (main, the v7 registry) because
+# Lives on the registry's default branch (main) because
 # workflow_run and schedule only run from the default branch. It reads registry
-# 8.x, simaptic-default, simaptic-ce and the bundle repo as data through the
+# 1.x, simaptic-default, simaptic-ce and the bundle repo as data through the
 # API; it never checks out or runs registry code. It checks out
 # simaptic-pack-ci at the v1 tag.
 # Owner setup at rollout: repo variable CI_BOT_LOGIN (the job fails if it is
@@ -15,7 +15,7 @@ on:
   workflow_run:
     workflows: ['Registry CI']
     types: [completed]
-    branches: ['8.x']
+    branches: ['1.x']
   schedule:
     - cron: '17 6 * * *'
   workflow_dispatch:

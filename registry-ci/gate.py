@@ -3,12 +3,12 @@
     gate.py --pr <n> --bot-login <login> --exempt <release-origin-exempt.yaml>
         [--ci-conclusion <c> --ci-head-sha <sha>] [--result-file <path>]
 
-Runs from the registry's default branch and reads ``8.x``, the PR head and
+Runs from the registry's default branch and reads ``1.x``, the PR head and
 their merge-base as data (the contents API), never as code. What the PR adds,
 changes or removes is measured against the merge-base, so a PR whose branch is
-merely behind ``8.x`` is not read as removing what merged since; an added
-version already on current ``8.x`` and an unmergeable PR are refused, and
-``simaptic-default`` pins are checked against current ``8.x``. A PR with no
+merely behind ``1.x`` is not read as removing what merged since; an added
+version already on current ``1.x`` and an unmergeable PR are refused, and
+``simaptic-default`` pins are checked against current ``1.x``. A PR with no
 problem still waits until someone with write access approves its head commit. It
 fails closed: any exception or unexpected shape is a problem, and a problem means
 no merge. ``--result-file`` receives ``{"state", "description", "sha"}`` for the
@@ -47,7 +47,7 @@ from release_origin import (  # noqa: E402
 )
 
 REGISTRY = "Simaptic-Labs/simaptic-plugin-registry"
-BASE_REF = "8.x"
+BASE_REF = "1.x"
 DEFAULT_PACK = "simaptic-default"
 DEFAULT_REPO = "Simaptic-Labs/simaptic-default"
 CI_WORKFLOW_PATH = ".github/workflows/registry-ci.yml"
@@ -101,7 +101,7 @@ def _immutability(base: dict, head: dict) -> list[str]:
 
 
 def _default_problems(version: str, entry: dict, base_index: dict) -> list[str]:
-    """A bare metapackage whose pins all name versions on current ``8.x``
+    """A bare metapackage whose pins all name versions on current ``1.x``
     (``base_index`` is the current index, not the merge-base's)."""
     label = f"{DEFAULT_PACK} {version}"
     deps = entry.get("dependencies")
@@ -175,8 +175,8 @@ def gate_problems(  # noqa: PLR0913
 ) -> list[str]:
     """Every reason not to merge; empty means merge.
 
-    ``base`` is the registry at the merge-base of ``8.x`` and the PR head (what
-    the PR changed is ``base`` -> ``head``); ``current`` is ``8.x`` now (default
+    ``base`` is the registry at the merge-base of ``1.x`` and the PR head (what
+    the PR changed is ``base`` -> ``head``); ``current`` is ``1.x`` now (default
     ``base``), against which added versions must be new and pins must resolve.
     """
     current = base if current is None else current
@@ -379,7 +379,7 @@ def gather_facts(api, number: int, ci: tuple[str, str] | None) -> PrFacts:
 
 
 def _merge_base(api, head_sha: str) -> str:
-    """The merge-base commit of ``8.x`` and the PR head (compare API)."""
+    """The merge-base commit of ``1.x`` and the PR head (compare API)."""
     cmp = api.get(f"/repos/{REGISTRY}/compare/{BASE_REF}...{head_sha}")
     sha = ((cmp or {}).get("merge_base_commit") or {}).get("sha")
     _require_sha(sha)

@@ -64,7 +64,7 @@ class State:
     bump_prs: dict[str, str]
     open_registry_prs: list[tuple[int, str, datetime]]
     bundles: dict[str, set[str]]
-    v8_ref: str
+    main_ref: str
     bundle_pin_ref: str | None
     # The open bot/bundle-pin PR's ``mergeable``: None when there is no PR or
     # GitHub has not computed it yet (neither is a reason to rebuild).
@@ -112,7 +112,7 @@ def _chain(state: State) -> list[Action]:
     """The one step of bump, release-default, bundle, core-pin that applies."""
     latest = cut.latest_default(state.registry)
     if latest is None:
-        _notice(f"no {cut.DEFAULT_PACK} in the registry's 8.x")
+        _notice(f"no {cut.DEFAULT_PACK} in the registry's 1.x")
     main_version = state.default_main_version
     if state.default_release_conflicts:
         raise ValueError(
@@ -139,8 +139,8 @@ def _chain(state: State) -> list[Action]:
         return [Action("bundle", latest[0])]
     complete = _complete(state)
     newest = max(complete, key=version_key) if complete else None
-    if newest is None or version_key(newest) <= version_key(state.v8_ref):
-        _notice(f"v8 pins {state.v8_ref}, at or above every complete bundle")
+    if newest is None or version_key(newest) <= version_key(state.main_ref):
+        _notice(f"core pins {state.main_ref}, at or above every complete bundle")
         return []
     if newest == state.bundle_pin_ref and state.bundle_pin_mergeable is not False:
         return []
@@ -214,7 +214,7 @@ def _bump_prs(api) -> dict[str, str]:
 
 
 def _bot_prs(api, bot_login: str) -> list[tuple[int, str, datetime]]:
-    prs = api.get_all(f"/repos/{REGISTRY}/pulls", {"state": "open", "base": "8.x"})
+    prs = api.get_all(f"/repos/{REGISTRY}/pulls", {"state": "open", "base": "1.x"})
     return [
         (pr["number"], pr["head"]["ref"], datetime.fromisoformat(pr["created_at"]))
         for pr in prs
@@ -238,8 +238,8 @@ def _bundles(api) -> dict[str, set[str]]:
 
 
 def gather(api, open_prs: list[tuple[int, str, datetime]]) -> tuple[State, str]:
-    """The state and the registry's ``8.x`` HEAD sha."""
-    sha = api.get(f"/repos/{REGISTRY}/commits/8.x")["sha"]
+    """The state and the registry's ``1.x`` HEAD sha."""
+    sha = api.get(f"/repos/{REGISTRY}/commits/1.x")["sha"]
     plugin = yaml.safe_load(_contents(api, DEFAULT_REPO, "pack/plugin.yaml", "main"))
     pin_ref = _core_ref(api, PIN_BRANCH)
     state = State(
@@ -252,7 +252,7 @@ def gather(api, open_prs: list[tuple[int, str, datetime]]) -> tuple[State, str]:
         bump_prs=_bump_prs(api),
         open_registry_prs=open_prs,
         bundles=_bundles(api),
-        v8_ref=_core_ref(api, CORE_BASE),
+        main_ref=_core_ref(api, CORE_BASE),
         bundle_pin_ref=pin_ref,
         bundle_pin_mergeable=None if pin_ref is None else _pin_pr_mergeable(api),
         default_release_conflicts=any(

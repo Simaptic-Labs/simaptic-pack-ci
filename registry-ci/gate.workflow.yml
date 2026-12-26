@@ -1,7 +1,7 @@
 name: Registry gate
-# Lives on the registry's default branch (main, the v7 registry) because
-# workflow_run only runs from the default branch. It filters to PRs into 8.x and
-# reads 8.x as data; it never checks out or runs PR code. It checks out
+# Lives on the registry's default branch (main) because
+# workflow_run only runs from the default branch. It filters to PRs into 1.x and
+# reads 1.x as data; it never checks out or runs PR code. It checks out
 # simaptic-pack-ci at the v1 tag.
 # Owner setup at rollout: repo variable CI_BOT_LOGIN (the bot's PR author login,
 # the job fails if it is empty) and secrets CI_APP_ID / CI_APP_PRIVATE_KEY.
@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       pr:
-        description: Registry pull request number (into 8.x)
+        description: Registry pull request number (into 1.x)
         required: true
 permissions:
   contents: read
@@ -67,11 +67,11 @@ jobs:
           pr="${INPUT_PR:-$RUN_PR}"
           if [ -z "$pr" ] && [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
             found=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$CI_HEAD_SHA/pulls" \
-              --jq '.[] | select(.base.ref == "8.x") | .number')
+              --jq '.[] | select(.base.ref == "1.x") | .number')
             pr="${found%%$'\n'*}"
           fi
           if [ -z "$pr" ]; then
-            echo "::notice::No 8.x pull request found for this run; nothing to gate."
+            echo "::notice::No 1.x pull request found for this run; nothing to gate."
             exit 0
           fi
           case "$pr" in
@@ -80,8 +80,8 @@ jobs:
           info=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '"\(.base.ref) \(.head.sha)"')
           base=${info%% *}
           head=${info#* }
-          if [ "$base" != "8.x" ]; then
-            echo "::notice::PR #$pr targets $base, not 8.x; skipping."
+          if [ "$base" != "1.x" ]; then
+            echo "::notice::PR #$pr targets $base, not 1.x; skipping."
             exit 0
           fi
           echo "pr=$pr" >> "$GITHUB_OUTPUT"
@@ -143,8 +143,8 @@ jobs:
           fi
           python ci/registry-ci/gate.py "${args[@]}"
       # Also runs when an earlier step failed before the PR was resolved: on
-      # workflow_run the CI run's head SHA is an 8.x PR head (Registry CI's
-      # pull_request trigger is 8.x-only), so the failure still reaches the PR.
+      # workflow_run the CI run's head SHA is a 1.x PR head (Registry CI's
+      # pull_request trigger is 1.x-only), so the failure still reaches the PR.
       - name: Post the registry-gate status on the PR head
         if: |-
           ${{ always() && (steps.pr.outputs.pr != '' ||

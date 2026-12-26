@@ -113,6 +113,15 @@ def test_drift_requires_a_manifest_at_the_lock_commit(tmp_path, ci, capsys):
     assert "no shared-sources.yaml" in capsys.readouterr().err
 
 
+def test_drift_refuses_the_old_lock_key(tmp_path, ci, capsys):
+    sha = commit_manifest(ci, entry("pa"))
+    make_pack(tmp_path / "pa", "pa", sha, V1)
+    lock = tmp_path / "pa/shared-sources.lock"
+    lock.write_text(lock.read_text().replace("simaptic_pack_ci", "empire_pack_ci"))
+    assert drift.main([str(tmp_path / "pa"), "--ci-repo", str(ci)]) == 1
+    assert "lock simaptic_pack_ci None is not a full commit SHA" in capsys.readouterr().err
+
+
 def test_sync_shared_updates_lock_and_pin(tmp_path, ci, capsys):
     old = commit_manifest(ci, entry("pa", "pb"))
     packs = tmp_path / "packs"

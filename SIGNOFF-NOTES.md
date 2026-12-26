@@ -8,7 +8,7 @@ the `v1` tag names.
 
 - [ ] This repository: rulesets let only admins create, move or delete `v*` tags,
       and require a reviewed PR on `main`.
-- [ ] Branch protection on the default branch (`main` and `8.x` for the registry):
+- [ ] Branch protection on the default branch (`main` and `1.x` for the registry):
       required reviews and required status checks, no force-push. Not available for a
       private repository on the Free plan.
 - [ ] A `CODEOWNERS` file that names the owners for `/.github/workflows/`,
