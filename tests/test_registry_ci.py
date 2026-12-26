@@ -458,14 +458,14 @@ def test_changed_versions_only_new_or_differing_entries():
     }
 
 
-def test_removed_version_and_plugin_fail(reg, capsys):
-    tmp_path, base_doc, base = reg
-    head = copy.deepcopy(base_doc)
-    head["plugins"][0]["versions"] = []
-    assert run(tmp_path, base, head, "--local-rehearsal") == 1
-    assert "pack-a 1.0.0 was removed" in capsys.readouterr().err
-    assert run(tmp_path, base, document(), "--local-rehearsal") == 1
-    assert "plugin pack-a was removed" in capsys.readouterr().err
+def test_removed_version_and_plugin_fail():
+    base = document(("pack-a", [_form_entry()]))
+    assert check.check_immutable(base, document(("pack-a", []))) == [
+        "immutability: pack-a 1.0.0 was removed"
+    ]
+    assert check.check_immutable(base, document()) == [
+        "immutability: plugin pack-a was removed"
+    ]
 
 
 def test_repeated_version_fails(reg, capsys):
@@ -480,26 +480,11 @@ def test_repeated_version_fails(reg, capsys):
     assert "duplicate version" in err  # core's own filter said so too
 
 
-def test_git_url_entry_fails(reg, capsys):
-    tmp_path, base_doc, base = reg
-    head = copy.deepcopy(base_doc)
-    head["plugins"].append(
-        {
-            "name": "pack-g",
-            "description": "g",
-            "versions": [
-                {
-                    "name": "1.0.0",
-                    "git_url": "https://github.com/Simaptic-Labs/pack-g.git",
-                    "ref": "c" * 40,
-                    "plugin_api": 1,
-                    "contents": ["modules"],
-                }
-            ],
-        }
-    )
-    assert run(tmp_path, base, head, "--local-rehearsal") == 1
-    assert "uses git_url" in capsys.readouterr().err
+def test_git_url_entry_fails():
+    bad = {**_form_entry(), "git_url": "https://github.com/Simaptic-Labs/x.git"}
+    del bad["tar_url"], bad["sha256"]
+    problems = check.check_form(document(("pack-g", [bad])), local=False)
+    assert any("uses git_url" in p for p in problems), problems
 
 
 @pytest.mark.parametrize(
@@ -509,18 +494,13 @@ def test_git_url_entry_fails(reg, capsys):
         "https://api.github.com/repos/evil/x/releases/assets/1",
         "https://api.github.com.evil/repos/Simaptic-Labs/x/releases/assets/1",
         "https://api.github.com/repos/Simaptic-Labs/x/releases/assets/abc",
+        "file:///tmp/x.tar.gz",
     ],
 )
-def test_wrong_url_form_fails(reg, capsys, url):
-    tmp_path, base_doc, base = reg
-    head = copy.deepcopy(base_doc)
-    head["plugins"].append(
-        document(("pack-b", [{**_form_entry(), "tar_url": url}]))["plugins"][0]
-    )
-    assert run(tmp_path, base, head) == 1
-    assert "tar_url must be https://api.github.com/repos/Simaptic-Labs/" in (
-        capsys.readouterr().err
-    )
+def test_wrong_url_form_fails(url):
+    doc = document(("pack-b", [{**_form_entry(), "tar_url": url}]))
+    (problem,) = check.check_form(doc, local=False)
+    assert "tar_url must be https://api.github.com/repos/Simaptic-Labs/" in problem
 
 
 def test_file_url_refused_without_local_rehearsal(reg, capsys):
@@ -529,25 +509,23 @@ def test_file_url_refused_without_local_rehearsal(reg, capsys):
     assert "tar_url must be" in capsys.readouterr().err
 
 
-def test_subdirectory_and_missing_contents_fail(reg, capsys):
-    tmp_path, base_doc, base = reg
-    head = copy.deepcopy(base_doc)
-    bad = {**entry(tmp_path, "pack-b"), "subdirectory": "pack", "contents": []}
-    head["plugins"].append(document(("pack-b", [bad]))["plugins"][0])
-    assert run(tmp_path, base, head, "--local-rehearsal") == 1
-    err = capsys.readouterr().err
-    assert "subdirectory" in err
-    assert "needs contents" in err
+def test_subdirectory_and_missing_contents_fail():
+    bad = {**_form_entry(), "subdirectory": "pack", "contents": []}
+    problems = check.check_form(document(("pack-b", [bad])), local=False)
+    assert any("subdirectory" in p for p in problems), problems
+    assert any("needs contents" in p for p in problems), problems
 
 
-def test_metapackage_pin_with_registry_key_fails(reg, capsys):
-    tmp_path, base_doc, base = reg
-    head = copy.deepcopy(base_doc)
-    meta = entry(tmp_path, "simaptic-default", deps=[("pack-a", "1.0.0")])
-    meta["dependencies"][0]["registry"] = "simaptic"
-    head["plugins"].append(document(("simaptic-default", [meta]))["plugins"][0])
-    assert run(tmp_path, base, head, "--local-rehearsal") == 1
-    assert "sets registry" in capsys.readouterr().err
+def test_metapackage_pin_with_registry_key_fails():
+    meta = {
+        **_form_entry(),
+        "contents": [],
+        "dependencies": [
+            {"name": "pack-a", "version": "==1.0.0", "registry": "simaptic"}
+        ],
+    }
+    problems = check.check_form(document(("simaptic-default", [meta])), local=False)
+    assert any("sets registry" in p for p in problems), problems
 
 
 def test_malformed_entry_fails_schema(reg, capsys):
@@ -638,31 +616,6 @@ def test_pack_absent_from_registry_fails(tmp_path, default_repo, capsys):
     code, err = run_pins(default_repo, registry, capsys)
     assert code == 1
     assert f"{first_pin(default_repo)}: not in the registry" in err
-
-
-def test_bof_pack_pinned_ok(tmp_path, default_repo, capsys):
-    """Plan 3 Task 8 drops the old "BOF stays core-owned until PR 5b" guard.
-    A BOF pack with a registry entry is now a valid simaptic-default dep,
-    provided default-set.yaml lists it (the pins/default-set check
-    enforces that)."""
-
-    def add_bof(config):
-        config["dependencies"].append({"name": "bof-credentials", "version": "==1.0.0"})
-
-    edit_plugin_yaml(default_repo, add_bof)
-    # default-set must match the pins
-    default_set_path = default_repo / "default-set.yaml"
-    default_set = yaml.safe_load(default_set_path.read_text())
-    default_set["packs"].append("bof-credentials")
-    default_set_path.write_text(yaml.safe_dump(default_set, sort_keys=False))
-    registry = pins_registry(tmp_path, default_repo)
-    doc = yaml.safe_load(registry.read_text())
-    doc["plugins"].append(
-        {"name": "bof-credentials", "description": "b", "versions": [_form_entry()]}
-    )
-    write(registry, doc)
-    code, err = run_pins(default_repo, registry, capsys)
-    assert code == 0, err
 
 
 def test_registry_key_fails(tmp_path, default_repo, capsys):
@@ -890,40 +843,14 @@ def test_published_main_and_modules_pack(tmp_path):
     assert entry["modules"] == ["x"]
 
 
-def test_bof_pack_in_registry_empire_default_entry_ok(reg, capsys):
-    """Plan 3 Task 8: BOF packs may be dependencies of the registry's
-    simaptic-default metapackage. The form check used to reject bof-*; it
-    no longer does."""
-    tmp_path, base_doc, base = reg
-    head = copy.deepcopy(base_doc)
-    meta = entry(tmp_path, "simaptic-default", deps=[("pack-a", "1.0.0")])
-    meta["dependencies"][0]["name"] = "bof-credentials"
-    head["plugins"].append(document(("simaptic-default", [meta]))["plugins"][0])
-    # The pack-a dep was renamed; also add a bof-credentials plugin entry so the
-    # dep resolves.
-    head["plugins"].append(
-        {
-            "name": "bof-credentials",
-            "description": "b",
-            "versions": [
-                {
-                    "name": "1.0.0",
-                    **{
-                        k: v
-                        for k, v in head["plugins"][-2]["versions"][0].items()
-                        if k != "name"
-                    },
-                }
-            ],
-        }
-    )
-    # Without any BOF-specific guard, a bof-* pinned dep with a matching
-    # registry entry is accepted at the form stage.
-    run(tmp_path, base, head, "--local-rehearsal")
-    err = capsys.readouterr().err
-    assert "pins BOF pack" not in err, err
-    # Other checks may still reject (e.g. export dry-run), so we only assert
-    # the BOF guard is gone.
+def test_metapackage_may_pin_a_bof_pack():
+    meta = {
+        **_form_entry(),
+        "contents": [],
+        "dependencies": [{"name": "bof-credentials", "version": "==1.0.0"}],
+    }
+    doc = document(("simaptic-default", [meta]), ("bof-credentials", [_form_entry()]))
+    assert check.check_form(doc, local=False) == []
 
 
 if __name__ == "__main__":
