@@ -119,7 +119,10 @@ def _chain(state: State) -> list[Action]:
         )
     if _default_releases(state.open_registry_prs):
         # A second one would conflict with it as soon as it merges.
-        _notice(f"a {cut.DEFAULT_PACK} release is open; waiting for it")
+        _notice(
+            f"a {cut.DEFAULT_PACK} release is open; no further step runs until "
+            "its registry PR is merged or closed"
+        )
         return []
     if _bump_needed(state):
         return [Action("bump")]
