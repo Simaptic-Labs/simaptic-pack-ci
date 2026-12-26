@@ -8,8 +8,7 @@ They are for authorized security testing, red-team engagements and research only
 
 ## Provenance
 
-- The modules are generated from Simaptic core. A fix is made in core and brought
-  over with `tools/port-from-core` or regeneration; it is not made by hand here.
+- The modules are maintained in this repository, and a fix is a PR here.
 - Shared source files (listed in `shared-sources.lock`) are copies kept in step
   with `simaptic-pack-ci`'s `shared-sources.yaml` through sync PRs. Do not edit one
   in this repository.
