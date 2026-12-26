@@ -32,10 +32,10 @@
    `simaptic-default` PR too if it is in conflict or you will not merge it: no later
    bump, bundle or core pin starts while it is open. Reconcile then opens a new one.
 8. Reconcile (`registry-ci/reconcile.py`) carries the release on: the
-   `simaptic-default` bump and release, the bundle, then the core pin PR. Two of
-   these wait for a person: the `simaptic-default` release opens a registry PR of
-   its own, which needs the approval in step 7 before the bundle is cut, and the
-   owner merges the core pin PR.
+   `simaptic-default` bump and release, the bundle, then the core pin PR. Three of
+   these wait for a person: the owner merges the `bot/routine-bump` PR, approves the
+   registry PR that the `simaptic-default` release opens (step 7), and merges the
+   core pin PR. Each step starts only when the one before it is done.
 
 ## Plugin packs
 
@@ -58,10 +58,11 @@ with these differences:
 ## simaptic-default
 
 `simaptic-default` pins exact pack versions. Its `bump.yml` runs
-`ci/default_bump.py`: a routine bump moves the pins to the selection below and
-commits to `main`, and its release workflow tags, packages and opens the
-registry PR. A pack with a newer major gets a `bot/major-<pack>-<N>` PR, which
-the owner merges to accept or closes to decline (see its CONTRIBUTING.md and
+`ci/default_bump.py`: a routine bump moves the pins to the selection below in a PR
+from `bot/routine-bump`. When the owner merges it, the release workflow tags,
+packages and opens the registry PR. Until then, reconcile starts no release retry,
+bundle or core pin. A pack with a newer major gets a `bot/major-<pack>-<N>` PR,
+which the owner merges to accept or closes to decline (see its CONTRIBUTING.md and
 docs/BUNDLING.md).
 
 ## Re-cutting the bundle

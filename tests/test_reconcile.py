@@ -67,7 +67,7 @@ def state(**kw):
         "default_set": DSET,
         "default_main_pins": {"alpha": "1.0.0", "beta": "1.0.0"},
         "default_main_version": "1.0.0",
-        "major_prs": {},
+        "bump_prs": {},
         "open_registry_prs": [],
         "bundles": {"1.0.0": files("1.0.0")},
         "v8_ref": "1.0.0",
@@ -102,9 +102,18 @@ def test_unopened_major_dispatches_bump():
 def test_declined_major_does_not_dispatch(pr_state):
     s = state(
         registry=make_registry(alpha=("1.0.0", "2.0.0"), defaults=["1.0.0"]),
-        major_prs={"bot/major-alpha-2": pr_state},
+        bump_prs={"bot/major-alpha-2": pr_state},
     )
     assert kinds(s) == []
+
+
+@pytest.mark.parametrize(
+    "pr_state,actions",
+    [("open", [("bump", "")]), ("closed", []), ("merged", [])],
+)
+def test_open_routine_pr_with_nothing_to_bump_dispatches_bump(pr_state, actions):
+    # bump.yml closes it; merging it would pin what the selection no longer wants.
+    assert kinds(state(bump_prs={"bot/routine-bump": pr_state})) == actions
 
 
 def test_main_version_not_in_registry_dispatches_release():
@@ -395,15 +404,43 @@ def test_cli_branch_404_means_no_pin_other_error_fails(capsys):
     assert run(api) == 1
 
 
-def test_cli_major_pr_states(capsys):
+@pytest.mark.parametrize(
+    "repo,actions",
+    [
+        ({"full_name": "Simaptic-Labs/simaptic-default"}, []),
+        # Not the bot's PR: a fork can use the same branch name.
+        ({"full_name": "someone/simaptic-default"}, [{"kind": "bump", "arg": ""}]),
+        (None, [{"kind": "bump", "arg": ""}]),  # the fork was deleted
+    ],
+)
+def test_cli_declined_major_is_not_bumped_again(capsys, repo, actions):
     registry = make_registry(alpha=("1.0.0", "2.0.0"), defaults=["1.0.0"])
     api, _, _ = cli_api(registry)
     api.responses[("GET", f"{CFG}?ref=bot/bundle-pin")] = GhApiError(404, "x")
     api.responses[("GET_ALL", f"{DEF}/pulls")] = [
-        {"head": {"ref": "bot/major-alpha-2"}, "merged_at": None, "state": "closed"}
+        {
+            "head": {"ref": "bot/major-alpha-2", "repo": repo},
+            "merged_at": None,
+            "state": "closed",
+        }
     ]
     assert run(api) == 0
-    assert json.loads(capsys.readouterr().out) == []
+    assert json.loads(capsys.readouterr().out) == actions
+
+
+def test_cli_open_routine_pr_counts_over_its_older_closed_ones(capsys):
+    api, _, _ = cli_api(make_registry(defaults=["1.0.0"]))
+    api.responses[("GET", f"{CFG}?ref=bot/bundle-pin")] = GhApiError(404, "x")
+    head = {
+        "ref": "bot/routine-bump",
+        "repo": {"full_name": "Simaptic-Labs/simaptic-default"},
+    }
+    api.responses[("GET_ALL", f"{DEF}/pulls")] = [
+        {"head": head, "merged_at": None, "state": "open"},
+        {"head": head, "merged_at": "2026-11-01T00:00:00Z", "state": "closed"},
+    ]
+    assert run(api) == 0
+    assert json.loads(capsys.readouterr().out) == [{"kind": "bump", "arg": ""}]
 
 
 def post_map(api):
