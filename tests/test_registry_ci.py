@@ -509,11 +509,10 @@ def test_file_url_refused_without_local_rehearsal(reg, capsys):
     assert "tar_url must be" in capsys.readouterr().err
 
 
-def test_subdirectory_and_missing_contents_fail():
-    bad = {**_form_entry(), "subdirectory": "pack", "contents": []}
-    problems = check.check_form(document(("pack-b", [bad])), local=False)
-    assert any("subdirectory" in p for p in problems), problems
-    assert any("needs contents" in p for p in problems), problems
+def test_subdirectory_fails():
+    doc = document(("pack-b", [{**_form_entry(), "subdirectory": "pack"}]))
+    (problem,) = check.check_form(doc, local=False)
+    assert "has a subdirectory" in problem
 
 
 def test_metapackage_pin_with_registry_key_fails():

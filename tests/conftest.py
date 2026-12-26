@@ -19,7 +19,9 @@ def require_core():
     """Skip the calling test without a core checkout and core's environment."""
     if not (SIMAPTIC_CE / "simaptic").is_file():
         pytest.skip("needs a simaptic-ce checkout")
-    pytest.importorskip("simaptic.server.core.plugin_registry_schema")
+    # A dependency of core, not a core module: if core moves a module that these
+    # tests need, they must fail, not skip.
+    pytest.importorskip("fastapi", reason="needs core's environment")
 
 
 class FakeGhApi:
