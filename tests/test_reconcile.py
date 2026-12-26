@@ -395,15 +395,28 @@ def test_cli_branch_404_means_no_pin_other_error_fails(capsys):
     assert run(api) == 1
 
 
-def test_cli_major_pr_states(capsys):
+@pytest.mark.parametrize(
+    "repo,actions",
+    [
+        ({"full_name": "Simaptic-Labs/simaptic-default"}, []),
+        # Not the bot's PR: a fork can use the same branch name.
+        ({"full_name": "someone/simaptic-default"}, [{"kind": "bump", "arg": ""}]),
+        (None, [{"kind": "bump", "arg": ""}]),  # the fork was deleted
+    ],
+)
+def test_cli_declined_major_is_not_bumped_again(capsys, repo, actions):
     registry = make_registry(alpha=("1.0.0", "2.0.0"), defaults=["1.0.0"])
     api, _, _ = cli_api(registry)
     api.responses[("GET", f"{CFG}?ref=bot/bundle-pin")] = GhApiError(404, "x")
     api.responses[("GET_ALL", f"{DEF}/pulls")] = [
-        {"head": {"ref": "bot/major-alpha-2"}, "merged_at": None, "state": "closed"}
+        {
+            "head": {"ref": "bot/major-alpha-2", "repo": repo},
+            "merged_at": None,
+            "state": "closed",
+        }
     ]
     assert run(api) == 0
-    assert json.loads(capsys.readouterr().out) == []
+    assert json.loads(capsys.readouterr().out) == actions
 
 
 def post_map(api):

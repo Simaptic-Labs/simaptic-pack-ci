@@ -58,10 +58,11 @@ with these differences:
 ## simaptic-default
 
 `simaptic-default` pins exact pack versions. Its `bump.yml` runs
-`ci/default_bump.py`: a routine bump moves the pins to the selection below and
-commits to `main`, and its release workflow tags, packages and opens the
-registry PR. A pack with a newer major gets a `bot/major-<pack>-<N>` PR, which
-the owner merges to accept or closes to decline (see its CONTRIBUTING.md and
+`ci/default_bump.py`: a routine bump moves the pins to the selection below in a PR
+from `bot/routine-bump`. When the owner merges it, the release workflow tags,
+packages and opens the registry PR. Until then, reconcile starts no release retry,
+bundle or core pin. A pack with a newer major gets a `bot/major-<pack>-<N>` PR,
+which the owner merges to accept or closes to decline (see its CONTRIBUTING.md and
 docs/BUNDLING.md).
 
 ## Re-cutting the bundle

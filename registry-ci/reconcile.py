@@ -199,7 +199,9 @@ def _major_prs(api) -> dict[str, str]:
     out = {}
     for pr in api.get_all(f"/repos/{DEFAULT_REPO}/pulls", {"state": "all"}):
         head = pr["head"]["ref"]
-        if head.startswith("bot/major-"):
+        # A fork (null once deleted) can use the same branch name.
+        repo = (pr["head"].get("repo") or {}).get("full_name")
+        if repo == DEFAULT_REPO and head.startswith("bot/major-"):
             out[head] = (
                 "merged"
                 if pr.get("merged_at")
