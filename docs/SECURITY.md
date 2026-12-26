@@ -55,10 +55,9 @@ Two release jobs hold a write token, each for one repository, and run no pack co
   `package` and releases it only if its hash is the one recorded when it was built.
 - `publish`: `contents: write` and `pull-requests: write` on the registry.
 
-Known limit: the four jobs that mint a read token next to pack code receive the
-App's private key to do so. Code that extracts the key from the runner could mint a
-token with any permission the App has, on any repository it is installed on. A
-second, read-only App for those jobs would close this.
+Known limit: every job that mints a token receives the App's private key to do so,
+including the four that also handle pack-supplied code. Read-only tokens do not
+change that, so review what goes into a pack as you would review CI code.
 
 The bundle and registry workflows keep a read-only token as
 `SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN` so Simaptic can read private release
