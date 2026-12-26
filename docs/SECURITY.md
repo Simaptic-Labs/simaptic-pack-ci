@@ -80,4 +80,6 @@ alone cannot merge an unreviewed release. An admin can still merge a PR by hand.
 
 ## Reporting
 
-Report vulnerabilities through the Empire project's security process (core Empire).
+Report vulnerabilities privately through [GitHub's form](https://github.com/Simaptic-Labs/simaptic-pack-ci/security/advisories/new),
+not as an issue or PR. The form covers this repository, the registry, Simaptic core
+and every pack.

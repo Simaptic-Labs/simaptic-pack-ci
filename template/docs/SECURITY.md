@@ -18,5 +18,5 @@ They are for authorized security testing, red-team engagements and research only
 
 ## Reporting
 
-Report security issues through the Empire project's security process (core
-Empire), not as an issue or PR in this repository.
+Report security issues privately through [GitHub's form](https://github.com/Simaptic-Labs/simaptic-pack-ci/security/advisories/new),
+not as an issue or PR in this repository. One form covers every pack.
