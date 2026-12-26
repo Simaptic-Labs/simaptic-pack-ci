@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from conftest import SIMAPTIC_CE
+from conftest import SIMAPTIC_CE, core_missing
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
@@ -39,8 +39,8 @@ SHA = "a" * 64
 ASSET = "https://api.github.com/repos/Simaptic-Labs/simaptic-pack-ci-fixture/releases/assets/1"
 
 needs_simaptic_ce = pytest.mark.skipif(
-    not (SIMAPTIC_CE / "simaptic").is_file(),
-    reason="set SIMAPTIC_CHECKOUT to a simaptic-ce checkout",
+    core_missing() is not None,
+    reason="needs a simaptic-ce checkout (SIMAPTIC_CHECKOUT) and its environment",
 )
 
 

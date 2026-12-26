@@ -24,7 +24,7 @@ spec.loader.exec_module(backfill)
 
 @pytest.fixture(autouse=True)
 def _core():
-    require_core()
+    require_core(checkout=False)
 
 
 def make_pack(path: Path, ids=("a/one", "b/two")) -> str:

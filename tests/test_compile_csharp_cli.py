@@ -172,7 +172,7 @@ def test_manifest_records_engine(tmp_path):
 
 def test_compile_mode_matches_simaptic_ce():
     """compile_mode is a copy of Simaptic's derive_compile_mode over raw YAML."""
-    require_core()
+    require_core(checkout=False)
     from simaptic.server.core.compile_mode import derive_compile_mode  # noqa: PLC0415
     from simaptic.server.core.module_models import SimapticModule  # noqa: PLC0415
 
