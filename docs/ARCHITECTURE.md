@@ -30,13 +30,14 @@ pushes to `main`) and `release.yml` (`v*` tags, with `release: true`). Input
 
 | Job | What it does |
 | --- | --- |
-| `pin` | Reads the full commit SHA of `simaptic-pack-ci` from the caller's own `uses:` line and fails if it is not a 40-character SHA. |
+| `pin` | Reads the `simaptic-pack-ci` commit the workflow runs from (`job.workflow_sha`); every other job checks its scripts out at that commit. |
 | `validate` | Checks the pack out and runs `ci/validate.py` against a Simaptic checkout. |
 | `drift` | Runs `ci/drift.py`: each shared file must match the lock's sha256, and the lock must equal `shared-sources.yaml` at the commit the lock records. |
 | `generate` | Runs `ci/generate.py --prune` against Simaptic with core's `module_source` removed, for `simaptic-ref` and for `latest-tag`. |
 | `metadata` | Runs `ci/metadata.py`: version and changelog checks against the registry; on a release the version must also be newer than the registry and match the tag. |
 | `csharp-build` | When `build-csharp: true`. Downloads the Simaptic Compiler release that `simaptic-ref`'s `config.yaml` pins, deletes the engine's bundled copy of each library the pack ships (`hide_bundled`), then compiles every library-backed C# module against `pack/module_source/csharp` with `ci/compile_csharp.py` (`--release` on tags). |
-| `package` | Release only. Builds the deterministic tarball with `ci/package.py`, checks it against `git archive`, and uploads it to a private release. |
+| `package` | Release only. Builds the deterministic tarball with `ci/package.py`, checks it against `git archive`, and proves that it installs. |
+| `upload` | Release only. Creates the GitHub release with the tarball and its `.sha256`. Runs no pack code. |
 | `publish` | Release only. Adds the registry entry with `ci/publish_entry.py`, pushes a `pack/<name>-<version>` branch and opens a PR on `8.x`. The registry gate merges it once its checks pass (see `registry-ci/gate.py`). |
 
 Helper scripts and actions are checked out at the pinned SHA, so a pack's CI is
