@@ -2,7 +2,7 @@
 
 About 40 pack repos pin this workflow, so with ``plugin-pack: false`` it must
 behave exactly as before. ``tests/fixtures/pack_yml_baseline.yml`` is the
-pre-plugin-pack baseline (``pack.yml`` at 116db60, with today's names). When
+baseline: ``pack.yml`` without its plugin-pack branches. When
 module-pack behavior intentionally changes, make the same edit there by hand:
 copying ``pack.yml`` over it would compare the file with itself. It is a
 committed snapshot, not

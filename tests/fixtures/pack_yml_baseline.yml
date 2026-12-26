@@ -310,7 +310,6 @@ jobs:
       - name: Validate
         run: uv run --project simaptic-ce/server --no-sync python ci/ci/validate.py pack-repo --simaptic-ce simaptic-ce
   drift:
-    # A plugin pack has no module sources to drift from.
     runs-on: ubuntu-latest
     needs: pin
     steps:
@@ -496,8 +495,6 @@ jobs:
     # have succeeded. The !cancelled() guard is required: without a status
     # function, a skipped build would propagate the skip to this job despite the
     # explicit checks.
-    # A plugin pack skips drift and generate on purpose; a skip is accepted only
-    # then, and pin must have succeeded so a failed pin cannot hide behind them.
     if: ${{ !cancelled() && inputs.release && needs.validate.result == 'success' && needs.drift.result == 'success' && needs.generate.result == 'success' && needs.metadata.result == 'success' && (needs.bof-build.result == 'success' || needs.bof-build.result == 'skipped') && (needs.csharp-build.result == 'success' || needs.csharp-build.result == 'skipped') }}
     runs-on: ubuntu-latest
     needs: [pin, validate, drift, generate, metadata, bof-build, csharp-build]
@@ -629,7 +626,6 @@ jobs:
         # extracted plugin root with --prune so the pack's files are the
         # ones generated even before PR 5b lands. If this step fails, no
         # GitHub release is created, so a broken artifact never ships.
-        # A plugin pack is proved with plugin validate plus a main import.
         run: |
           mkdir -p artifact
           tar -xzf "dist/${{ steps.build.outputs.archive }}" -C artifact

@@ -1,7 +1,6 @@
 """Shared test helpers."""
 
 import copy
-import importlib.util
 import os
 from pathlib import Path
 
@@ -17,9 +16,10 @@ SIMAPTIC_CE = Path(
 
 
 def require_core():
-    """Skip the calling test when core's code cannot be imported."""
-    if importlib.util.find_spec("simaptic") is None:
+    """Skip the calling test without a core checkout and core's environment."""
+    if not (SIMAPTIC_CE / "simaptic").is_file():
         pytest.skip("needs a simaptic-ce checkout")
+    pytest.importorskip("simaptic.server.core.plugin_registry_schema")
 
 
 class FakeGhApi:
