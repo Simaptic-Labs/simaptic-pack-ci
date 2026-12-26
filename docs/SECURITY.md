@@ -29,7 +29,8 @@ on the tag at once, with no PR in their repositories. So:
 
 - A ruleset on this repository lets only admins create, move or delete `v*` tags.
   The App is not an admin and cannot.
-- `main` takes changes only through a reviewed PR. Move `v1` only to a commit on `main`.
+- `main` takes changes only through a PR with one approval, which an admin can
+  bypass. Move `v1` only to a commit on `main`.
 - Rulesets are not available for private repositories on the Free plan, so making
   this repository private would remove both.
 
@@ -42,8 +43,6 @@ edit, to point at code it controls. Mitigations there, per repository:
   review of any change to the workflows.
 - Fork-PR secret withholding: GitHub does not pass secrets to workflows from
   forked pull requests.
-- Scoping the App secrets to an environment with required reviewers. On the Free
-  plan this works for public repositories only.
 
 ## Pack code and credentials
 

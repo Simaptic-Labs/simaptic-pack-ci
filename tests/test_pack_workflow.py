@@ -196,6 +196,11 @@ def test_only_upload_and_publish_can_write_and_to_one_repository_each(cur):
     ]
 
 
+def test_the_default_token_is_read_only(cur):
+    assert cur["permissions"] == {"contents": "read"}
+    assert not any("permissions" in job for job in cur["jobs"].values())
+
+
 def test_every_write_token_names_its_permissions(cur):
     for name in ("upload", "publish"):
         assert all(_permissions(m) for m in _mints(cur["jobs"][name])), name
@@ -223,7 +228,10 @@ def test_no_token_is_in_reach_of_pack_code(cur, name, first_use):
     (scrub,) = [
         i for i, s in enumerate(steps) if "scrub-credentials" in s.get("uses", "")
     ]
-    assert "app-token" not in yaml.safe_dump(steps[scrub:])
+    job_env = cur["jobs"][name].get("env", {})
+    assert not re.search(
+        r"app-token|secrets\.|github\.token", yaml.safe_dump([job_env, steps[scrub:]])
+    )
     assert steps.index(step(cur, name, first_use)) > scrub
 
 
@@ -232,8 +240,16 @@ def test_jobs_with_a_write_token_run_no_pack_code(cur):
         text = yaml.safe_dump(cur["jobs"][name])
         assert "GITHUB_ENV" not in text, name
         assert "simaptic-ce" not in text, name
+    # upload has the pack's archive, and only hashes and releases it.
     upload = cur["jobs"]["upload"]["steps"]
-    assert not any("actions/checkout" in s.get("uses", "") for s in upload)
+    assert [s["name"] for s in upload] == [
+        "Download the archive",
+        "Download the MinGW toolchain record",
+        "Download the C# engine record",
+        "Mint a token (release on this repo)",
+        "Create the release",
+    ]
+    assert not re.search(r"\b(tar|unzip|make|python|uv)\s", upload[-1]["run"])
     # publish has the pack checked out, and only reads its plugin.yaml.
     publish = cur["jobs"]["publish"]["steps"]
     used = [
@@ -362,9 +378,9 @@ def test_release_tarball_is_proved(cur, tmp_path, plugin, command):
     (tmp_path / "plugin.yaml").write_text("name: p\n")
     with tarfile.open(tmp_path / "dist/p.tar.gz", "w:gz") as tar:
         tar.add(tmp_path / "plugin.yaml", "plugin.yaml")
-    script = step(cur, "package", PROVE_STEP)["run"].replace(
-        "${{ steps.build.outputs.archive }}", "p.tar.gz"
-    )
+    prove = step(cur, "package", PROVE_STEP)
+    assert prove["env"] == {"PLUGIN_PACK": "${{ inputs.plugin-pack }}"}
+    script = prove["run"].replace("${{ steps.build.outputs.archive }}", "p.tar.gz")
     proc, _ = run_step(
         tmp_path, script, {"uv": 'echo "$*" >> uv.log\n'}, {"PLUGIN_PACK": plugin}
     )
