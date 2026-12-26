@@ -40,7 +40,7 @@ is in place yet: the registry requires reviews and refuses force-pushes, but has
 required status checks or `CODEOWNERS`, and the packs and `simaptic-default` have
 neither of the first two.
 
-- Branch protection on the default branch (`main` and `8.x` for the registry): required
+- Branch protection on the default branch (`main` and `1.x` for the registry): required
   reviews and status checks, no force-push.
 - A `CODEOWNERS` file naming owners for `/.github/workflows/`, requiring their
   review of any change to the workflows.

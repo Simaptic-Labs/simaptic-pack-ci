@@ -1,7 +1,7 @@
 """Self-test of the pack CI job scripts: ``pack-ok`` passes every job and each
 deliberately bad copy is rejected by the job that owns the rule.
 
-    SIMAPTIC_CHECKOUT=<v8 checkout> uv run --project <simaptic-ce>/server --no-sync pytest tests/test_ci.py -v
+    SIMAPTIC_CHECKOUT=<simaptic-ce> uv run --project <simaptic-ce>/server --no-sync pytest tests/test_ci.py -v
 
 ``validate`` and ``generate`` need a Simaptic checkout (``SIMAPTIC_CHECKOUT``,
 default ``../../simaptic-ce`` beside this repo's parent).

@@ -14,7 +14,7 @@
    `tools/sync_shared.py` and `shared-sync.yml` update them through sync PRs.
 4. **Release.** A `vX.Y.Z` tag packages `pack/` as a tarball, uploads it to a
    GitHub release of the pack repository and opens a PR against the registry.
-5. **Registry.** `Simaptic-Labs/simaptic-plugin-registry` (branch `8.x`) lists
+5. **Registry.** `Simaptic-Labs/simaptic-plugin-registry` (branch `1.x`) lists
    every released pack version with its asset URL and sha256.
 6. **Bundle.** `bundle/cut.py` snapshots the default packs and a trimmed registry
    into an offline bundle, published to `simaptic-module-bundle`.
@@ -38,7 +38,7 @@ pushes to `main`) and `release.yml` (`v*` tags, with `release: true`). Input
 | `csharp-build` | When `build-csharp: true`. Downloads the Simaptic Compiler release that `simaptic-ref`'s `config.yaml` pins, deletes the engine's bundled copy of each library the pack ships (`hide_bundled`), then compiles every library-backed C# module against `pack/module_source/csharp` with `ci/compile_csharp.py` (`--release` on tags). |
 | `package` | Release only. Builds the deterministic tarball with `ci/package.py`, checks it against `git archive`, and proves that it installs. |
 | `upload` | Release only. Creates the GitHub release with the tarball and its `.sha256`. Runs no pack code. |
-| `publish` | Release only. Adds the registry entry with `ci/publish_entry.py`, pushes a `pack/<name>-<version>` branch and opens a PR on `8.x`. The registry gate merges it once its checks pass and a maintainer approves it (see `registry-ci/gate.py`). |
+| `publish` | Release only. Adds the registry entry with `ci/publish_entry.py`, pushes a `pack/<name>-<version>` branch and opens a PR on `1.x`. The registry gate merges it once its checks pass and a maintainer approves it (see `registry-ci/gate.py`). |
 
 Helper scripts and actions are checked out at the commit `pack.yml` runs from, so a
 run uses exactly one commit of this repository. A pack on `v1` follows the tag; for a

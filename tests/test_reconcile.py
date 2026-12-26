@@ -70,7 +70,7 @@ def state(**kw):
         "bump_prs": {},
         "open_registry_prs": [],
         "bundles": {"1.0.0": files("1.0.0")},
-        "v8_ref": "1.0.0",
+        "main_ref": "1.0.0",
         "bundle_pin_ref": None,
     }
     return State(**{**base, **kw})
@@ -212,7 +212,7 @@ def test_no_empire_default_in_registry_no_crash():
 
 
 def test_v8_ahead_of_every_bundle_no_core_pin():
-    s = state(v8_ref="9.9.9", bundles={"1.0.0": files("1.0.0")})
+    s = state(main_ref="9.9.9", bundles={"1.0.0": files("1.0.0")})
     assert kinds(s) == []
 
 
@@ -268,7 +268,7 @@ def release(ref, names):
 def cli_api(registry, *, v8="1.0.0", branch="1.0.0", releases=None, prs=None):
     releases = [release("1.0.0", files("1.0.0"))] if releases is None else releases
     r = {
-        ("GET", f"{REG}/commits/8.x"): {"sha": SHA},
+        ("GET", f"{REG}/commits/1.x"): {"sha": SHA},
         ("GET", f"{REG}/contents/registry.yaml?ref={SHA}"): b64(
             yaml.safe_dump(registry)
         ),
@@ -475,7 +475,7 @@ def test_cli_query_params(capsys):
     assert run(api) == 0
     params = {c[1]: c[2] for c in api.calls if c[0] == "GET_ALL"}
     assert params[f"{DEF}/pulls"]["state"] == "all"
-    assert params[f"{REG}/pulls"] == {"state": "open", "base": "8.x"}
+    assert params[f"{REG}/pulls"] == {"state": "open", "base": "1.x"}
 
 
 def test_bad_main_version_still_regates():
@@ -576,7 +576,7 @@ def test_main_behind_registry_skips_release(capsys):
 
 
 def test_v8_at_or_above_bundles_notice(capsys):
-    assert kinds(state(v8_ref="9.9.9")) == []
+    assert kinds(state(main_ref="9.9.9")) == []
     assert "at or above" in capsys.readouterr().err
 
 

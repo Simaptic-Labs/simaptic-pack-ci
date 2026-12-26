@@ -261,7 +261,7 @@ def test_publish_needs_the_uploaded_asset(cur):
     assert evaluate(job["if"], {**ok, "upload": "failure"}, _inputs(False)) is False
     skip = {**_inputs(False), "skip-publish": True}
     assert evaluate(job["if"], ok, skip) is False
-    entry = step(cur, "publish", "Add the registry entry and open a PR on 8.x")
+    entry = step(cur, "publish", "Add the registry entry and open a PR on 1.x")
     assert entry["env"]["ASSET_URL"] == "${{ needs.upload.outputs.asset-url }}"
 
 

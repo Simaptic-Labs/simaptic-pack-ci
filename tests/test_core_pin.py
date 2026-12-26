@@ -176,7 +176,7 @@ def _export_registry(pins, default="1.0.0"):
 
 
 def _published_registry(pins, repo="Simaptic-Labs/pack"):
-    """The 8.x registry: the same list shape with release-asset API tar_urls."""
+    """The 1.x registry: the same list shape with release-asset API tar_urls."""
     return {
         "schema_version": 2,
         "plugins": [

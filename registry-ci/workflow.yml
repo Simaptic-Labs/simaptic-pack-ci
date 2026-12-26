@@ -1,5 +1,5 @@
 name: Registry CI
-# Copied into simaptic-plugin-registry (8.x) at S2 (spec R5). It checks out
+# Copied into simaptic-plugin-registry (1.x) at S2 (spec R5). It checks out
 # simaptic-pack-ci at the v1 tag. Credentials (R3): a GitHub App (CI_APP_ID +
 # CI_APP_PRIVATE_KEY, owner Simaptic-Labs). One minted read-only token clones
 # simaptic-pack-ci and Simaptic CE over HTTPS (command-scoped, nothing persisted)
@@ -9,9 +9,9 @@ name: Registry CI
 # GITHUB_TOKEN is never used cross-repo.
 on:
   pull_request:
-    branches: ['8.x']
+    branches: ['1.x']
   push:
-    branches: ['8.x']
+    branches: ['1.x']
 permissions:
   contents: read
 env:
@@ -25,10 +25,10 @@ jobs:
         with:
           path: head
           persist-credentials: false
-      - name: Check out the registry as it is on 8.x
+      - name: Check out the registry as it is on 1.x
         uses: actions/checkout@v7
         with:
-          ref: 8.x
+          ref: 1.x
           path: base
           persist-credentials: false
       - name: Mint a read-only token for the clones and the marketplace

@@ -2,7 +2,7 @@
 
     core_pin.py --ref <ref> --sha256 <hex> --simaptic-ce <simaptic-ce clone>
         [--old-registry <registry.yaml of main's ref>] --new-registry <new registry.yaml>
-        --links-registry <8.x registry.yaml> --run-url <url>
+        --links-registry <1.x registry.yaml> --run-url <url>
 
 Omit ``--old-registry`` on the first bundle, when main pins a ref with no published
 predecessor to diff against; every pinned pack then reads as new.
@@ -98,10 +98,10 @@ def add_changelog_line(text: str, line: str) -> str:
 
 
 def pin_action(
-    branch_ref: str | None, v8_ref: str, new_ref: str, mergeable: bool | None
+    branch_ref: str | None, main_ref: str, new_ref: str, mergeable: bool | None
 ) -> str:
     new = version_key(new_ref)
-    if new <= version_key(v8_ref):
+    if new <= version_key(main_ref):
         return "refuse"
     if branch_ref is None:
         return "open"
@@ -177,7 +177,7 @@ def default_pins(registry: dict) -> dict[str, str]:
 def release_links(registry: dict, pins: dict[str, str]) -> dict[str, str]:
     """pack -> release page of its pinned version, from the entry's ``tar_url``.
 
-    ``registry`` must be the published registry (``8.x``): the bundle's own
+    ``registry`` must be the published registry (``1.x``): the bundle's own
     registry.yaml has relative tar_urls that name no repository.
     """
     links = {}
@@ -313,18 +313,18 @@ def main(argv: list[str] | None = None, *, api=None, run=None) -> int:
 
     env = _push_env(token)
     _fetch(run, args.simaptic_ce, BASE, env, may_be_missing=False)
-    v8_ref = config_ref(_show(run, args.simaptic_ce, f"origin/{BASE}"))
+    main_ref = config_ref(_show(run, args.simaptic_ce, f"origin/{BASE}"))
     has_branch = _fetch(run, args.simaptic_ce, BRANCH, env, may_be_missing=True)
     branch_ref = (
         config_ref(_show(run, args.simaptic_ce, f"origin/{BRANCH}")) if has_branch else None
     )
     pr = _find_pr(api) if branch_ref else None
-    action = pin_action(branch_ref, v8_ref, args.ref, pr and pr.get("mergeable"))
+    action = pin_action(branch_ref, main_ref, args.ref, pr and pr.get("mergeable"))
     if action == "noop" and pr is None:
         action = "open"  # the branch is right but its PR is missing: repair it
     if action == "refuse":
         print(
-            f"refusing bundle-{args.ref}: {BASE} pins {v8_ref}, "
+            f"refusing bundle-{args.ref}: {BASE} pins {main_ref}, "
             f"{BRANCH} pins {branch_ref}",
             file=sys.stderr,
         )
