@@ -2,7 +2,7 @@
 
     SIMAPTIC_CHECKOUT=<v8 checkout> uv run --project <simaptic-ce>/server --no-sync pytest tests/test_list_modules.py -v
 
-Skipped when Simaptic (``simaptic.server.core.plugin_validation``) is not importable.
+Skipped without core's environment.
 """
 
 import io
@@ -13,15 +13,22 @@ import tarfile
 from pathlib import Path
 
 import pytest
+from conftest import require_core
 
 ROOT = Path(__file__).resolve().parent.parent
 CHECKOUT = os.environ.get("SIMAPTIC_CHECKOUT")
 if CHECKOUT:
-    sys.path.insert(0, str(Path(CHECKOUT) / "server/src"))  # server/ layout: the package is server/src/simaptic
-pytest.importorskip("simaptic.server.core.plugin_validation")
+    sys.path.insert(
+        0, str(Path(CHECKOUT) / "server/src")
+    )  # server/ layout: the package is server/src/simaptic
 sys.path.insert(0, str(ROOT / "ci"))
 
 import list_modules  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _core():
+    require_core(checkout=False)
 
 
 def _tar(path: Path, files: dict[str, str]) -> Path:

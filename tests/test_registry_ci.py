@@ -559,9 +559,13 @@ def default_repo(tmp_path):
     return repo
 
 
+def plugin_yaml(repo):
+    return yaml.safe_load((repo / "pack/plugin.yaml").read_text())
+
+
 def pins_registry(tmp_path, repo):
     """A registry that has every pack the repo pins, at the pinned version."""
-    config = yaml.safe_load((repo / "pack/plugin.yaml").read_text())
+    config = plugin_yaml(repo)
     plugins = [
         {
             "name": d["name"],
@@ -587,11 +591,6 @@ def run_pins(repo, registry, capsys):
     return code, capsys.readouterr().err
 
 
-def first_pin(repo):
-    config = yaml.safe_load((repo / "pack/plugin.yaml").read_text())
-    return config["dependencies"][0]["name"]
-
-
 def test_good_pins_pass(tmp_path, default_repo, capsys):
     code, err = run_pins(default_repo, pins_registry(tmp_path, default_repo), capsys)
     assert (code, err) == (0, "")
@@ -604,7 +603,10 @@ def test_missing_pin_fails(tmp_path, default_repo, capsys):
     )
     code, err = run_pins(default_repo, registry, capsys)
     assert code == 1
-    assert f"{first_pin(default_repo)} 99.0.0: not in the registry" in err
+    assert (
+        f"{plugin_yaml(default_repo)['dependencies'][0]['name']} 99.0.0: not in the registry"
+        in err
+    )
 
 
 def test_pack_absent_from_registry_fails(tmp_path, default_repo, capsys):
@@ -614,7 +616,10 @@ def test_pack_absent_from_registry_fails(tmp_path, default_repo, capsys):
     write(registry, doc)
     code, err = run_pins(default_repo, registry, capsys)
     assert code == 1
-    assert f"{first_pin(default_repo)}: not in the registry" in err
+    assert (
+        f"{plugin_yaml(default_repo)['dependencies'][0]['name']}: not in the registry"
+        in err
+    )
 
 
 def test_registry_key_fails(tmp_path, default_repo, capsys):
@@ -646,13 +651,11 @@ def test_main_or_modules_dir_fails(tmp_path, default_repo, capsys, key, value):
 
 def test_pins_must_equal_default_set(tmp_path, default_repo, capsys):
     registry = pins_registry(tmp_path, default_repo)
-    dropped = []
-    edit_plugin_yaml(
-        default_repo, lambda c: dropped.append(c["dependencies"].pop()["name"])
-    )
+    dropped = plugin_yaml(default_repo)["dependencies"][-1]["name"]
+    edit_plugin_yaml(default_repo, lambda c: c["dependencies"].pop())
     code, err = run_pins(default_repo, registry, capsys)
     assert code == 1
-    assert f"pins differ from default-set.yaml; not pinned: {dropped[0]}" in err
+    assert f"pins differ from default-set.yaml; not pinned: {dropped}" in err
 
 
 def test_registry_entry_disagreeing_with_plugin_yaml_fails(
@@ -660,7 +663,7 @@ def test_registry_entry_disagreeing_with_plugin_yaml_fails(
 ):
     registry = pins_registry(tmp_path, default_repo)
     doc = yaml.safe_load(registry.read_text())
-    config = yaml.safe_load((default_repo / "pack/plugin.yaml").read_text())
+    config = plugin_yaml(default_repo)
     meta = {
         **_form_entry(),
         "name": config["version"],
@@ -706,7 +709,7 @@ def test_published_empire_default_entry_passes_check_form_and_pins(
     entry = next(p for p in doc["plugins"] if p["name"] == "simaptic-default")[
         "versions"
     ][0]
-    config = yaml.safe_load((default_repo / "pack/plugin.yaml").read_text())
+    config = plugin_yaml(default_repo)
     assert entry["dependencies"] == config["dependencies"]
     assert "contents" not in entry
     assert check.check_form(doc, local=False) == []
