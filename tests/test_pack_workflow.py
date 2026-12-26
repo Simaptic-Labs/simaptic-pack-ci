@@ -166,16 +166,30 @@ def test_every_write_token_names_its_permissions(cur):
         assert all(_permissions(m) for m in _mints(cur["jobs"][name])), name
 
 
-@pytest.mark.parametrize("name", ["csharp-build", "validate", "generate", "package"])
-def test_no_token_is_in_reach_of_pack_code(cur, name):
+def test_no_checkout_leaves_its_token_behind(cur):
+    for name, job in cur["jobs"].items():
+        for s in job["steps"]:
+            if "actions/checkout" in s.get("uses", ""):
+                assert s["with"]["persist-credentials"] is False, name
+
+
+@pytest.mark.parametrize(
+    "name,first_use",
+    [
+        ("csharp-build", "Fetch pinned reference assemblies"),
+        ("validate", "Validate"),
+        ("generate", "Generate against a checkout with core module_source removed"),
+        ("package", PROVE_STEP),
+    ],
+)
+def test_no_token_is_in_reach_of_pack_code(cur, name, first_use):
     steps = cur["jobs"][name]["steps"]
     assert "GITHUB_ENV" not in yaml.safe_dump(steps)
     (scrub,) = [
         i for i, s in enumerate(steps) if "scrub-credentials" in s.get("uses", "")
     ]
     assert "app-token" not in yaml.safe_dump(steps[scrub:])
-    if name == "package":
-        assert steps.index(step(cur, name, PROVE_STEP)) > scrub
+    assert steps.index(step(cur, name, first_use)) > scrub
 
 
 def test_jobs_with_a_write_token_run_no_pack_code(cur):
