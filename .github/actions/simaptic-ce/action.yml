@@ -1,7 +1,7 @@
 name: Simaptic CE checkout
 description: >-
   Clone Simaptic-Labs/simaptic-ce at a ref (a branch or tag, or "latest-tag" for
-  the newest stable v8.* tag) into ./simaptic-ce and install it with uv (it is a
+  the newest stable v1.* tag) into ./simaptic-ce and install it with uv (it is a
   uv project under server/). The clone and the latest-tag ls-remote use a GitHub
   App installation token over HTTPS with command-scoped auth
   (git -c http.extraheader=...), so the token is never written to the clone's
@@ -19,7 +19,7 @@ inputs:
 outputs:
   skip:
     description: >-
-      "true" when ref was latest-tag and there is no usable v8.* tag yet (none, or
+      "true" when ref was latest-tag and there is no usable v1.* tag yet (none, or
       none with server/src/simaptic/test/test_pack_generation.py); nothing was
       cloned. A tag that predates the move to the server/ layout lacks that file,
       so the latest-tag leg skips it.
@@ -41,13 +41,13 @@ runs:
         url=https://github.com/Simaptic-Labs/simaptic-ce.git
         test_file=server/src/simaptic/test/test_pack_generation.py
         if [ "$REF" = latest-tag ]; then
-          tags=$(git -c http.extraheader="$hdr" ls-remote --tags --refs --sort=-v:refname "$url" 'v8.*' \
+          tags=$(git -c http.extraheader="$hdr" ls-remote --tags --refs --sort=-v:refname "$url" 'v1.*' \
             | sed 's|.*refs/tags/||')
           # The newest stable tag; a pre-release only when there is no stable one.
           REF=$(echo "$tags" | grep -v -- '-' | head -n1 || true)
           [ -n "$REF" ] || REF=$(echo "$tags" | head -n1)
           if [ -z "$REF" ]; then
-            echo "::notice::no v8.* tag exists yet; skipping the latest-tag leg"
+            echo "::notice::no v1.* tag exists yet; skipping the latest-tag leg"
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -67,4 +67,4 @@ runs:
       shell: bash
       run: |
         cd simaptic-ce/server
-        uv sync --frozen
+        uv sync --locked
