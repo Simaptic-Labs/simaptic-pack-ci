@@ -1,6 +1,6 @@
 """``ci/list_modules.py`` prints the module ids of one pack archive as JSON.
 
-    SIMAPTIC_CHECKOUT=<v8 checkout> uv run --project <simaptic-ce>/server --no-sync pytest tests/test_list_modules.py -v
+    SIMAPTIC_CHECKOUT=<simaptic-ce> uv run --project <simaptic-ce>/server --no-sync pytest tests/test_list_modules.py -v
 
 Skipped without core's environment.
 """

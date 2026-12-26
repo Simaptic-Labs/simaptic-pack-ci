@@ -88,7 +88,7 @@ def test_add_changelog_line_needs_unreleased():
 
 
 @pytest.mark.parametrize(
-    ("branch", "v8", "new", "mergeable", "want"),
+    ("branch", "main", "new", "mergeable", "want"),
     [
         (None, "1.4.0", "1.4.1", None, "open"),
         ("1.4.1", "1.4.0", "1.4.2", True, "update"),
@@ -100,8 +100,8 @@ def test_add_changelog_line_needs_unreleased():
         (None, "1.4.10", "1.4.9", None, "refuse"),
     ],
 )
-def test_pin_action_table(branch, v8, new, mergeable, want):
-    assert core_pin.pin_action(branch, v8, new, mergeable) == want
+def test_pin_action_table(branch, main, new, mergeable, want):
+    assert core_pin.pin_action(branch, main, new, mergeable) == want
 
 
 OLD = {"a": "1.0.0", "b": "1.0.1", "c": "2.0.0"}
@@ -128,7 +128,7 @@ def _export_registry(pins, default="1.0.0"):
     """A bundle registry.yaml in ``marketplace export --relative`` shape.
 
     Mirrors core's ``plugin_export._export_version``/``export_registry``
-    (origin/v8): ``schema_version: 2``, each plugin keeps its catalog keys and
+    (origin/main): ``schema_version: 2``, each plugin keeps its catalog keys and
     ``versions`` is a *list* of ``{name, tar_url, sha256, plugin_api?, contents?,
     dependencies?}`` whose ``tar_url`` is relative (``plugins/<stamp>/<file>``).
     """
@@ -235,8 +235,8 @@ def _config_with(ref):
 class FakeGit:
     """Stands in for ``core_pin._run``; records every call."""
 
-    def __init__(self, v8="1.4.0", branch=None, fetch_error=None):
-        self.v8, self.branch, self.fetch_error = v8, branch, fetch_error
+    def __init__(self, main="1.4.0", branch=None, fetch_error=None):
+        self.main, self.branch, self.fetch_error = main, branch, fetch_error
         self.calls = []  # (args, env, check)
         self.tree = None
         self.staged = {}  # path -> text at `git add`, before the tree is removed
@@ -254,7 +254,7 @@ class FakeGit:
                     128, args, stderr="fatal: couldn't find remote ref bot/bundle-pin"
                 )
         elif sub == "show":
-            return _config_with(self.branch if "bundle-pin" in args[4] else self.v8)
+            return _config_with(self.branch if "bundle-pin" in args[4] else self.main)
         elif sub == "worktree" and args[4] == "add":
             self.tree = Path(args[args.index("add") + 3])
             cfg = self.tree / core_pin.CONFIG_PATH
@@ -357,7 +357,7 @@ def test_cli_rebuilds_unmergeable(cli):
     assert core_pin.main(cli(), api=api, run=git) == 0
     assert git.named("push")
     assert _methods(api) == ["PATCH"]
-    # Rebuilt from current v8, never stacked on the conflicted branch.
+    # Rebuilt from current main, never stacked on the conflicted branch.
     (add,) = git.named("worktree", "add")
     assert add[0][-1] == f"origin/{core_pin.BASE}"
     # Both files are rewritten and staged, and the PR body is refreshed.

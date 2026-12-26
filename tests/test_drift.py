@@ -114,7 +114,7 @@ def test_drift_requires_a_manifest_at_the_lock_commit(tmp_path, ci, capsys):
 
 
 def test_drift_refuses_the_old_lock_key(tmp_path, ci, capsys):
-    sha = commit_manifest(ci, {FILE: entry("pa")})
+    sha = commit_manifest(ci, entry("pa"))
     make_pack(tmp_path / "pa", "pa", sha, V1)
     lock = tmp_path / "pa/shared-sources.lock"
     lock.write_text(lock.read_text().replace("simaptic_pack_ci", "empire_pack_ci"))

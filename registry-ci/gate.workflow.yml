@@ -1,5 +1,5 @@
 name: Registry gate
-# Lives on the registry's default branch (main, the v7 registry) because
+# Lives on the registry's default branch (main) because
 # workflow_run only runs from the default branch. It filters to PRs into 1.x and
 # reads 1.x as data; it never checks out or runs PR code. It checks out
 # simaptic-pack-ci at the v1 tag.

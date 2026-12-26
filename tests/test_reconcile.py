@@ -211,11 +211,6 @@ def test_no_empire_default_in_registry_no_crash():
     assert kinds(s) == [("release-default", "")]
 
 
-def test_v8_ahead_of_every_bundle_no_core_pin():
-    s = state(main_ref="9.9.9", bundles={"1.0.0": files("1.0.0")})
-    assert kinds(s) == []
-
-
 def test_only_first_applicable_step_is_emitted_plus_regates():
     prs = [(3, "pack/alpha-1.0.1", NOW - timedelta(hours=3))]
     s = state(
@@ -265,7 +260,7 @@ def release(ref, names):
     }
 
 
-def cli_api(registry, *, v8="1.0.0", branch="1.0.0", releases=None, prs=None):
+def cli_api(registry, *, main="1.0.0", branch="1.0.0", releases=None, prs=None):
     releases = [release("1.0.0", files("1.0.0"))] if releases is None else releases
     r = {
         ("GET", f"{REG}/commits/1.x"): {"sha": SHA},
@@ -280,7 +275,7 @@ def cli_api(registry, *, v8="1.0.0", branch="1.0.0", releases=None, prs=None):
         ("GET_ALL", f"{REG}/pulls"): prs or [],
         ("GET_ALL", "/repos/Simaptic-Labs/simaptic-module-bundle/releases"): releases,
         ("GET", f"{CFG}?ref=bot/bundle-pin"): b64(config(branch)),
-        ("GET", f"{CFG}?ref=main"): b64(config(v8)),
+        ("GET", f"{CFG}?ref=main"): b64(config(main)),
         ("GET_ALL", f"{CORE}/pulls"): [],
     }
     return FakeGhApi(r), r, branch
@@ -575,7 +570,7 @@ def test_main_behind_registry_skips_release(capsys):
     assert "behind" in capsys.readouterr().err
 
 
-def test_v8_at_or_above_bundles_notice(capsys):
+def test_core_at_or_above_every_bundle_needs_no_pin(capsys):
     assert kinds(state(main_ref="9.9.9")) == []
     assert "at or above" in capsys.readouterr().err
 

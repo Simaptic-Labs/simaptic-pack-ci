@@ -1,5 +1,5 @@
 name: Registry reconcile
-# Lives on the registry's default branch (main, the v7 registry) because
+# Lives on the registry's default branch (main) because
 # workflow_run and schedule only run from the default branch. It reads registry
 # 1.x, simaptic-default, simaptic-ce and the bundle repo as data through the
 # API; it never checks out or runs registry code. It checks out

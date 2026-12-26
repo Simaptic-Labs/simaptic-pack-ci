@@ -3,10 +3,13 @@ import ``gate.BASE_REF``. One that names another branch fails silently: its trig
 never fires, or a release lands where nothing reads it.
 """
 
+import json
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
+from conftest import run_step
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "registry-ci"))
@@ -21,10 +24,6 @@ def load(path):
     return wf[True], [s for job in wf["jobs"].values() for s in job.get("steps", [])]
 
 
-def script(steps):
-    return "\n".join(s.get("run", "") for s in steps)
-
-
 def test_registry_ci_checks_the_data_branch():
     on, steps = load("registry-ci/workflow.yml")
     assert on["pull_request"]["branches"] == on["push"]["branches"] == [gate.BASE_REF]
@@ -37,14 +36,57 @@ def test_reconcile_runs_after_the_data_branch_changes():
     assert on["workflow_run"]["branches"] == [gate.BASE_REF]
 
 
-def test_the_gate_picks_only_prs_into_the_data_branch():
+@pytest.mark.parametrize("run_pr", ["7", ""], ids=["named-by-the-run", "looked-up"])
+@pytest.mark.parametrize(("base", "picked"), [(gate.BASE_REF, True), ("main", False)])
+def test_the_gate_picks_only_prs_into_the_data_branch(tmp_path, run_pr, base, picked):
     _, steps = load("registry-ci/gate.workflow.yml")
-    assert f'.base.ref == "{gate.BASE_REF}"' in script(steps)
-    assert f'"$base" != "{gate.BASE_REF}"' in script(steps)
+    (pick,) = [s for s in steps if s.get("id") == "pr"]
+    pull = {"number": 7, "base": {"ref": base}, "head": {"sha": "a" * 40}}
+    proc, output = run_step(
+        tmp_path,
+        pick["run"],
+        {
+            "gh": 'case "$*" in */commits/*) d=$PULLS ;; *) d=$PULL ;; esac\n'
+            'jq -r "${@: -1}" <<< "$d"\n'
+        },
+        {
+            "PULL": json.dumps(pull),
+            "PULLS": json.dumps([pull]),
+            "GITHUB_EVENT_NAME": "workflow_run",
+            "GITHUB_REPOSITORY": REGISTRY,
+            "CI_HEAD_SHA": "a" * 40,
+            "INPUT_PR": "",
+            "RUN_PR": run_pr,
+        },
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert output == (f"pr=7\nhead-sha={'a' * 40}\n" if picked else "")
 
 
-def test_a_release_is_checked_against_and_sent_to_the_data_branch():
+def test_a_release_is_checked_against_the_data_branch():
     _, steps = load(".github/workflows/pack.yml")
     refs = [s["with"].get("ref") for s in steps if s.get("with", {}).get("repository") == REGISTRY]
-    assert refs == [gate.BASE_REF, gate.BASE_REF]  # metadata, publish
-    assert f"--repo {REGISTRY} --base {gate.BASE_REF} " in script(steps)
+    assert refs and set(refs) == {gate.BASE_REF}
+
+
+def test_a_release_opens_its_pr_on_the_data_branch(tmp_path):
+    _, steps = load(".github/workflows/pack.yml")
+    (publish,) = [s for s in steps if "gh pr create" in s.get("run", "")]
+    (tmp_path / "registry").mkdir()
+    proc, _ = run_step(
+        tmp_path,
+        publish["run"],
+        {"python": "", "git": "", "gh": 'printf "%s\\n" "$@" > "$GH_ARGS"\n'},
+        {
+            "GH_ARGS": str(tmp_path / "gh-args"),
+            "GITHUB_REPOSITORY": "Simaptic-Labs/simaptic-pack-x",
+            "GITHUB_REF_NAME": "v1.0.0",
+            **dict.fromkeys(("TOKEN", "ASSET_URL", "SHA256", "MODULES"), "x"),
+            "VERSION": "1.0.0",
+        },
+    )
+    assert proc.returncode == 0, proc.stderr
+    args = (tmp_path / "gh-args").read_text().splitlines()
+    assert args[:2] == ["pr", "create"]
+    assert args[args.index("--repo") + 1] == REGISTRY
+    assert args[args.index("--base") + 1] == gate.BASE_REF
