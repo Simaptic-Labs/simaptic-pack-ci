@@ -3,12 +3,14 @@
 Before a repository runs this CI, install the App on it and check the list below.
 It covers the registry (`simaptic-plugin-registry`), `simaptic-default` and every
 pack repository. [docs/SECURITY.md](docs/SECURITY.md) explains the trust boundary:
-all of them run whatever commit this repository's `v1` tag names, with the App key.
+each runs this repository's code with the App key, at the commit it pins or the one
+the `v1` tag names.
 
 - [ ] This repository: rulesets let only admins create, move or delete `v*` tags,
       and require a reviewed PR on `main`.
-- [ ] Branch protection on the default branch (`8.x` for the registry): required
-      reviews and required status checks, no force-push.
+- [ ] Branch protection on the default branch (`main` and `8.x` for the registry):
+      required reviews and required status checks, no force-push. Not available for a
+      private repository on the Free plan.
 - [ ] A `CODEOWNERS` file that names the owners for `/.github/workflows/`,
       requiring their review.
 - [ ] The CI App installed with only the permissions its jobs mint, on exactly

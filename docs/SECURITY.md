@@ -5,7 +5,7 @@ items below.
 
 ## Authentication: a GitHub App
 
-CI authenticates as a GitHub App, `simaptic-pack-ci`, owned by `Simaptic-Labs`.
+CI authenticates as a GitHub App owned by `Simaptic-Labs`.
 
 - Each job mints its own short-lived installation token with
   `actions/create-github-app-token` (pinned to v2.2.2 by commit SHA), limited to
@@ -35,9 +35,10 @@ on the tag at once, with no PR in their repositories. So:
   this repository private would remove both.
 
 The `uses:` line itself is a file that a same-repo PR in the calling repository can
-edit, to point at code it controls. Mitigations there, per repository:
+edit, to point at code it controls. Recommended there, per repository (the packs and
+`simaptic-default` do not have the first two yet):
 
-- Branch protection on the default branch (`8.x` for the registry): required
+- Branch protection on the default branch (`main` and `8.x` for the registry): required
   reviews and status checks, no force-push.
 - A `CODEOWNERS` file naming owners for `/.github/workflows/`, requiring their
   review of any change to the workflows.
@@ -70,10 +71,10 @@ assets of private packs; the scrub action does not remove it.
 
 ## Registry merges
 
-A bot opens the registry PRs, but none merges until a person with write access to
-the registry has approved its head commit. `registry-ci/gate.py` checks that, and a
-ruleset on the registry requires an approval too, so a fault in the gate alone
-cannot merge an unreviewed release.
+A bot opens the registry PRs, but the gate merges none until a person with write
+access to the registry has approved its head commit. `registry-ci/gate.py` checks
+that, and a ruleset on the registry requires an approval too, so a fault in the gate
+alone cannot merge an unreviewed release. An admin can still merge a PR by hand.
 
 ## Reporting
 

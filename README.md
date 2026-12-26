@@ -27,10 +27,10 @@ tag or a full commit SHA. The registry's workflows use the `v1` tag.
 | `tests/` | the test suite (`python -m pytest tests/ -q`). It needs `simaptic-default` checked out beside this repository, or `SIMAPTIC_DEFAULT_REPO`. `tests.yml` runs it on every PR without the tests that need core; to run those, set `SIMAPTIC_CHECKOUT` and use core's environment |
 | `packs.yaml` | the pack inventory (snapshot of core's `tools/module_packs/packs.yaml`) |
 | `shared-sources.yaml` | manifest of source files shared by more than one pack |
-| `SIGNOFF-NOTES.md` | owner checklist for the SHA-pin trust boundary |
+| `SIGNOFF-NOTES.md` | owner checklist for the trust boundary |
 
 ## Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the pack ecosystem fits together and what each CI job does.
-- [docs/SECURITY.md](docs/SECURITY.md): the GitHub App authentication model and the SHA-pin trust boundary.
+- [docs/SECURITY.md](docs/SECURITY.md): the GitHub App authentication model and the trust boundary.
 - [docs/RELEASING.md](docs/RELEASING.md): how a pack release and a bundle cut flow.

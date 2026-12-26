@@ -20,7 +20,8 @@
    the pack's `main`, or the exemption list) and the asset check, and that
    Registry CI is green on the PR head. It leaves any other PR, a human's
    included, for the owner, and marks a refusal with a failing `registry-gate`
-   status.
+   status. It also refuses the first version of a new pack: the owner merges that
+   PR.
 7. A PR that passes waits, with a pending `registry-gate` status, until someone
    with write access approves its head commit. A commit pushed later needs a new
    approval. Approving does not start the gate: the daily reconcile run does (for a
@@ -29,9 +30,10 @@
    If two PRs wait for the same pack, approve the newest and close the others:
    they edit the same lines, so once one merges the rest conflict.
 8. Reconcile (`registry-ci/reconcile.py`) carries the release on: the
-   `simaptic-default` bump and release, the bundle, then the core pin PR. It
-   waits while a `simaptic-default` registry PR is open. The
-   owner merges the core pin PR; nothing merges it automatically.
+   `simaptic-default` bump and release, the bundle, then the core pin PR. Two of
+   these wait for a person: the `simaptic-default` release opens a registry PR of
+   its own, which needs the approval in step 7 before the bundle is cut, and the
+   owner merges the core pin PR.
 
 ## Plugin packs
 
@@ -49,8 +51,7 @@ with these differences:
   release exists.
 - `pack.yml` does not run the pack's own tests. The pack's `ci.yml` must call
   `pack.yml` (with `release` off) and also run its tests.
-- The registry entry lists `main` in `contents`. A new pack's first registry
-  PR is left for a human to merge; the gate does not merge it.
+- The registry entry lists `main` in `contents`.
 
 ## simaptic-default
 

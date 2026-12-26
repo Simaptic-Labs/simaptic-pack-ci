@@ -13,7 +13,7 @@
    are listed in `shared-sources.yaml` and recorded per pack in `shared-sources.lock`;
    `tools/sync_shared.py` and `shared-sync.yml` update them through sync PRs.
 4. **Release.** A `vX.Y.Z` tag packages `pack/` as a tarball, uploads it to a
-   private release of the pack repository and opens a PR against the registry.
+   GitHub release of the pack repository and opens a PR against the registry.
 5. **Registry.** `Simaptic-Labs/simaptic-plugin-registry` (branch `8.x`) lists
    every released pack version with its asset URL and sha256.
 6. **Bundle.** `bundle/cut.py` snapshots the default packs and a trimmed registry
@@ -87,7 +87,7 @@ has nothing to delete.
 - `nightly-drift.yml`: reports packs whose lock lags the manifest head.
 - `bundle.yml`: bundle cut, dispatched by reconcile or by hand; cuts and verifies the bundle and, with `publish`, publishes `bundle-<ref>` and opens the core pin PR.
 - `registry-ci/workflow.yml`: copied into the registry repository; checks registry PRs.
-- `registry-ci/gate.workflow.yml` and `registry-ci/reconcile.workflow.yml`: copied to the registry's `main`; the gate merges App-authored registry PRs that a maintainer approved, and reconcile drives the bump, release, bundle and core pin from current state.
+- `registry-ci/gate.workflow.yml` and `registry-ci/reconcile.workflow.yml`: copied to the registry's `main` (copy a change there before `v1` moves to it, because they run the scripts at `v1`); the gate merges App-authored registry PRs that a maintainer approved, and reconcile drives the bump, release, bundle and core pin from current state.
 
 ## Pack template
 
