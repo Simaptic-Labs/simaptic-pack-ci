@@ -5,16 +5,18 @@ uv run --project <simaptic-ce>/server --no-sync pytest tests/test_registry_gate.
 
 import copy
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
 sys.path.insert(0, str(ROOT / "registry-ci"))
 
-from conftest import FakeGhApi  # noqa: E402
+from conftest import FakeGhApi, run_step  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("gate", ROOT / "registry-ci/gate.py")
 gate = importlib.util.module_from_spec(spec)
@@ -55,7 +57,9 @@ def _default(version, **pins):
     }
 
 
-BASE = _reg(pk=[_entry("1.0.0")], **{"simaptic-default": [_default("1.0.0", pk="1.0.0")]})
+BASE = _reg(
+    pk=[_entry("1.0.0")], **{"simaptic-default": [_default("1.0.0", pk="1.0.0")]}
+)
 HEAD = _reg(
     pk=[_entry("1.0.0"), _entry("1.1.0")],
     **{"simaptic-default": [_default("1.0.0", pk="1.0.0")]},
@@ -75,6 +79,7 @@ def facts(**kw):
         head_repo=REG,
         statuses=["modified"],
         mergeable=True,
+        approved=True,
     )
     base.update(kw)
     return gate.PrFacts(**base)
@@ -370,11 +375,32 @@ MB = "m" * 40
 MB_SHA = "e" * 40
 
 
-def _cli_api(head=HEAD, base=BASE, author=BOT, over=None, current=None, mergeable=True):
-    import yaml
+PERMISSIONS = {"owner": "admin", "second": "write", "reader": "read", BOT: "write"}
 
+
+def _review(state="APPROVED", sha="a" * 40, login="owner"):
+    kind = "Bot" if login == BOT else "User"
+    return {"state": state, "commit_id": sha, "user": {"login": login, "type": kind}}
+
+
+def _cli_api(  # noqa: PLR0913
+    head=HEAD,
+    base=BASE,
+    author=BOT,
+    over=None,
+    current=None,
+    mergeable=True,
+    reviews=None,
+):
     pr = f"/repos/{REG}/pulls/7"
     r = {
+        ("GET_ALL", f"{pr}/reviews"): [_review()] if reviews is None else reviews,
+        **{
+            ("GET", f"/repos/{REG}/collaborators/{login}/permission"): {
+                "permission": permission
+            }
+            for login, permission in PERMISSIONS.items()
+        },
         ("GET", pr): {
             "user": {"login": author},
             "head": {
@@ -449,6 +475,70 @@ def test_cli_merges_squash_with_head_sha(monkeypatch, tmp_path):
             {"merge_method": "squash", "sha": "a" * 40},
         )
     ]
+
+
+@pytest.mark.parametrize(
+    "reviews",
+    [
+        [],
+        [_review(sha="b" * 40)],
+        [_review(login="reader")],
+        [_review(login=BOT)],
+        [_review(), _review("CHANGES_REQUESTED")],
+        [_review(), _review("DISMISSED")],
+        [_review(), _review("CHANGES_REQUESTED", login="second")],
+        [_review(), _review("CHANGES_REQUESTED", sha="b" * 40, login="second")],
+        [{**_review(), "user": None}],
+    ],
+    ids=[
+        "none",
+        "older-commit",
+        "no-write-access",
+        "a-bot",
+        "later-rejected",
+        "later-dismissed",
+        "another-rejects",
+        "another-rejected-an-older-commit",
+        "deleted-account",
+    ],
+)
+def test_cli_waits_without_a_valid_approval(monkeypatch, tmp_path, reviews):
+    out = tmp_path / "r.json"
+    api = _cli_api(reviews=reviews)
+    rc, merged = _cli(monkeypatch, tmp_path, api, extra=("--result-file", str(out)))
+    assert rc == 0 and merged == []
+    assert not [c for c in api.calls if c[0] == "PUT"]
+    result = json.loads(out.read_text())
+    assert result["state"] == "pending" and result["sha"] == "a" * 40
+    assert "waiting for" in result["description"]
+
+
+@pytest.mark.parametrize(
+    "reviews",
+    [
+        [_review(), _review("COMMENTED")],
+        [_review("CHANGES_REQUESTED"), _review()],
+        [_review(login="second")],
+        [_review(), _review("CHANGES_REQUESTED", login="reader")],
+    ],
+    ids=["later-comment", "later-approved", "write-access", "a-reader-objects"],
+)
+def test_cli_merges_with_a_valid_approval(monkeypatch, tmp_path, reviews):
+    rc, merged = _cli(monkeypatch, tmp_path, _cli_api(reviews=reviews))
+    assert rc == 0 and merged == [1]
+
+
+def test_cli_reports_problems_before_asking_for_approval(monkeypatch, tmp_path):
+    api = _cli_api(reviews=[])
+    rc, merged = _cli(monkeypatch, tmp_path, api, origin=Probe(["bad origin"]))
+    assert rc == 1 and merged == []
+
+
+def test_cli_unreadable_permission_fails_closed(monkeypatch, tmp_path):
+    path = f"/repos/{REG}/collaborators/owner/permission"
+    api = _cli_api(over={("GET", path): RuntimeError("down")})
+    rc, merged = _cli(monkeypatch, tmp_path, api)
+    assert rc == 1 and merged == []
 
 
 def test_cli_problem_exits_1_without_merge(monkeypatch, tmp_path, capsys):
@@ -612,8 +702,6 @@ def test_cli_bad_merge_base_fails_closed(monkeypatch, tmp_path):
 
 
 def _result(tmp_path):
-    import json
-
     return json.loads((tmp_path / "result.json").read_text())
 
 
@@ -671,3 +759,33 @@ def test_result_file_merge_failure_is_error(monkeypatch, tmp_path):
     assert rc == 1
     assert _result(tmp_path)["state"] == "error"
     assert "merge failed" in _result(tmp_path)["description"]
+
+
+@pytest.mark.parametrize(
+    "written,posted",
+    [
+        ("success", "success"),
+        ("failure", "failure"),
+        ("error", "error"),
+        ("pending", "pending"),
+        ("merged", "error"),
+    ],
+)
+def test_workflow_posts_the_state_the_gate_wrote(tmp_path, written, posted):
+    wf = yaml.safe_load((ROOT / "registry-ci/gate.workflow.yml").read_text())
+    (post,) = [s for s in wf["jobs"]["gate"]["steps"] if "status on" in s["name"]]
+    gate.write_result(str(tmp_path / "gate-result.json"), written, "why", "a" * 40)
+    proc, _ = run_step(
+        tmp_path,
+        post["run"],
+        {"gh": 'echo "$@" >&2\n'},
+        {
+            "GITHUB_SERVER_URL": "https://github.com",
+            "GITHUB_REPOSITORY": REG,
+            "GITHUB_RUN_ID": "1",
+            "PR_HEAD_SHA": "",
+            "CI_HEAD_SHA": "",
+        },
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert f"/statuses/{'a' * 40} -f state={posted} " in proc.stderr

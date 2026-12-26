@@ -1,10 +1,8 @@
 name: Registry gate
 # Lives on the registry's default branch (main, the v7 registry) because
 # workflow_run only runs from the default branch. It filters to PRs into 8.x and
-# reads 8.x as data; it never checks out or runs PR code. Pin SIMAPTIC_PACK_CI_SHA
-# to a full simaptic-pack-ci commit SHA; the job refuses anything else.
-# Re-pin it after the pack-ci release-automation PR merges (the current value is
-# a pre-merge local commit).
+# reads 8.x as data; it never checks out or runs PR code. It checks out
+# simaptic-pack-ci at the v1 tag.
 # Owner setup at rollout: repo variable CI_BOT_LOGIN (the bot's PR author login,
 # the job fails if it is empty) and secrets CI_APP_ID / CI_APP_PRIVATE_KEY.
 # Credentials: a GitHub App via per-step least-privilege tokens. The origin token
@@ -12,8 +10,9 @@ name: Registry gate
 # can query and fetch any pack repo. The merge token (contents and pull-requests
 # write on the registry only) is minted in its own step immediately before the
 # gate step. GITHUB_TOKEN is only used for same-repo reads and for the
-# `registry-gate` commit status on the PR head (success when merged, failure with
-# the first problem when refused, error when the gate crashed or never ran):
+# `registry-gate` commit status on the PR head (success when merged, pending while
+# it waits for a maintainer's approval, failure with the first problem when
+# refused, error when the gate crashed or never ran):
 # runs from workflow_run are not attached to the PR, so that status is the PR's
 # red or green check. Fork PRs never merge: a fork's CI run is skipped by the job
 # `if` (no status is posted), and a dispatched fork PR is refused by gate.py.
@@ -31,7 +30,7 @@ permissions:
   pull-requests: read
   statuses: write
 env:
-  SIMAPTIC_PACK_CI_SHA: '69f6ecb387a7db183501e289b91efe4081454754'
+  PACK_CI_REF: v1
 concurrency:
   group: |-
     registry-gate-${{ github.event.workflow_run.pull_requests[0].number ||
@@ -50,12 +49,10 @@ jobs:
       github.event.workflow_run.repository.full_name == github.repository &&
       github.event.workflow_run.head_repository.full_name == github.repository) }}
     steps:
-      - name: Require a pinned simaptic-pack-ci SHA and a bot login
+      - name: Require a bot login
         env:
           BOT_LOGIN: ${{ vars.CI_BOT_LOGIN }}
         run: |
-          [[ "$SIMAPTIC_PACK_CI_SHA" =~ ^[0-9a-f]{40}$ ]] \
-            || { echo "::error::SIMAPTIC_PACK_CI_SHA must be a full commit SHA"; exit 1; }
           [ -n "$BOT_LOGIN" ] \
             || { echo "::error::repo variable CI_BOT_LOGIN is empty"; exit 1; }
       - name: Resolve the pull request
@@ -100,12 +97,12 @@ jobs:
           permission-contents: read
           permission-pull-requests: read
           permission-actions: read
-      - name: Check out simaptic-pack-ci at the pinned SHA
+      - name: Check out simaptic-pack-ci at v1
         if: steps.pr.outputs.pr != ''
         uses: actions/checkout@v7
         with:
           repository: Simaptic-Labs/simaptic-pack-ci
-          ref: ${{ env.SIMAPTIC_PACK_CI_SHA }}
+          ref: ${{ env.PACK_CI_REF }}
           token: ${{ steps.origin-token.outputs.token }}
           persist-credentials: false
           path: ci
@@ -169,7 +166,7 @@ jobs:
             sha=$(jq -r '.sha // ""' gate-result.json 2>/dev/null) || sha=""
           fi
           case "$state" in
-            success|failure|error) ;;
+            success|failure|error|pending) ;;
             *) state=error ;;
           esac
           sha=${sha:-${PR_HEAD_SHA:-$CI_HEAD_SHA}}

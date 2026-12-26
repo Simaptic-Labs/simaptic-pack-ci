@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -78,3 +79,28 @@ class FakeGhApi:
 
     def download(self, url):
         return self._call("DOWNLOAD", url, None)
+
+
+def run_step(tmp_path, script, stubs, env):
+    """Run a step's shell script the way Actions does, with stub commands first
+    on PATH. Returns the process and what it wrote to ``$GITHUB_OUTPUT``."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    for name, body in stubs.items():
+        (bin_dir / name).write_text("#!/bin/bash\n" + body)
+        (bin_dir / name).chmod(0o755)
+    output = tmp_path / "github_output"
+    output.write_text("")
+    proc = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", script],
+        cwd=tmp_path,
+        env={
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "GITHUB_OUTPUT": str(output),
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc, output.read_text()

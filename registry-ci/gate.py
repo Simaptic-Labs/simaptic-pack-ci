@@ -8,10 +8,12 @@ their merge-base as data (the contents API), never as code. What the PR adds,
 changes or removes is measured against the merge-base, so a PR whose branch is
 merely behind ``8.x`` is not read as removing what merged since; an added
 version already on current ``8.x`` and an unmergeable PR are refused, and
-``simaptic-default`` pins are checked against current ``8.x``. It fails closed:
-any exception or unexpected shape is a problem, and a problem means no merge.
-``--result-file`` receives ``{"state", "description", "sha"}`` for the
-``registry-gate`` commit status (success, failure, or error on a crash). Tokens:
+``simaptic-default`` pins are checked against current ``8.x``. A PR with no
+problem still waits until someone with write access approves its head commit. It
+fails closed: any exception or unexpected shape is a problem, and a problem means
+no merge. ``--result-file`` receives ``{"state", "description", "sha"}`` for the
+``registry-gate`` commit status (success, pending while it waits for approval,
+failure, or error on a crash). Tokens:
 ``GITHUB_TOKEN_ORIGIN`` (read, origin and clones) and ``GITHUB_TOKEN_MERGE``
 (write, read only when merging).
 """
@@ -51,6 +53,8 @@ DEFAULT_REPO = "Simaptic-Labs/simaptic-default"
 CI_WORKFLOW_PATH = ".github/workflows/registry-ci.yml"
 MERGE_TOKEN_ENV = "GITHUB_TOKEN_MERGE"  # noqa: S105 - the env var's name
 EXACT = "=="
+DECISIONS = {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
+CAN_WRITE = {"admin", "write"}
 STATUS_MAX = 140  # GitHub truncates a commit status description at 140 chars
 
 Check = Callable[[str, str, dict], list[str]]
@@ -69,6 +73,7 @@ class PrFacts:
     head_repo: str
     statuses: list[str]
     mergeable: bool | None
+    approved: bool
 
 
 def added_versions(base: dict, head: dict) -> list[tuple[str, str, dict]]:
@@ -329,6 +334,29 @@ def _ci_run(api, head_sha: str) -> str:
     return str(latest.get("conclusion"))
 
 
+def _approved(api, number: int, head_sha: str) -> bool:
+    """Whether a person who can write to the registry approved this exact commit,
+    and nobody else who can write has asked for changes.
+
+    Asks for each reviewer's permission: a review's ``author_association`` does
+    not say, and hides an organization membership that is private.
+    """
+    latest = {}
+    for review in api.get_all(f"/repos/{REGISTRY}/pulls/{number}/reviews"):
+        user = review.get("user") or {}  # oldest first; None: a deleted account
+        if user.get("type") == "User" and review.get("state") in DECISIONS:
+            latest[user["login"]] = (review["state"], review.get("commit_id"))
+    counted = [
+        decision
+        for login, decision in latest.items()
+        if api.get(f"/repos/{REGISTRY}/collaborators/{login}/permission")["permission"]
+        in CAN_WRITE
+    ]
+    return ("APPROVED", head_sha) in counted and not any(
+        state == "CHANGES_REQUESTED" for state, _ in counted
+    )
+
+
 def gather_facts(api, number: int, ci: tuple[str, str] | None) -> PrFacts:
     pr = api.get(f"/repos/{REGISTRY}/pulls/{number}")
     files = api.get_all(f"/repos/{REGISTRY}/pulls/{number}/files")
@@ -346,6 +374,7 @@ def gather_facts(api, number: int, ci: tuple[str, str] | None) -> PrFacts:
         ci_conclusion=conclusion,
         ci_head_sha=ci_sha,
         mergeable=pr.get("mergeable"),
+        approved=_approved(api, number, head_sha),
     )
 
 
@@ -412,6 +441,11 @@ def main(argv: list[str] | None = None) -> int:
         first = problems[0] if problems else "no pull request facts"
         write_result(args.result_file, state, first, sha)
         return 1
+    if not facts.approved:
+        waiting = "waiting for a maintainer's approval"
+        print(f"PR #{facts.number}: {waiting}")
+        write_result(args.result_file, "pending", waiting, sha)
+        return 0
     try:
         _merge_api().put(
             f"/repos/{REGISTRY}/pulls/{facts.number}/merge",
