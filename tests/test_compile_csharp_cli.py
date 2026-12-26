@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from conftest import require_core
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
@@ -171,6 +172,7 @@ def test_manifest_records_engine(tmp_path):
 
 def test_compile_mode_matches_simaptic_ce():
     """compile_mode is a copy of Simaptic's derive_compile_mode over raw YAML."""
+    require_core()
     from simaptic.server.core.compile_mode import derive_compile_mode  # noqa: PLC0415
     from simaptic.server.core.module_models import SimapticModule  # noqa: PLC0415
 

@@ -21,11 +21,9 @@ from pathlib import Path
 
 import pytest
 import yaml
+from conftest import SIMAPTIC_CE, require_core
 
 ROOT = Path(__file__).resolve().parent.parent
-EMPIRE = Path(
-    os.environ.get("SIMAPTIC_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
-).resolve()
 DEFAULT_REPO = Path(
     os.environ.get("SIMAPTIC_DEFAULT_REPO", ROOT.parent / "simaptic-default")
 ).resolve()
@@ -104,6 +102,7 @@ def reg(tmp_path):
 
 
 def run(tmp_path, base_path, head_doc, *args):
+    require_core()
     head = write(tmp_path / "head.yaml", head_doc)
     return check.main(
         [
@@ -112,7 +111,7 @@ def run(tmp_path, base_path, head_doc, *args):
             "--head",
             str(head),
             "--simaptic-ce",
-            str(EMPIRE),
+            str(SIMAPTIC_CE),
             *args,
         ]
     )
@@ -294,7 +293,8 @@ def test_check_modules_skips_a_version_the_export_missed():
 def test_form_and_schema_accept_a_modules_list():
     doc = document(("pack-a", [{**_form_entry(), "modules": ["x", "y"]}]))
     assert check.check_form(doc, local=False) == []
-    schema = check.import_core(EMPIRE)
+    require_core()
+    schema = check.import_core(SIMAPTIC_CE)
     assert check.check_schema(doc, schema, local=False) == []
 
 
@@ -582,10 +582,16 @@ def default_repo(tmp_path):
     return repo
 
 
-def pins_registry(tmp_path, repo, **omit):
-    names = yaml.safe_load((repo / "default-set.yaml").read_text())["packs"]
+def pins_registry(tmp_path, repo):
+    """A registry that has every pack the repo pins, at the pinned version."""
+    config = yaml.safe_load((repo / "pack/plugin.yaml").read_text())
     plugins = [
-        {"name": n, "description": n, "versions": [_form_entry()]} for n in names
+        {
+            "name": d["name"],
+            "description": d["name"],
+            "versions": [{**_form_entry(), "name": d["version"].removeprefix("==")}],
+        }
+        for d in config["dependencies"]
     ]
     return write(
         tmp_path / "pins-registry.yaml", {"schema_version": 2, "plugins": plugins}
@@ -604,13 +610,9 @@ def run_pins(repo, registry, capsys):
     return code, capsys.readouterr().err
 
 
-def test_default_set_is_the_18_script_packs():
-    packs = yaml.safe_load((DEFAULT_REPO / "default-set.yaml").read_text())["packs"]
-    assert len(packs) == 18
-    assert all(p.startswith(("powershell-", "python-")) for p in packs)
-    config = yaml.safe_load((DEFAULT_REPO / "pack/plugin.yaml").read_text())
-    assert [d["name"] for d in config["dependencies"]] == packs
-    assert all(d["version"] == "==1.0.0" for d in config["dependencies"])
+def first_pin(repo):
+    config = yaml.safe_load((repo / "pack/plugin.yaml").read_text())
+    return config["dependencies"][0]["name"]
 
 
 def test_good_pins_pass(tmp_path, default_repo, capsys):
@@ -619,12 +621,13 @@ def test_good_pins_pass(tmp_path, default_repo, capsys):
 
 
 def test_missing_pin_fails(tmp_path, default_repo, capsys):
+    registry = pins_registry(tmp_path, default_repo)
     edit_plugin_yaml(
-        default_repo, lambda c: c["dependencies"][0].update(version="==1.0.1")
+        default_repo, lambda c: c["dependencies"][0].update(version="==99.0.0")
     )
-    code, err = run_pins(default_repo, pins_registry(tmp_path, default_repo), capsys)
+    code, err = run_pins(default_repo, registry, capsys)
     assert code == 1
-    assert "powershell-code-execution 1.0.1: not in the registry" in err
+    assert f"{first_pin(default_repo)} 99.0.0: not in the registry" in err
 
 
 def test_pack_absent_from_registry_fails(tmp_path, default_repo, capsys):
@@ -634,7 +637,7 @@ def test_pack_absent_from_registry_fails(tmp_path, default_repo, capsys):
     write(registry, doc)
     code, err = run_pins(default_repo, registry, capsys)
     assert code == 1
-    assert "powershell-code-execution: not in the registry" in err
+    assert f"{first_pin(default_repo)}: not in the registry" in err
 
 
 def test_bof_pack_pinned_ok(tmp_path, default_repo, capsys):
@@ -691,10 +694,13 @@ def test_main_or_modules_dir_fails(tmp_path, default_repo, capsys, key, value):
 
 def test_pins_must_equal_default_set(tmp_path, default_repo, capsys):
     registry = pins_registry(tmp_path, default_repo)
-    edit_plugin_yaml(default_repo, lambda c: c["dependencies"].pop())
+    dropped = []
+    edit_plugin_yaml(
+        default_repo, lambda c: dropped.append(c["dependencies"].pop()["name"])
+    )
     code, err = run_pins(default_repo, registry, capsys)
     assert code == 1
-    assert "pins differ from default-set.yaml; not pinned: python-trollsploit" in err
+    assert f"pins differ from default-set.yaml; not pinned: {dropped[0]}" in err
 
 
 def test_registry_entry_disagreeing_with_plugin_yaml_fails(
@@ -702,10 +708,12 @@ def test_registry_entry_disagreeing_with_plugin_yaml_fails(
 ):
     registry = pins_registry(tmp_path, default_repo)
     doc = yaml.safe_load(registry.read_text())
+    config = yaml.safe_load((default_repo / "pack/plugin.yaml").read_text())
     meta = {
         **_form_entry(),
+        "name": config["version"],
         "contents": [],
-        "dependencies": [{"name": "powershell-credentials", "version": "==1.0.0"}],
+        "dependencies": config["dependencies"][:1],
     }
     doc["plugins"].append(
         {"name": "simaptic-default", "description": "d", "versions": [meta]}

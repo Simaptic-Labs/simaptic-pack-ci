@@ -230,9 +230,7 @@ jobs:
     runs-on: ubuntu-latest
     # bof-build / csharp-build may be skipped (other packs) or must have succeeded.
     # `plugin validate` loads the modules, so it sees the built files too.
-    if: ${{ always() && (needs.bof-build.result == 'success' || needs.bof-build.result
-      == 'skipped') && (needs.csharp-build.result == 'success' || needs.csharp-build.result
-      == 'skipped') }}
+    if: ${{ always() && (needs.bof-build.result == 'success' || needs.bof-build.result == 'skipped') && (needs.csharp-build.result == 'success' || needs.csharp-build.result == 'skipped') }}
     needs: [pin, bof-build, csharp-build]
     steps:
       - name: Check out the pack
@@ -310,11 +308,9 @@ jobs:
       - name: Scrub credentials before pack code runs
         uses: ./ci/.github/actions/scrub-credentials
       - name: Validate
-        run: uv run --project simaptic-ce/server --no-sync python ci/ci/validate.py pack-repo --simaptic-ce simaptic-ce${{
-          inputs.plugin-pack && ' --plugin' || '' }}
+        run: uv run --project simaptic-ce/server --no-sync python ci/ci/validate.py pack-repo --simaptic-ce simaptic-ce
   drift:
     # A plugin pack has no module sources to drift from.
-    if: ${{ !inputs.plugin-pack }}
     runs-on: ubuntu-latest
     needs: pin
     steps:
@@ -352,9 +348,7 @@ jobs:
   generate:
     name: generate (${{ matrix.simaptic-ref }})
     runs-on: ubuntu-latest
-    if: ${{ always() && !inputs.plugin-pack && (needs.bof-build.result == 'success'
-      || needs.bof-build.result == 'skipped') && (needs.csharp-build.result == 'success'
-      || needs.csharp-build.result == 'skipped') }}
+    if: ${{ always() && (needs.bof-build.result == 'success' || needs.bof-build.result == 'skipped') && (needs.csharp-build.result == 'success' || needs.csharp-build.result == 'skipped') }}
     needs: [pin, bof-build, csharp-build]
     strategy:
       fail-fast: false
@@ -504,14 +498,7 @@ jobs:
     # explicit checks.
     # A plugin pack skips drift and generate on purpose; a skip is accepted only
     # then, and pin must have succeeded so a failed pin cannot hide behind them.
-    if: >-
-      ${{ !cancelled() && inputs.release && needs.pin.result == 'success' && needs.validate.result
-      == 'success' && (needs.drift.result == 'success' || (inputs.plugin-pack &&
-      needs.drift.result == 'skipped')) && (needs.generate.result == 'success' ||
-      (inputs.plugin-pack && needs.generate.result == 'skipped')) && needs.metadata.result
-      == 'success' && (needs.bof-build.result == 'success' || needs.bof-build.result
-      == 'skipped') && (needs.csharp-build.result == 'success' || needs.csharp-build.result
-      == 'skipped') }}
+    if: ${{ !cancelled() && inputs.release && needs.validate.result == 'success' && needs.drift.result == 'success' && needs.generate.result == 'success' && needs.metadata.result == 'success' && (needs.bof-build.result == 'success' || needs.bof-build.result == 'skipped') && (needs.csharp-build.result == 'success' || needs.csharp-build.result == 'skipped') }}
     runs-on: ubuntu-latest
     needs: [pin, validate, drift, generate, metadata, bof-build, csharp-build]
     outputs:
@@ -643,16 +630,10 @@ jobs:
         # ones generated even before PR 5b lands. If this step fails, no
         # GitHub release is created, so a broken artifact never ships.
         # A plugin pack is proved with plugin validate plus a main import.
-        env:
-          PLUGIN_PACK: ${{ inputs.plugin-pack }}
         run: |
           mkdir -p artifact
           tar -xzf "dist/${{ steps.build.outputs.archive }}" -C artifact
-          if [ "$PLUGIN_PACK" = true ]; then
-            uv run --project simaptic-ce/server --no-sync python ci/ci/prove_plugin.py artifact --simaptic-ce simaptic-ce
-          else
-            uv run --project simaptic-ce/server --no-sync python ci/ci/generate.py artifact --simaptic-ce simaptic-ce --prune --artifact
-          fi
+          uv run --project simaptic-ce/server --no-sync python ci/ci/generate.py artifact --simaptic-ce simaptic-ce --prune --artifact
       - name: Upload to the private release
         id: upload
         working-directory: pack-repo

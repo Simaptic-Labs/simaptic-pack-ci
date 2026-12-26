@@ -4,10 +4,9 @@ deliberately bad copy is rejected by the job that owns the rule.
     SIMAPTIC_CHECKOUT=<v8 checkout> uv run --project <simaptic-ce>/server --no-sync pytest tests/test_ci.py -v
 
 ``validate`` and ``generate`` need a Simaptic checkout (``SIMAPTIC_CHECKOUT``,
-default ``../../simaptic-ce/blenny`` beside this repo's parent).
+default ``../../simaptic-ce`` beside this repo's parent).
 """
 
-import os
 import shutil
 import subprocess
 import sys
@@ -15,6 +14,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from conftest import SIMAPTIC_CE
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
@@ -31,9 +31,6 @@ import validate  # noqa: E402
 
 FIXTURE = ROOT / "tests/fixtures/pack-ok"
 PLUGIN_FIXTURE = ROOT / "tests/fixtures/plugin-ok"
-SIMAPTIC_CE = Path(
-    os.environ.get("SIMAPTIC_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
-).resolve()
 CORE_SOURCE = (
     "server/src/simaptic/server/data/module_source/situational_awareness/network/powerview.ps1"
 )

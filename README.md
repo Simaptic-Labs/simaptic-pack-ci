@@ -24,7 +24,7 @@ their own workflows. The registry repository pins it in `SIMAPTIC_PACK_CI_SHA`.
 | `registry-ci/` | `check.py` and the `workflow.yml` copied into the registry repository; the bot-merge `gate.py`, `reconcile.py` and their workflow templates for the registry's `main` |
 | `template/` | files rendered or copied into every pack repository |
 | `tools/` | `port-from-core`, `sync_shared.py`, `lag_report.py` |
-| `tests/` | the test suite (`python -m pytest tests/ -q`) |
+| `tests/` | the test suite (`python -m pytest tests/ -q`). `tests.yml` runs it on every PR, without the tests that need core: set `SIMAPTIC_CHECKOUT` and use core's environment to run those |
 | `packs.yaml` | the pack inventory (snapshot of core's `tools/module_packs/packs.yaml`) |
 | `shared-sources.yaml` | manifest of source files shared by more than one pack |
 | `SIGNOFF-NOTES.md` | owner checklist for the SHA-pin trust boundary |
