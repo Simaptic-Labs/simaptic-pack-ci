@@ -2,15 +2,16 @@
 [--artifact]`` (spec R3).
 
 Runs ``DATABASE_USE=sqlite pytest src/simaptic/test/test_pack_generation.py
---runslow --pack <pack dir>/pack`` from the Simaptic checkout. That test installs
+--runslow --pack <pack dir>/pack`` from the Simaptic checkout's ``server/``
+directory (a uv project) under ``uv run``. That test installs
 the pack as a local plugin into a throwaway install copy that has core's
 ``data/module_source/`` left out and the replaced core modules dropped, and its
 read audit fails any access under a ``module_source`` directory other than the
 installed pack's own. It changes nothing under the checkout.
 
 ``--prune`` additionally deletes, in the checkout itself, the pack's moved
-module trees and the whole ``src/simaptic/server/data/module_source/``. Use it only in
-CI, on a throwaway checkout.
+module trees and the whole ``server/src/simaptic/server/data/module_source/``.
+Use it only in CI, on a throwaway checkout.
 
 ``--artifact`` says the positional argument is an *extracted release tarball*
 (a plugin root: ``plugin.yaml`` at its top, with ``modules/`` and
@@ -32,6 +33,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ci_common import CIError, pack_root, report  # noqa: E402
 
+# Core's Python project (a uv project) lives under server/; TEST is relative to it.
+SERVER = "server"
 TEST = "src/simaptic/test/test_pack_generation.py"
 
 
@@ -44,11 +47,14 @@ def prune(plugin_root: Path, simaptic_ce: Path) -> None:
     from core.
     """
     modules = plugin_root / "modules"
-    core_modules = simaptic_ce / "src/simaptic/server/modules"
+    core_modules = simaptic_ce / SERVER / "src/simaptic/server/modules"
     for path in modules.rglob("*"):
         if path.suffix in {".yaml", ".yml", ".py"} and path.is_file():
             (core_modules / path.relative_to(modules)).unlink(missing_ok=True)
-    shutil.rmtree(simaptic_ce / "src/simaptic/server/data/module_source", ignore_errors=True)
+    shutil.rmtree(
+        simaptic_ce / SERVER / "src/simaptic/server/data/module_source",
+        ignore_errors=True,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -76,19 +82,23 @@ def main(argv: list[str] | None = None) -> int:
             root = pack_root(repo)
         except CIError as e:
             return report([str(e)])
-    if not (simaptic_ce / TEST).is_file():
+    if not (simaptic_ce / SERVER / TEST).is_file():
         return report(
-            [f"{simaptic_ce / TEST} not found: is --simaptic-ce a simaptic-ce checkout?"]
+            [
+                f"{simaptic_ce / SERVER / TEST} not found: "
+                "is --simaptic-ce a simaptic-ce checkout?"
+            ]
         )
     if args.prune:
         prune(root, simaptic_ce)
     env = {**os.environ, "DATABASE_USE": "sqlite"}
     result = subprocess.run(
         [
-            "poetry",
-            "-C",
-            str(simaptic_ce),
+            "uv",
             "run",
+            "--project",
+            str(simaptic_ce / SERVER),
+            "--no-sync",
             "pytest",
             TEST,
             "--runslow",
@@ -102,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
             "-rfE",
             "--tb=short",
         ],
-        cwd=simaptic_ce,
+        cwd=simaptic_ce / SERVER,
         env=env,
         check=False,
         stdout=subprocess.PIPE,

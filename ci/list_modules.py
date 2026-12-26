@@ -1,6 +1,6 @@
 """Print the module ids of one pack archive as a JSON list (one line).
 
-    poetry -P simaptic-ce run python ci/list_modules.py dist/<archive>.tar.gz
+    uv run --project simaptic-ce/server --no-sync python ci/list_modules.py dist/<archive>.tar.gz
 
 Imports Simaptic, so it runs in Simaptic's environment. The package job captures
 the output for the publish job's ``publish_entry.py --modules``.

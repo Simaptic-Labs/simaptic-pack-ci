@@ -1,6 +1,6 @@
 """Self-test of the bundle cut (``bundle/cut.py``).
 
-    poetry -C <simaptic-ce> run pytest tests/test_bundle_cut.py -v
+    uv run --project <simaptic-ce>/server --no-sync pytest tests/test_bundle_cut.py -v
 
 The unit tests need no Empire checkout. ``test_end_to_end_local_rehearsal`` cuts a
 real bundle from a one-pack set and installs it through core, so it needs
@@ -212,8 +212,8 @@ def test_throwaway_env_drops_the_origin_token_keeps_the_marketplace_one(
 
 
 def test_gate_runs_pack_code_without_the_token(tmp_path, monkeypatch):
-    (tmp_path / cut.GENERATION_TEST).parent.mkdir(parents=True)
-    (tmp_path / cut.GENERATION_TEST).write_text("")
+    (tmp_path / cut.SERVER / cut.GENERATION_TEST).parent.mkdir(parents=True)
+    (tmp_path / cut.SERVER / cut.GENERATION_TEST).write_text("")
     for name in (
         cut.TOKEN_ENV,
         cut.ORIGIN_TOKEN_ENV,
@@ -242,9 +242,12 @@ def test_gate_runs_pack_code_without_the_token(tmp_path, monkeypatch):
     assert "--runslow" in seen["command"]
 
 
-def test_cut_generation_test_path_src_layout(tmp_path):
+def test_cut_generation_test_path_server_layout(tmp_path):
+    # GENERATION_TEST is relative to the checkout's server/ directory; gate()
+    # looks for it (and runs pytest) under there.
+    assert cut.SERVER == "server"
     assert cut.GENERATION_TEST == "src/simaptic/test/test_pack_generation.py"
-    with pytest.raises(cut.Stop, match="src/simaptic/test/test_pack_generation.py"):
+    with pytest.raises(cut.Stop, match="server/src/simaptic/test/test_pack_generation.py"):
         cut.gate(tmp_path, {"pack-a": tmp_path / "a"})
 
 

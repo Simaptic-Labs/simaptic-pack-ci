@@ -2,7 +2,7 @@
 its argv: which modules compile, with which --source-root, and that the
 engine's bundled copy of each pack library is hidden first.
 
-    poetry -C <simaptic-ce> run pytest tests/test_compile_csharp_cli.py -v
+    uv run --project <simaptic-ce>/server --no-sync pytest tests/test_compile_csharp_cli.py -v
 """
 
 import base64

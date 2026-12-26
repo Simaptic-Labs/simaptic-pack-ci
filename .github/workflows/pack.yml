@@ -183,7 +183,7 @@ jobs:
           bash setup/build-compiler.sh
           cd ..
           mkdir -p engine/SimapticCompiler
-          cp -a simaptic-ce/src/simaptic/server/compiler/SimapticCompiler/. engine/SimapticCompiler/
+          cp -a simaptic-ce/server/src/simaptic/server/compiler/SimapticCompiler/. engine/SimapticCompiler/
       - name: Scrub credentials before pack content is compiled
         uses: ./ci/.github/actions/scrub-credentials
       - name: Fetch pinned reference assemblies
@@ -300,8 +300,8 @@ jobs:
           persist-credentials: false
           path: ci
           fetch-depth: 0
-      - name: Python and poetry
-        uses: ./ci/.github/actions/poetry
+      - name: Python and uv
+        uses: ./ci/.github/actions/uv
       - name: Simaptic
         uses: ./ci/.github/actions/simaptic-ce
         with:
@@ -310,7 +310,7 @@ jobs:
       - name: Scrub credentials before pack code runs
         uses: ./ci/.github/actions/scrub-credentials
       - name: Validate
-        run: poetry -P simaptic-ce run python ci/ci/validate.py pack-repo --simaptic-ce simaptic-ce${{
+        run: uv run --project simaptic-ce/server --no-sync python ci/ci/validate.py pack-repo --simaptic-ce simaptic-ce${{
           inputs.plugin-pack && ' --plugin' || '' }}
   drift:
     # A plugin pack has no module sources to drift from.
@@ -426,8 +426,8 @@ jobs:
           persist-credentials: false
           path: ci
           fetch-depth: 0
-      - name: Python and poetry
-        uses: ./ci/.github/actions/poetry
+      - name: Python and uv
+        uses: ./ci/.github/actions/uv
       - name: Simaptic
         id: simaptic-ce
         uses: ./ci/.github/actions/simaptic-ce
@@ -439,7 +439,7 @@ jobs:
         uses: ./ci/.github/actions/scrub-credentials
       - name: Generate against a checkout with core module_source removed
         if: steps.simaptic-ce.outputs.skip != 'true'
-        run: poetry -P simaptic-ce run python ci/ci/generate.py pack-repo --simaptic-ce simaptic-ce
+        run: uv run --project simaptic-ce/server --no-sync python ci/ci/generate.py pack-repo --simaptic-ce simaptic-ce
           --prune
   metadata:
     runs-on: ubuntu-latest
@@ -553,8 +553,8 @@ jobs:
         run: |
           echo "::add-mask::$TOKEN"
           echo "SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
-      - name: Python and poetry
-        uses: ./ci/.github/actions/poetry
+      - name: Python and uv
+        uses: ./ci/.github/actions/uv
       - name: Simaptic (for the prove step)
         uses: ./ci/.github/actions/simaptic-ce
         with:
@@ -626,7 +626,7 @@ jobs:
           if [ -s built.manifest ]; then
             args+=(--built-manifest built.manifest)
           fi
-          poetry -P simaptic-ce run python ci/ci/package.py "${args[@]}"
+          uv run --project simaptic-ce/server --no-sync python ci/ci/package.py "${args[@]}"
           archive=$(ls dist/*.tar.gz)
           echo "sha256=$(cut -d' ' -f1 "$archive.sha256")" >> "$GITHUB_OUTPUT"
           echo "archive=$(basename "$archive")" >> "$GITHUB_OUTPUT"
@@ -634,7 +634,7 @@ jobs:
       - name: List the archive's module ids
         id: modules
         run: |
-          json=$(poetry -P simaptic-ce run python ci/ci/list_modules.py "dist/${{ steps.build.outputs.archive }}")
+          json=$(uv run --project simaptic-ce/server --no-sync python ci/ci/list_modules.py "dist/${{ steps.build.outputs.archive }}")
           echo "json=$json" >> "$GITHUB_OUTPUT"
       - name: Prove the release tarball installs and generates every module
         # Must run BEFORE "Upload to the private release": extract the
@@ -649,9 +649,9 @@ jobs:
           mkdir -p artifact
           tar -xzf "dist/${{ steps.build.outputs.archive }}" -C artifact
           if [ "$PLUGIN_PACK" = true ]; then
-            poetry -P simaptic-ce run python ci/ci/prove_plugin.py artifact --simaptic-ce simaptic-ce
+            uv run --project simaptic-ce/server --no-sync python ci/ci/prove_plugin.py artifact --simaptic-ce simaptic-ce
           else
-            poetry -P simaptic-ce run python ci/ci/generate.py artifact --simaptic-ce simaptic-ce --prune --artifact
+            uv run --project simaptic-ce/server --no-sync python ci/ci/generate.py artifact --simaptic-ce simaptic-ce --prune --artifact
           fi
       - name: Upload to the private release
         id: upload

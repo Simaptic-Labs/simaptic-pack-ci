@@ -1,7 +1,7 @@
 """Self-test of the pack CI job scripts: ``pack-ok`` passes every job and each
 deliberately bad copy is rejected by the job that owns the rule.
 
-    SIMAPTIC_CHECKOUT=<v8 checkout> poetry -C <simaptic-ce> run pytest tests/test_ci.py -v
+    SIMAPTIC_CHECKOUT=<v8 checkout> uv run --project <simaptic-ce>/server --no-sync pytest tests/test_ci.py -v
 
 ``validate`` and ``generate`` need a Simaptic checkout (``SIMAPTIC_CHECKOUT``,
 default ``../../simaptic-ce/blenny`` beside this repo's parent).
@@ -35,7 +35,7 @@ SIMAPTIC_CE = Path(
     os.environ.get("SIMAPTIC_CHECKOUT", ROOT.parent.parent / "simaptic-ce/blenny")
 ).resolve()
 CORE_SOURCE = (
-    "src/simaptic/server/data/module_source/situational_awareness/network/powerview.ps1"
+    "server/src/simaptic/server/data/module_source/situational_awareness/network/powerview.ps1"
 )
 MODULES = "pack/modules/powershell/cifix"
 SHA = "a" * 64
@@ -425,7 +425,7 @@ def _generate_with(pack, body):
 def _assert_checkout_rootdir(out):
     """The run must use the checkout's pytest.ini; a mis-parsed ``--pack PATH``
     moves the rootdir elsewhere and the failure would be for another reason."""
-    assert f"rootdir: {SIMAPTIC_CE}\n" in out
+    assert f"rootdir: {SIMAPTIC_CE / 'server'}\n" in out
     assert "configfile: pytest.ini" in out
 
 
@@ -468,8 +468,8 @@ def test_generate_passes_pack_as_one_argument(pack, tmp_path, monkeypatch):
     """``--pack PATH`` as two arguments is read by pytest as a path argument and
     moves the rootdir off the checkout; it must be one ``--pack=PATH`` argument."""
     simaptic_ce = tmp_path / "simaptic-ce"
-    (simaptic_ce / "src/simaptic/test").mkdir(parents=True)
-    (simaptic_ce / generate.TEST).write_text("")
+    (simaptic_ce / "server/src/simaptic/test").mkdir(parents=True)
+    (simaptic_ce / generate.SERVER / generate.TEST).write_text("")
     seen = {}
 
     def fake_run(command, **kwargs):
@@ -491,13 +491,13 @@ def test_generate_prune_on_artifact_layout(tmp_path, monkeypatch):
     and would fail on an artifact.
     """
     simaptic_ce = tmp_path / "simaptic-ce"
-    (simaptic_ce / "src/simaptic/test").mkdir(parents=True)
-    (simaptic_ce / generate.TEST).write_text("")
-    (simaptic_ce / "src/simaptic/server/modules/bof/credentials").mkdir(parents=True)
-    (simaptic_ce / "src/simaptic/server/modules/bof/credentials/nanodump.yaml").write_text(
+    (simaptic_ce / "server/src/simaptic/test").mkdir(parents=True)
+    (simaptic_ce / generate.SERVER / generate.TEST).write_text("")
+    (simaptic_ce / "server/src/simaptic/server/modules/bof/credentials").mkdir(parents=True)
+    (simaptic_ce / "server/src/simaptic/server/modules/bof/credentials/nanodump.yaml").write_text(
         "name: nanodump"
     )
-    (simaptic_ce / "src/simaptic/server/data/module_source/bof").mkdir(parents=True)
+    (simaptic_ce / "server/src/simaptic/server/data/module_source/bof").mkdir(parents=True)
     extracted = tmp_path / "artifact"
     (extracted / "modules/bof/credentials").mkdir(parents=True)
     (extracted / "plugin.yaml").write_text(
@@ -517,9 +517,9 @@ def test_generate_prune_on_artifact_layout(tmp_path, monkeypatch):
     )
     # Prune removed the matching core module YAML and the whole module_source tree.
     assert not (
-        simaptic_ce / "src/simaptic/server/modules/bof/credentials/nanodump.yaml"
+        simaptic_ce / "server/src/simaptic/server/modules/bof/credentials/nanodump.yaml"
     ).exists()
-    assert not (simaptic_ce / "src/simaptic/server/data/module_source").exists()
+    assert not (simaptic_ce / "server/src/simaptic/server/data/module_source").exists()
 
 
 def test_generate_accepts_extracted_artifact(tmp_path, monkeypatch):
@@ -527,8 +527,8 @@ def test_generate_accepts_extracted_artifact(tmp_path, monkeypatch):
     (the plugin root with plugin.yaml, modules/, module_source/ at its top),
     not a pack repository. ``--pack`` is still the resolved directory."""
     simaptic_ce = tmp_path / "simaptic-ce"
-    (simaptic_ce / "src/simaptic/test").mkdir(parents=True)
-    (simaptic_ce / generate.TEST).write_text("")
+    (simaptic_ce / "server/src/simaptic/test").mkdir(parents=True)
+    (simaptic_ce / generate.SERVER / generate.TEST).write_text("")
     extracted = tmp_path / "artifact"
     (extracted / "modules").mkdir(parents=True)
     (extracted / "plugin.yaml").write_text(
@@ -547,8 +547,8 @@ def test_generate_accepts_extracted_artifact(tmp_path, monkeypatch):
 
 def test_generate_failure_names_the_cause(pack, tmp_path, monkeypatch, capsys):
     simaptic_ce = tmp_path / "simaptic-ce"
-    (simaptic_ce / "src/simaptic/test").mkdir(parents=True)
-    (simaptic_ce / generate.TEST).write_text("")
+    (simaptic_ce / "server/src/simaptic/test").mkdir(parents=True)
+    (simaptic_ce / generate.SERVER / generate.TEST).write_text("")
     out = (
         "E   AssertionError: m [powershell]: read outside the installed pack's "
         "module_source (/x): /core/powerview.ps1\n"

@@ -1,6 +1,6 @@
 """``ci/list_modules.py`` prints the module ids of one pack archive as JSON.
 
-    SIMAPTIC_CHECKOUT=<v8 checkout> poetry -C <simaptic-ce> run pytest tests/test_list_modules.py -v
+    SIMAPTIC_CHECKOUT=<v8 checkout> uv run --project <simaptic-ce>/server --no-sync pytest tests/test_list_modules.py -v
 
 Skipped when Simaptic (``simaptic.server.core.plugin_validation``) is not importable.
 """
@@ -17,7 +17,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 EMPIRE = os.environ.get("SIMAPTIC_CHECKOUT")
 if EMPIRE:
-    sys.path.insert(0, str(Path(EMPIRE) / "src"))  # src layout: the package is src/simaptic
+    sys.path.insert(0, str(Path(EMPIRE) / "server/src"))  # server/ layout: the package is server/src/simaptic
 pytest.importorskip("simaptic.server.core.plugin_validation")
 sys.path.insert(0, str(ROOT / "ci"))
 

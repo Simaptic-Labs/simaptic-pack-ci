@@ -15,7 +15,7 @@ Assembly) are not compiled here; their inputs exist only at task time, and the
 generate job drives them. The two heaviest compiles are release-only.
 
 Exits 0 when every module compiled, 1 after naming each failure on stderr.
-Ported from Simaptic core's ``src/simaptic/test/test_compile_csharp.py`` (PR 5c).
+Ported from Simaptic core's ``server/src/simaptic/test/test_compile_csharp.py`` (PR 5c).
 """
 
 import argparse

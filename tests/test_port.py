@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import port_core  # noqa: E402
 
-MODS = "src/simaptic/server/modules"
-SRC = "src/simaptic/server/data/module_source"
+MODS = "server/src/simaptic/server/modules"
+SRC = "server/src/simaptic/server/data/module_source"
 YAML_REL = "powershell/credentials/mimikatz/logonpasswords.yaml"
 PS1_REL = "credentials/Invoke-Mimikatz.ps1"
 BOF_YAML = "bof/credentials/foo/foo.yaml"
@@ -167,13 +167,13 @@ def test_port_from_core_maps_paths(world, capsys):
     assert manifest[PS1_REL]["packs"] == sorted(SHARED)
 
 
-def test_port_maps_src_layout_module_path(world, capsys):
-    """A core commit touching the src/-layout module tree (the current core
+def test_port_maps_server_layout_module_path(world, capsys):
+    """A core commit touching the server/src module tree (the current core
     checkout) maps into the owning pack, not into nothing."""
     core, base, packs, ci, _ = world
-    rel = "src/simaptic/server/modules/powershell/credentials/foo/foo.yaml"
+    rel = "server/src/simaptic/server/modules/powershell/credentials/foo/foo.yaml"
     write(core, rel, "name: foo\n")
-    fix = commit(core, "add src-layout module")
+    fix = commit(core, "add server-layout module")
     assert port(world, f"{base}..{fix}") == 0, capsys.readouterr().err
     repo = cred_pack(packs)
     assert branches(repo) == [f"port/{fix}"]

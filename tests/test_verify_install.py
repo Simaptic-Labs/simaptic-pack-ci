@@ -43,15 +43,15 @@ def _pack_tarball(path: Path, members: dict[str, str]) -> Path:
 
 def test_pruned_checkout_uses_src_layout(tmp_path):
     fake = tmp_path / "checkout"
-    _write(fake / "src/simaptic/__init__.py")
-    _write(fake / "src/simaptic/server/modules/x/y.yaml", "id: x/y\n")
-    _write(fake / "src/simaptic/server/data/module_source/z.ps1")
+    _write(fake / "server/src/simaptic/__init__.py")
+    _write(fake / "server/src/simaptic/server/modules/x/y.yaml", "id: x/y\n")
+    _write(fake / "server/src/simaptic/server/data/module_source/z.ps1")
     # A core module the pack ships (must be pruned) and an unrelated one (kept).
     _write(
-        fake / "src/simaptic/server/modules/powershell/foo/bar.yaml", "id: foo/bar\n"
+        fake / "server/src/simaptic/server/modules/powershell/foo/bar.yaml", "id: foo/bar\n"
     )
-    _write(fake / "src/simaptic/server/modules/powershell/keep/keep.yaml", "id: keep\n")
-    _write(fake / "pyproject.toml", "[project]\nname = 'simaptic-ce'\n")
+    _write(fake / "server/src/simaptic/server/modules/powershell/keep/keep.yaml", "id: keep\n")
+    _write(fake / "server/pyproject.toml", "[project]\nname = 'simaptic-ce'\n")
     pack = _pack_tarball(
         tmp_path / "pack.tar.gz",
         {"pack/modules/powershell/foo/bar.yaml": "id: foo/bar\n"},
