@@ -529,9 +529,17 @@ def test_cli_merges_with_a_valid_approval(monkeypatch, tmp_path, reviews):
 
 
 def test_cli_reports_problems_before_asking_for_approval(monkeypatch, tmp_path):
-    api = _cli_api(reviews=[])
-    rc, merged = _cli(monkeypatch, tmp_path, api, origin=Probe(["bad origin"]))
-    assert rc == 1 and merged == []
+    out = tmp_path / "r.json"
+    rc, _ = _cli(
+        monkeypatch,
+        tmp_path,
+        _cli_api(reviews=[]),
+        origin=Probe(["bad origin"]),
+        extra=("--result-file", str(out)),
+    )
+    result = json.loads(out.read_text())
+    assert rc == 1 and result["state"] == "failure"
+    assert "bad origin" in result["description"]
 
 
 def test_cli_unreadable_permission_fails_closed(monkeypatch, tmp_path):

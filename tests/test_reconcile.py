@@ -118,6 +118,19 @@ def test_open_release_pr_suppresses_release():
     assert kinds(s) == []
 
 
+def test_open_default_release_holds_the_next_bump(capsys):
+    # A second simaptic-default PR would conflict with the first once that merges.
+    s = state(
+        registry=make_registry(alpha=("1.0.0", "1.0.1"), defaults=["1.0.0"]),
+        default_main_version="1.1.0",
+        open_registry_prs=[
+            (7, "pack/simaptic-default-1.1.0", NOW - timedelta(minutes=5))
+        ],
+    )
+    assert kinds(s) == []
+    assert "simaptic-default release is open" in capsys.readouterr().err
+
+
 def test_incomplete_bundle_dispatches_bundle():
     s = state(bundles={"1.0.0": files("1.0.0") - {"SHA256SUMS"}})
     assert kinds(s) == [("bundle", "1.0.0")]
@@ -150,8 +163,8 @@ def test_core_pin_already_on_branch_is_noop():
 
 def test_stale_bot_pr_regated_fresh_one_not():
     prs = [
-        (3, "pack/alpha-1.0.1", NOW - timedelta(hours=3)),
-        (4, "pack/beta-1.0.1", NOW - timedelta(minutes=30)),
+        (3, "pack/alpha-1.0.1", NOW - timedelta(minutes=31)),
+        (4, "pack/beta-1.0.1", NOW - timedelta(minutes=29)),
     ]
     assert kinds(state(open_registry_prs=prs)) == [("regate", "3")]
 
@@ -318,6 +331,32 @@ def test_cli_fails_closed_on_read_error(capsys):
     api.responses[("GET", f"{DEF}/contents/default-set.yaml?ref=main")] = GhApiError(
         403, "x"
     )
+    assert run(api, ["--dispatch"]) == 1
+    assert not [c for c in api.calls if c[0] == "POST"]
+
+
+def test_cli_read_error_elsewhere_still_regates(capsys):
+    waiting = {
+        "number": 3,
+        "created_at": "2026-11-19T08:00:00Z",
+        "head": {"ref": "pack/alpha-1.0.1"},
+        "user": {"login": BOT},
+    }
+    api, _, _ = cli_api(make_registry(defaults=["1.0.0"]), prs=[waiting])
+    api.responses[("GET", f"{CFG}?ref=main")] = GhApiError(404, "moved")
+    gate = f"{REG}/actions/workflows/gate.yml/dispatches"
+    api.responses[("POST", gate)] = None
+    assert run(api, ["--dispatch"]) == 1
+    assert post_map(api) == {gate: {"ref": "main", "inputs": {"pr": "3"}}}
+    out, err = capsys.readouterr()
+    assert json.loads(out) == [{"kind": "regate", "arg": "3"}]
+    assert "moved" in err
+
+
+def test_cli_unreadable_pr_list_dispatches_nothing(capsys):
+    registry = make_registry(alpha=("1.0.0", "1.0.1"), defaults=["1.0.0"])
+    api, _, _ = cli_api(registry)
+    api.responses[("GET_ALL", f"{REG}/pulls")] = GhApiError(403, "x")
     assert run(api, ["--dispatch"]) == 1
     assert not [c for c in api.calls if c[0] == "POST"]
 

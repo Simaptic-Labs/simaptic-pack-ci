@@ -23,11 +23,14 @@
    status.
 7. A PR that passes waits, with a pending `registry-gate` status, until someone
    with write access approves its head commit. A commit pushed later needs a new
-   approval. Approving does not start the gate: the daily reconcile run does, and
-   then the PR merges. To merge sooner, run
+   approval. Approving does not start the gate: the daily reconcile run does (for a
+   PR more than half an hour old), and then the PR merges. To merge sooner, run
    `gh workflow run gate.yml -R Simaptic-Labs/simaptic-plugin-registry -f pr=<n>`.
+   If two PRs wait for the same pack, approve the newest and close the others:
+   they edit the same lines, so once one merges the rest conflict.
 8. Reconcile (`registry-ci/reconcile.py`) carries the release on: the
-   `simaptic-default` bump and release, the bundle, then the core pin PR. The
+   `simaptic-default` bump and release, the bundle, then the core pin PR. It
+   waits while a `simaptic-default` registry PR is open. The
    owner merges the core pin PR; nothing merges it automatically.
 
 ## Plugin packs
