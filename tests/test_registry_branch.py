@@ -36,22 +36,32 @@ def test_reconcile_runs_after_the_data_branch_changes():
     assert on["workflow_run"]["branches"] == [gate.BASE_REF]
 
 
-@pytest.mark.parametrize("run_pr", ["7", ""], ids=["named-by-the-run", "looked-up"])
-@pytest.mark.parametrize(("base", "picked"), [(gate.BASE_REF, True), ("main", False)])
-def test_the_gate_picks_only_prs_into_the_data_branch(tmp_path, run_pr, base, picked):
+@pytest.mark.parametrize(
+    ("run_pr", "picked"),
+    [("7", "7"), ("6", None), ("", "7")],
+    ids=["named-by-the-run", "named-but-into-main", "looked-up"],
+)
+def test_the_gate_picks_only_prs_into_the_data_branch(tmp_path, run_pr, picked):
     _, steps = load("registry-ci/gate.workflow.yml")
     (pick,) = [s for s in steps if s.get("id") == "pr"]
-    pull = {"number": 7, "base": {"ref": base}, "head": {"sha": "a" * 40}}
+    # One commit, two PRs. The lookup takes the first match, so the one into main
+    # comes first.
+    pulls = [
+        {"number": n, "base": {"ref": base}, "head": {"sha": "a" * 40}}
+        for n, base in ((6, "main"), (7, gate.BASE_REF))
+    ]
     proc, output = run_step(
         tmp_path,
         pick["run"],
         {
-            "gh": 'case "$*" in */commits/*) d=$PULLS ;; *) d=$PULL ;; esac\n'
+            "gh": 'case "$*" in */commits/*) d=$PULLS ;; */pulls/6\\ *) d=$PULL_6 ;; '
+            '*/pulls/7\\ *) d=$PULL_7 ;; *) exit 1 ;; esac\n'
             'jq -r "${@: -1}" <<< "$d"\n'
         },
         {
-            "PULL": json.dumps(pull),
-            "PULLS": json.dumps([pull]),
+            "PULLS": json.dumps(pulls),
+            "PULL_6": json.dumps(pulls[0]),
+            "PULL_7": json.dumps(pulls[1]),
             "GITHUB_EVENT_NAME": "workflow_run",
             "GITHUB_REPOSITORY": REGISTRY,
             "CI_HEAD_SHA": "a" * 40,
@@ -60,7 +70,7 @@ def test_the_gate_picks_only_prs_into_the_data_branch(tmp_path, run_pr, base, pi
         },
     )
     assert proc.returncode == 0, proc.stderr
-    assert output == (f"pr=7\nhead-sha={'a' * 40}\n" if picked else "")
+    assert output == (f"pr={picked}\nhead-sha={'a' * 40}\n" if picked else "")
 
 
 def test_a_release_is_checked_against_the_data_branch():
