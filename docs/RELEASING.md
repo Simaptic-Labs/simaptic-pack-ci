@@ -9,8 +9,8 @@
 3. The `validate`, `drift`, `generate` and `metadata` jobs must pass. `metadata`
    requires the version to be newer than the registry's and to match the tag.
 4. `package` builds `<id>-<version>.tar.gz` (the contents of `pack/`, deterministic
-   bytes), checks it against `git archive <tag> pack/`, and uploads it with its
-   `.sha256` to a private release of the pack repository.
+   bytes), checks it against `git archive <tag> pack/`, and proves that it installs.
+   `upload` then puts it, with its `.sha256`, on a release of the pack repository.
 5. `publish` adds the registry entry (asset URL, sha256, plugin metadata), pushes
    branch `pack/<name>-<version>` to `simaptic-plugin-registry` and opens a
    PR against `8.x`.
@@ -34,7 +34,7 @@ with these differences:
 - `drift` and `generate` are skipped (there are no shared module sources and
   no modules to generate), and `package` accepts the skip only in this mode.
   `validate` runs with `--plugin`.
-- `package` proves the tarball before it uploads: the extracted tree must pass
+- `package` proves the tarball before `upload` runs: the extracted tree must pass
   `plugin validate`, and its `main` must import and define `Plugin`
   (`ci/prove_plugin.py`). A failure ends the release before the GitHub
   release exists.

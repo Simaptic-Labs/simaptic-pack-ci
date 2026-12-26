@@ -10,8 +10,7 @@ CI authenticates as a GitHub App, `simaptic-pack-ci`, owned by `Simaptic-Labs`.
 - Each job mints its own short-lived installation token with
   `actions/create-github-app-token` (pinned to v2.2.2 by commit SHA), limited to
   the repositories and permissions that job needs (for example
-  `contents: read` on `simaptic-pack-ci` and Simaptic for `validate`;
-  `contents: write` and `pull-requests: write` only for `publish`).
+  `contents: read` on `simaptic-pack-ci` and Simaptic for `validate`).
 - The App's private key is the one long-lived secret. The secrets are `CI_APP_ID`
   and `CI_APP_PRIVATE_KEY`, set per repository: Simaptic-Labs is on the Free plan,
   where organization secrets do not reach private repositories.
@@ -42,16 +41,24 @@ asks for. This is inherent to pinning by SHA. Mitigations, per protected reposit
 
 ## Pack code and credentials
 
-The `validate` and `generate` jobs run pack-supplied code. In those jobs the
-minted token is only a step output, used command-scoped for the `simaptic-pack-ci`
-and Simaptic clones. It is never written to `$GITHUB_ENV` or a persisted git remote,
+The `bof-build`, `csharp-build`, `validate`, `generate` and `package` jobs handle
+pack-supplied code. `bof-build` has no token. In the others the minted token can
+only read. It is a step output, used command-scoped for the `simaptic-pack-ci` and
+Simaptic clones. It is never written to `$GITHUB_ENV` or a persisted git remote,
 and the `scrub-credentials` action removes any git auth configuration from the
 checkouts and global git config before pack code runs. Checkouts use
 `persist-credentials: false`.
 
-`package` and `publish` (release only) hold write tokens, but run on tag pushes
-of the pack repository; they run packaging scripts from `simaptic-pack-ci` at the
-pinned SHA, not pack code.
+Two release jobs hold a write token, each for one repository, and run no pack code:
+
+- `upload`: `contents: write` on the pack repository. It takes the archive from
+  `package` and releases it only if its hash is the one recorded when it was built.
+- `publish`: `contents: write` and `pull-requests: write` on the registry.
+
+Known limit: the four jobs that mint a read token next to pack code receive the
+App's private key to do so. Code that extracts the key from the runner could mint a
+token with any permission the App has, on any repository it is installed on. A
+second, read-only App for those jobs would close this.
 
 The bundle and registry workflows keep a read-only token as
 `SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN` so Simaptic can read private release

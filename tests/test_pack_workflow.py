@@ -166,6 +166,18 @@ def test_every_write_token_names_its_permissions(cur):
         assert all(_permissions(m) for m in _mints(cur["jobs"][name])), name
 
 
+@pytest.mark.parametrize("name", ["csharp-build", "validate", "generate", "package"])
+def test_no_token_is_in_reach_of_pack_code(cur, name):
+    steps = cur["jobs"][name]["steps"]
+    assert "GITHUB_ENV" not in yaml.safe_dump(steps)
+    (scrub,) = [
+        i for i, s in enumerate(steps) if "scrub-credentials" in s.get("uses", "")
+    ]
+    assert "app-token" not in yaml.safe_dump(steps[scrub:])
+    if name == "package":
+        assert steps.index(step(cur, name, PROVE_STEP)) > scrub
+
+
 def test_jobs_with_a_write_token_run_no_pack_code(cur):
     for name in ("upload", "publish"):
         text = yaml.safe_dump(cur["jobs"][name])
@@ -219,7 +231,7 @@ def test_upload_releases_only_the_archive_that_was_built(cur, tmp_path, tampered
     dist = tmp_path / "dist"
     dist.mkdir()
     (dist / "p-1.0.0.tar.gz").write_bytes(b"archive")
-    (dist / "p-1.0.0.tar.gz.sha256").write_text("x")
+    (dist / "p-1.0.0.tar.gz.sha256").write_text("changed by pack code")
     sha = hashlib.sha256(b"other" if tampered else b"archive").hexdigest()
     gh = 'echo "$*" >> gh.log\n[ "$1" = api ] && echo https://asset || true\n'
     proc, output = run_step(
@@ -243,6 +255,9 @@ def test_upload_releases_only_the_archive_that_was_built(cur, tmp_path, tampered
             "release create v1.0.0 dist/p-1.0.0.tar.gz dist/p-1.0.0.tar.gz.sha256"
             in ((tmp_path / "gh.log").read_text())
         )
+        assert (
+            dist / "p-1.0.0.tar.gz.sha256"
+        ).read_text() == f"{sha}  p-1.0.0.tar.gz\n"
         assert output == "asset-url=https://asset\n"
 
 

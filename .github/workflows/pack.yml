@@ -1,13 +1,14 @@
 name: Pack CI
 # Reusable workflow for the module and plugin pack repositories (spec R3).
-# Callers use the `v1` tag; the jobs check out their helper scripts at the commit
-# this file runs from, so a pack's CI is exactly one commit of simaptic-pack-ci.
+# Callers pin it by tag (`v1`) or commit; the jobs check out their helper scripts
+# at the commit this file runs from, so a pack's CI is exactly one commit of simaptic-pack-ci.
 # Credentials: a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner Simaptic-Labs).
 # Each job mints a short-lived, least-privilege installation token with
-# actions/create-github-app-token. GITHUB_TOKEN is never used cross-repo.
+# actions/create-github-app-token. GITHUB_TOKEN reads only this and public repos.
 # Jobs that run pack-supplied code (bof-build, csharp-build, validate, generate,
 # package) get a read-only token or none. Only upload and publish can write, each
-# to one repository, and neither runs pack code.
+# to one repository, and neither runs pack code. The App key itself is still
+# handed to every job that mints a token (docs/SECURITY.md).
 on:
   workflow_call:
     inputs:
@@ -540,12 +541,6 @@ jobs:
           persist-credentials: false
           path: ci
           fetch-depth: 0
-      - name: Export the marketplace token for Simaptic
-        env:
-          TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |
-          echo "::add-mask::$TOKEN"
-          echo "SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
       - name: Python and uv
         uses: ./ci/.github/actions/uv
       - name: Simaptic (for the prove step)
@@ -629,6 +624,8 @@ jobs:
         run: |
           json=$(uv run --project simaptic-ce/server --no-sync python ci/ci/list_modules.py "dist/${{ steps.build.outputs.archive }}")
           echo "json=$json" >> "$GITHUB_OUTPUT"
+      - name: Scrub credentials before pack code runs
+        uses: ./ci/.github/actions/scrub-credentials
       - name: Prove the release tarball installs and generates every module
         # Must run before the upload job: extract the
         # just-built tarball into artifact/ and run generate against the
@@ -697,6 +694,7 @@ jobs:
         run: |
           # Pack code ran after the archive was built: release only those bytes.
           echo "$SHA256  dist/$ARCHIVE" | sha256sum --check --strict
+          echo "$SHA256  $ARCHIVE" > "dist/$ARCHIVE.sha256"
           assets=("dist/$ARCHIVE" "dist/$ARCHIVE.sha256")
           notes="Release $GITHUB_REF_NAME"
           if [ "$BUILD_BOFS" = true ] && [ -f bof-build-meta/bofs.toolchain ]; then
@@ -731,15 +729,6 @@ jobs:
         with:
           path: pack-repo
           persist-credentials: false
-      - name: Mint a token (clone simaptic-pack-ci)
-        id: ci-token
-        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
-        with:
-          app-id: ${{ secrets.CI_APP_ID }}
-          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: Simaptic-Labs
-          repositories: simaptic-pack-ci
-          permission-contents: read
       - name: Mint a token (open the registry PR)
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
@@ -755,7 +744,6 @@ jobs:
         with:
           repository: Simaptic-Labs/simaptic-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
-          token: ${{ steps.ci-token.outputs.token }}
           persist-credentials: false
           path: ci
           fetch-depth: 0
