@@ -143,35 +143,48 @@ def _permissions(mint):
     return {k: v for k, v in mint.items() if k.startswith("permission-")}
 
 
-def test_only_upload_and_publish_can_write(cur):
+def _can_write(mint):
     # With no permission-* input a token gets everything the App has.
-    for name, job in cur["jobs"].items():
-        for mint in _mints(job):
-            if name not in {"upload", "publish"}:
-                assert _permissions(mint) == {"permission-contents": "read"}, name
+    return _permissions(mint) != {"permission-contents": "read"}
 
 
-def test_each_write_token_covers_one_repository(cur):
-    writes = {
-        name: [
-            m["repositories"].strip()
-            for m in _mints(cur["jobs"][name])
-            if "write" in _permissions(m).values()
-        ]
-        for name in ("upload", "publish")
-    }
-    assert writes == {
-        "upload": ["${{ github.event.repository.name }}"],
-        "publish": ["simaptic-plugin-registry"],
-    }
+def test_only_upload_and_publish_can_write_and_to_one_repository_each(cur):
+    writes = [
+        (name, mint["repositories"].strip())
+        for name, job in cur["jobs"].items()
+        for mint in _mints(job)
+        if _can_write(mint)
+    ]
+    assert writes == [
+        ("upload", "${{ github.event.repository.name }}"),
+        ("publish", "simaptic-plugin-registry"),
+    ]
+
+
+def test_every_write_token_names_its_permissions(cur):
+    for name in ("upload", "publish"):
+        assert all(_permissions(m) for m in _mints(cur["jobs"][name])), name
 
 
 def test_jobs_with_a_write_token_run_no_pack_code(cur):
     for name in ("upload", "publish"):
         text = yaml.safe_dump(cur["jobs"][name])
         assert "GITHUB_ENV" not in text, name
-        assert "actions/simaptic-ce" not in text, name
-        assert "simaptic-ce/server" not in text, name
+        assert "simaptic-ce" not in text, name
+    upload = cur["jobs"]["upload"]["steps"]
+    assert not any("actions/checkout" in s.get("uses", "") for s in upload)
+    # publish has the pack checked out, and only reads its plugin.yaml.
+    publish = cur["jobs"]["publish"]["steps"]
+    used = [
+        line.strip()
+        for s in publish
+        for line in yaml.safe_dump(s, width=10**6).replace("\\n", "\n").splitlines()
+        if "pack-repo" in line
+    ]
+    assert len(used) == 2, used
+    assert used[0] == "path: pack-repo"
+    assert "--pack-yaml pack-repo/pack/plugin.yaml " in used[1]
+    assert used[1].count("pack-repo") == 1
 
 
 # --- release jobs -------------------------------------------------------------
@@ -298,7 +311,8 @@ def test_release_tarball_is_proved(cur, tmp_path, plugin, command):
     )
 
 
-STATUSES = ["success", "failure", "skipped"]
+STATUSES = ["success", "failure", "skipped", "cancelled"]
+BUILT = {"success", "skipped"}
 
 
 def _needs(**kw):
@@ -333,7 +347,7 @@ def test_module_pack_builds_must_not_have_failed(cur, job):
     for bof, cs in itertools.product(STATUSES, repeat=2):
         needs = _needs(bof_build=bof, csharp_build=cs)
         assert evaluate(cur["jobs"][job]["if"], needs, _inputs(False)) == (
-            "failure" not in (bof, cs)
+            {bof, cs} <= BUILT
         ), (bof, cs)
 
 
@@ -349,7 +363,7 @@ def test_module_pack_packages_only_when_every_check_passed(cur):
     for combo in itertools.product(STATUSES, repeat=7):
         needs = dict(zip(required + builds, combo))
         expected = all(needs[j] == "success" for j in required) and all(
-            needs[j] != "failure" for j in builds
+            needs[j] in BUILT for j in builds
         )
         condition = cur["jobs"]["package"]["if"]
         assert evaluate(condition, needs, _inputs(False)) == expected, needs
