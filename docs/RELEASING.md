@@ -32,10 +32,10 @@
    `simaptic-default` PR too if it is in conflict or you will not merge it: no later
    bump, bundle or core pin starts while it is open. Reconcile then opens a new one.
 8. Reconcile (`registry-ci/reconcile.py`) carries the release on: the
-   `simaptic-default` bump and release, the bundle, then the core pin PR. Two of
-   these wait for a person: the `simaptic-default` release opens a registry PR of
-   its own, which needs the approval in step 7 before the bundle is cut, and the
-   owner merges the core pin PR.
+   `simaptic-default` bump and release, the bundle, then the core pin PR. Three of
+   these wait for a person: the owner merges the `bot/routine-bump` PR, approves the
+   registry PR that the `simaptic-default` release opens (step 7), and merges the
+   core pin PR. Each step starts only when the one before it is done.
 
 ## Plugin packs
 

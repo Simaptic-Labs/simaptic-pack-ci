@@ -61,7 +61,7 @@ class State:
     default_set: dict
     default_main_pins: dict[str, str]
     default_main_version: str
-    major_prs: dict[str, str]
+    bump_prs: dict[str, str]
     open_registry_prs: list[tuple[int, str, datetime]]
     bundles: dict[str, set[str]]
     v8_ref: str
@@ -84,8 +84,10 @@ def _bump_needed(state: State) -> bool:
         return True
     if any(n not in selection.pins for n in state.default_main_pins):
         return True  # a pack left default-set.yaml: the bump drops its pin
+    if state.bump_prs.get("bot/routine-bump") == "open":
+        return True  # nothing is left for that PR to move: the bump closes it
     return any(
-        f"bot/major-{pack}-{version_key(version)[0]}" not in state.major_prs
+        f"bot/major-{pack}-{version_key(version)[0]}" not in state.bump_prs
         for pack, version in selection.majors.items()
     )
 
@@ -195,20 +197,19 @@ def _pin_pr_mergeable(api) -> bool | None:
     return api.get(f"/repos/{CORE}/pulls/{prs[0]['number']}").get("mergeable")
 
 
-def _major_prs(api) -> dict[str, str]:
+def _bump_prs(api) -> dict[str, str]:
+    """The state of each ``bot/`` branch's PR: open if any is, else the newest's."""
     out = {}
     for pr in api.get_all(f"/repos/{DEFAULT_REPO}/pulls", {"state": "all"}):
         head = pr["head"]["ref"]
         # A fork (null once deleted) can use the same branch name.
         repo = (pr["head"].get("repo") or {}).get("full_name")
-        if repo == DEFAULT_REPO and head.startswith("bot/major-"):
-            out[head] = (
-                "merged"
-                if pr.get("merged_at")
-                else "closed"
-                if pr.get("state") == "closed"
-                else "open"
-            )
+        if repo != DEFAULT_REPO or not head.startswith("bot/"):
+            continue
+        if pr.get("state") != "closed":
+            out[head] = "open"
+        else:  # listed newest first
+            out.setdefault(head, "merged" if pr.get("merged_at") else "closed")
     return out
 
 
@@ -248,7 +249,7 @@ def gather(api, open_prs: list[tuple[int, str, datetime]]) -> tuple[State, str]:
         ),
         default_main_pins=default_pins(plugin),
         default_main_version=str(plugin["version"]),
-        major_prs=_major_prs(api),
+        bump_prs=_bump_prs(api),
         open_registry_prs=open_prs,
         bundles=_bundles(api),
         v8_ref=_core_ref(api, CORE_BASE),
