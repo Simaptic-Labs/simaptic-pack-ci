@@ -1,22 +1,19 @@
-"""Plugin-pack mode of ``.github/workflows/pack.yml``.
+"""``.github/workflows/pack.yml``: which jobs run, and what each one may touch.
 
-About 40 pack repos pin this workflow, so with ``plugin-pack: false`` it must
-behave exactly as before. ``tests/fixtures/pack_yml_baseline.yml`` is the
-baseline: ``pack.yml`` without its plugin-pack branches. When
-module-pack behavior intentionally changes, make the same edit there by hand:
-copying ``pack.yml`` over it would compare the file with itself. It is a
-committed snapshot, not
-``git show origin/main``, because git refs are missing or shifting in CI
-checkouts.
+About 40 pack repos call this workflow. The rules a module pack and a plugin
+pack must follow are written out here, not read from a copy of the file.
 
 Job ``if:`` conditions are evaluated by a small translator for the expression
 subset the file uses (``always()``, ``!cancelled()``, ``&&``, ``||``, ``!``,
 ``==``, ``!=``, ``needs.X.result``, ``inputs.X``).
 """
 
-import copy
+import hashlib
 import itertools
+import os
 import re
+import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -24,7 +21,6 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 CURRENT = ROOT / ".github" / "workflows" / "pack.yml"
-BASELINE = ROOT / "tests" / "fixtures" / "pack_yml_baseline.yml"
 
 PROVE_STEP = "Prove the release tarball installs and generates every module"
 
@@ -36,11 +32,6 @@ def load(path):
 @pytest.fixture(scope="module")
 def cur():
     return load(CURRENT)
-
-
-@pytest.fixture(scope="module")
-def base():
-    return load(BASELINE)
 
 
 def evaluate(expr, needs, inputs):
@@ -77,6 +68,267 @@ def evaluate(expr, needs, inputs):
     return bool(eval(text, {"__builtins__": {}}, {"N": needs, "I": inputs}))  # noqa: S307
 
 
+def step(wf, job, name):
+    return next(s for s in wf["jobs"][job]["steps"] if s.get("name") == name)
+
+
+def run_step(tmp_path, script, stubs, env):
+    """Run a step's shell script the way Actions does, with stub commands first
+    on PATH. Returns the process and what it wrote to ``$GITHUB_OUTPUT``."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    for name, body in stubs.items():
+        (bin_dir / name).write_text("#!/bin/bash\n" + body)
+        (bin_dir / name).chmod(0o755)
+    output = tmp_path / "github_output"
+    output.write_text("")
+    proc = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", script],
+        cwd=tmp_path,
+        env={
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "GITHUB_OUTPUT": str(output),
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc, output.read_text()
+
+
+# --- the commit the helper scripts come from ----------------------------------
+
+
+def test_pin_reads_the_commit_of_the_running_workflow(cur):
+    pin = cur["jobs"]["pin"]
+    assert pin["outputs"]["sha"] == "${{ steps.pin.outputs.sha }}"
+    (only,) = pin["steps"]
+    assert only["env"] == {"SHA": "${{ job.workflow_sha }}"}
+
+
+@pytest.mark.parametrize(
+    "sha,ok", [("a" * 40, True), ("", False), ("v1", False), ("a" * 39, False)]
+)
+def test_pin_accepts_only_a_full_commit(cur, tmp_path, sha, ok):
+    script = cur["jobs"]["pin"]["steps"][0]["run"]
+    proc, output = run_step(tmp_path, script, {}, {"SHA": sha})
+    assert (proc.returncode == 0) == ok, proc.stdout + proc.stderr
+    assert output == (f"sha={sha}\n" if ok else "")
+
+
+def test_every_ci_checkout_uses_the_pinned_commit(cur):
+    refs = {
+        name: s["with"].get("ref")
+        for name, job in cur["jobs"].items()
+        for s in job["steps"]
+        if (s.get("with") or {}).get("repository") == "Simaptic-Labs/simaptic-pack-ci"
+    }
+    assert refs
+    assert set(refs.values()) == {"${{ needs.pin.outputs.sha }}"}, refs
+
+
+# --- wiring between jobs ------------------------------------------------------
+
+
+def test_jobs_use_only_outputs_of_jobs_they_need(cur):
+    jobs = cur["jobs"]
+    for name, job in jobs.items():
+        needs = job.get("needs", [])
+        needs = {needs} if isinstance(needs, str) else set(needs)
+        text = yaml.safe_dump(job, width=10**6)
+        assert set(re.findall(r"needs\.([\w-]+)\.", text)) <= needs, name
+        for other, output in re.findall(r"needs\.([\w-]+)\.outputs\.([\w-]+)", text):
+            assert output in jobs[other]["outputs"], (name, other, output)
+
+
+def test_downloaded_artifacts_come_from_an_earlier_job(cur):
+    jobs = cur["jobs"]
+
+    def upstream(name):
+        needs = jobs[name].get("needs", [])
+        for other in [needs] if isinstance(needs, str) else needs:
+            yield other
+            yield from upstream(other)
+
+    def artifacts(name, action):
+        return {
+            s["with"]["name"]
+            for s in jobs[name]["steps"]
+            if f"actions/{action}@" in s.get("uses", "")
+        }
+
+    for name in jobs:
+        built = {a for o in upstream(name) for a in artifacts(o, "upload-artifact")}
+        assert artifacts(name, "download-artifact") <= built, name
+
+
+# --- tokens -------------------------------------------------------------------
+
+
+def _mints(job):
+    return [
+        s["with"]
+        for s in job["steps"]
+        if "create-github-app-token" in s.get("uses", "")
+    ]
+
+
+def _permissions(mint):
+    return {k: v for k, v in mint.items() if k.startswith("permission-")}
+
+
+def _can_write(mint):
+    # With no permission-* input a token gets everything the App has.
+    return _permissions(mint) != {"permission-contents": "read"}
+
+
+def test_only_upload_and_publish_can_write_and_to_one_repository_each(cur):
+    writes = [
+        (name, mint["repositories"].strip())
+        for name, job in cur["jobs"].items()
+        for mint in _mints(job)
+        if _can_write(mint)
+    ]
+    assert writes == [
+        ("upload", "${{ github.event.repository.name }}"),
+        ("publish", "simaptic-plugin-registry"),
+    ]
+
+
+def test_the_default_token_is_read_only(cur):
+    assert cur["permissions"] == {"contents": "read"}
+    assert not any("permissions" in job for job in cur["jobs"].values())
+
+
+def test_every_write_token_names_its_permissions(cur):
+    for name in ("upload", "publish"):
+        assert all(_permissions(m) for m in _mints(cur["jobs"][name])), name
+
+
+def test_no_checkout_leaves_its_token_behind(cur):
+    for name, job in cur["jobs"].items():
+        for s in job["steps"]:
+            if "actions/checkout" in s.get("uses", ""):
+                assert s["with"]["persist-credentials"] is False, name
+
+
+@pytest.mark.parametrize(
+    "name,first_use",
+    [
+        ("csharp-build", "Fetch pinned reference assemblies"),
+        ("validate", "Validate"),
+        ("generate", "Generate against a checkout with core module_source removed"),
+        ("package", PROVE_STEP),
+    ],
+)
+def test_no_token_is_in_reach_of_pack_code(cur, name, first_use):
+    steps = cur["jobs"][name]["steps"]
+    assert "GITHUB_ENV" not in yaml.safe_dump(steps)
+    (scrub,) = [
+        i for i, s in enumerate(steps) if "scrub-credentials" in s.get("uses", "")
+    ]
+    job_env = cur["jobs"][name].get("env", {})
+    assert not re.search(
+        r"app-token|secrets\.|github\.token", yaml.safe_dump([job_env, steps[scrub:]])
+    )
+    assert steps.index(step(cur, name, first_use)) > scrub
+
+
+def test_jobs_with_a_write_token_run_no_pack_code(cur):
+    for name in ("upload", "publish"):
+        text = yaml.safe_dump(cur["jobs"][name])
+        assert "GITHUB_ENV" not in text, name
+        assert "simaptic-ce" not in text, name
+    # upload has the pack's archive, and only hashes and releases it.
+    upload = cur["jobs"]["upload"]["steps"]
+    assert [s["name"] for s in upload] == [
+        "Download the archive",
+        "Download the MinGW toolchain record",
+        "Download the C# engine record",
+        "Mint a token (release on this repo)",
+        "Create the release",
+    ]
+    assert not re.search(r"\b(tar|unzip|make|python|uv)\s", upload[-1]["run"])
+    # publish has the pack checked out, and only reads its plugin.yaml.
+    publish = cur["jobs"]["publish"]["steps"]
+    used = [
+        line.strip()
+        for s in publish
+        for line in yaml.safe_dump(s, width=10**6).replace("\\n", "\n").splitlines()
+        if "pack-repo" in line
+    ]
+    assert len(used) == 2, used
+    assert used[0] == "path: pack-repo"
+    assert "--pack-yaml pack-repo/pack/plugin.yaml " in used[1]
+    assert used[1].count("pack-repo") == 1
+
+
+# --- release jobs -------------------------------------------------------------
+
+
+def test_upload_needs_a_packaged_release(cur):
+    job = cur["jobs"]["upload"]
+    assert job["needs"] == ["package"]
+    # Without a status function, a skipped build job would skip this one too.
+    assert "!cancelled()" in job["if"]
+    for result, release in itertools.product(STATUSES, (True, False)):
+        assert evaluate(job["if"], {"package": result}, _inputs(False, release)) == (
+            result == "success" and release
+        )
+
+
+def test_publish_needs_the_uploaded_asset(cur):
+    job = cur["jobs"]["publish"]
+    assert "!cancelled()" in job["if"]
+    ok = {"pin": "success", "package": "success", "upload": "success"}
+    assert set(job["needs"]) == set(ok)
+    assert evaluate(job["if"], ok, _inputs(False)) is True
+    assert evaluate(job["if"], {**ok, "upload": "failure"}, _inputs(False)) is False
+    skip = {**_inputs(False), "skip-publish": True}
+    assert evaluate(job["if"], ok, skip) is False
+    entry = step(cur, "publish", "Add the registry entry and open a PR on 8.x")
+    assert entry["env"]["ASSET_URL"] == "${{ needs.upload.outputs.asset-url }}"
+
+
+@pytest.mark.parametrize("tampered", [False, True])
+def test_upload_releases_only_the_archive_that_was_built(cur, tmp_path, tampered):
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "p-1.0.0.tar.gz").write_bytes(b"archive")
+    (dist / "p-1.0.0.tar.gz.sha256").write_text("changed by pack code")
+    sha = hashlib.sha256(b"other" if tampered else b"archive").hexdigest()
+    gh = 'echo "$*" >> gh.log\n[ "$1" = api ] && echo https://asset || true\n'
+    proc, output = run_step(
+        tmp_path,
+        step(cur, "upload", "Create the release")["run"],
+        {"gh": gh},
+        {
+            "ARCHIVE": "p-1.0.0.tar.gz",
+            "SHA256": sha,
+            "BUILD_BOFS": "false",
+            "GITHUB_REF_NAME": "v1.0.0",
+            "GITHUB_REPOSITORY": "Simaptic-Labs/p",
+        },
+    )
+    if tampered:
+        assert proc.returncode != 0
+        assert not (tmp_path / "gh.log").exists()
+    else:
+        assert proc.returncode == 0, proc.stderr
+        assert (
+            "release create v1.0.0 dist/p-1.0.0.tar.gz dist/p-1.0.0.tar.gz.sha256"
+            in ((tmp_path / "gh.log").read_text())
+        )
+        assert (
+            dist / "p-1.0.0.tar.gz.sha256"
+        ).read_text() == f"{sha}  p-1.0.0.tar.gz\n"
+        assert output == "asset-url=https://asset\n"
+
+
+# --- plugin packs -------------------------------------------------------------
+
+
 def test_input_declared(cur):
     spec = cur[True]["workflow_call"]["inputs"]["plugin-pack"]
     assert spec["type"] == "boolean"
@@ -93,65 +345,54 @@ def test_if_text(cur):
         assert f"(inputs.plugin-pack && needs.{job}.result == 'skipped')" in package_if
 
 
-def test_unchanged_jobs_identical(cur, base):
-    assert cur["jobs"].keys() == base["jobs"].keys()
-    for name in cur["jobs"]:
-        if name in {"validate", "drift", "generate", "package"}:
-            continue
-        assert cur["jobs"][name] == base["jobs"][name], name
+def test_only_these_jobs_treat_plugin_packs_differently(cur):
+    aware = {
+        name
+        for name, job in cur["jobs"].items()
+        if "inputs.plugin-pack" in yaml.safe_dump(job)
+    }
+    assert aware == {"validate", "drift", "generate", "package"}
 
 
-def test_changed_jobs_differ_only_where_allowed(cur, base):
-    for name in ("validate", "drift", "generate", "package"):
-        c, b = copy.deepcopy(cur["jobs"][name]), copy.deepcopy(base["jobs"][name])
-        assert c["needs"] == b["needs"], name
-        c.pop("if", None)
-        b.pop("if", None)
-        c["steps"] = [
-            s for s in c["steps"] if s.get("name") not in {"Validate", PROVE_STEP}
-        ]
-        b["steps"] = [
-            s for s in b["steps"] if s.get("name") not in {"Validate", PROVE_STEP}
-        ]
-        assert c == b, name
-
-
-def test_module_steps_unchanged_text(cur, base):
-    def step(wf, job, name):
-        return next(s for s in wf["jobs"][job]["steps"] if s.get("name") == name)
-
-    # Validate: with plugin-pack false the expression appends the empty string.
-    run = re.sub(r"\s+", " ", step(cur, "validate", "Validate")["run"])
+def test_validate_adds_only_the_plugin_flag(cur):
+    run = re.sub(r"\s+", " ", step(cur, "validate", "Validate")["run"]).strip()
     assert run == (
-        step(base, "validate", "Validate")["run"]
-        + "${{ inputs.plugin-pack && ' --plugin' || '' }}"
+        "uv run --project simaptic-ce/server --no-sync python ci/ci/validate.py "
+        "pack-repo --simaptic-ce simaptic-ce"
+        "${{ inputs.plugin-pack && ' --plugin' || '' }}"
     )
-    # Prove: the exact text. The else branch is today's command line.
+
+
+@pytest.mark.parametrize(
+    "plugin,command",
+    [
+        (
+            "false",
+            "ci/ci/generate.py artifact --simaptic-ce simaptic-ce --prune --artifact",
+        ),
+        ("true", "ci/ci/prove_plugin.py artifact --simaptic-ce simaptic-ce"),
+    ],
+)
+def test_release_tarball_is_proved(cur, tmp_path, plugin, command):
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "plugin.yaml").write_text("name: p\n")
+    with tarfile.open(tmp_path / "dist/p.tar.gz", "w:gz") as tar:
+        tar.add(tmp_path / "plugin.yaml", "plugin.yaml")
     prove = step(cur, "package", PROVE_STEP)
     assert prove["env"] == {"PLUGIN_PACK": "${{ inputs.plugin-pack }}"}
-    base_run = step(base, "package", PROVE_STEP)["run"].splitlines()
-    assert base_run[:2] == [
-        "mkdir -p artifact",
-        'tar -xzf "dist/${{ steps.build.outputs.archive }}" -C artifact',
-    ]
-    assert prove["run"] == (
-        "\n".join(base_run[:2])
-        + """
-if [ "$PLUGIN_PACK" = true ]; then
-  uv run --project simaptic-ce/server --no-sync python ci/ci/prove_plugin.py artifact --simaptic-ce simaptic-ce
-else
-  """
-        + base_run[2]
-        + "\nfi\n"
+    script = prove["run"].replace("${{ steps.build.outputs.archive }}", "p.tar.gz")
+    proc, _ = run_step(
+        tmp_path, script, {"uv": 'echo "$*" >> uv.log\n'}, {"PLUGIN_PACK": plugin}
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert (tmp_path / "artifact/plugin.yaml").is_file()
+    assert (tmp_path / "uv.log").read_text() == (
+        f"run --project simaptic-ce/server --no-sync python {command}\n"
     )
 
 
-def test_validate_and_drift_if_exact(cur, base):
-    assert cur["jobs"]["validate"]["if"] == base["jobs"]["validate"]["if"]
-    assert cur["jobs"]["drift"]["if"] == "${{ !inputs.plugin-pack }}"
-
-
-STATUSES = ["success", "failure", "skipped"]
+STATUSES = ["success", "failure", "skipped", "cancelled"]
+BUILT = {"success", "skipped"}
 
 
 def _needs(**kw):
@@ -182,12 +423,12 @@ def _inputs(plugin, release=True):
 
 
 @pytest.mark.parametrize("job", ["validate", "generate"])
-def test_build_gates_identical_when_not_plugin(cur, base, job):
+def test_module_pack_builds_must_not_have_failed(cur, job):
     for bof, cs in itertools.product(STATUSES, repeat=2):
-        needs = _needs(**{"bof_build": bof, "csharp_build": cs})
-        assert evaluate(cur["jobs"][job]["if"], needs, _inputs(False)) == evaluate(
-            base["jobs"][job]["if"], needs, _inputs(False)
-        ), (job, bof, cs)
+        needs = _needs(bof_build=bof, csharp_build=cs)
+        assert evaluate(cur["jobs"][job]["if"], needs, _inputs(False)) == (
+            {bof, cs} <= BUILT
+        ), (bof, cs)
 
 
 def test_drift_runs_when_not_plugin(cur):
@@ -195,42 +436,18 @@ def test_drift_runs_when_not_plugin(cur):
     assert evaluate(cur["jobs"]["drift"].get("if"), _needs(), _inputs(True)) is False
 
 
-def test_package_identical_when_not_plugin(cur, base):
-    """Exhaustive over every result a needed job can report.
-
-    pin is held at success (drift needs pin without always(), so a failed
-    pin never leaves drift 'success'); the failed-pin case is below.
-    """
-    names = ["validate", "drift", "generate", "metadata", "bof-build", "csharp-build"]
-    for release in (True, False):
-        for combo in itertools.product(STATUSES, repeat=len(names)):
-            needs = _needs()
-            needs.update(dict(zip(names, combo)))
-            inputs = _inputs(False, release)
-            assert evaluate(cur["jobs"]["package"]["if"], needs, inputs) == evaluate(
-                base["jobs"]["package"]["if"], needs, inputs
-            ), (release, combo)
-
-
-def test_package_scenarios_not_plugin(cur, base):
-    # pin failed: drift is skipped (needs pin, no always()), generate and
-    # validate (always()) run and fail, metadata is skipped.
-    scenarios = {
-        "all succeeded": _needs(),
-        "drift failed": _needs(drift="failure"),
-        "drift skipped": _needs(drift="skipped"),
-        "pin failed": _needs(
-            pin="failure",
-            drift="skipped",
-            generate="failure",
-            validate="failure",
-            metadata="skipped",
-        ),
-    }
-    for label, needs in scenarios.items():
-        assert evaluate(
-            cur["jobs"]["package"]["if"], needs, _inputs(False)
-        ) == evaluate(base["jobs"]["package"]["if"], needs, _inputs(False)), label
+def test_module_pack_packages_only_when_every_check_passed(cur):
+    """Exhaustive over every result a needed job can report."""
+    required = ["pin", "validate", "drift", "generate", "metadata"]
+    builds = ["bof-build", "csharp-build"]
+    for combo in itertools.product(STATUSES, repeat=7):
+        needs = dict(zip(required + builds, combo))
+        expected = all(needs[j] == "success" for j in required) and all(
+            needs[j] in BUILT for j in builds
+        )
+        condition = cur["jobs"]["package"]["if"]
+        assert evaluate(condition, needs, _inputs(False)) == expected, needs
+        assert evaluate(condition, needs, _inputs(False, release=False)) is False
 
 
 def test_package_plugin_mode(cur):

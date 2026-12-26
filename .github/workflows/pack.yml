@@ -1,13 +1,14 @@
 name: Pack CI
 # Reusable workflow for the module and plugin pack repositories (spec R3).
-# Callers pin it by full commit SHA; the jobs check out their helper scripts at that same SHA
-# (read back from the caller's own `uses:` line), so a pack's CI is exactly the
-# pinned commit. Credentials: a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner
-# Simaptic-Labs). Each job mints a short-lived, least-privilege installation token
-# with actions/create-github-app-token. GITHUB_TOKEN is never used cross-repo.
-# Jobs that run pack-supplied code (validate, generate) hold the token only as a
-# step output: it is used command-scoped for the Simaptic clone, never written to
-# $GITHUB_ENV or a persisted remote, and the scrub step runs before pack code.
+# Callers pin it by tag (`v1`) or commit; the jobs check out their helper scripts
+# at the commit this file runs from, so a pack's CI is exactly one commit of simaptic-pack-ci.
+# Credentials: a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner Simaptic-Labs).
+# Each job mints a short-lived, least-privilege installation token with
+# actions/create-github-app-token. GITHUB_TOKEN reads only this and public repos.
+# Jobs that run pack-supplied code (bof-build, csharp-build, validate, generate,
+# package) get a read-only token or none. Only upload and publish can write, each
+# to one repository, and neither runs pack code. The App key itself is still
+# handed to every job that mints a token (docs/SECURITY.md).
 on:
   workflow_call:
     inputs:
@@ -49,24 +50,18 @@ permissions:
   contents: read
 jobs:
   pin:
-    name: Resolve the pinned simaptic-pack-ci SHA
+    name: Resolve the running simaptic-pack-ci commit
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.pin.outputs.sha }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Read the SHA from the caller's uses line
+      - name: Read the commit this workflow runs from
         id: pin
+        env:
+          SHA: ${{ job.workflow_sha }}
         run: |
-          # github.workflow_ref is "<owner>/<repo>/.github/workflows/<file>@<ref>"
-          # for the caller's workflow, which holds the `uses: ...pack.yml@<sha>` line.
-          file=".github/workflows/$(basename "${GITHUB_WORKFLOW_REF%%@*}")"
-          sha=$(grep -E '^[[:space:]]*uses:[[:space:]]*Simaptic-Labs/simaptic-pack-ci/\.github/workflows/pack\.yml@[0-9a-f]{40}[[:space:]]*(#.*)?$' "$file" \
-            | head -n1 | sed -E 's/.*@([0-9a-f]{40}).*/\1/')
-          [ -n "$sha" ] || { echo "::error::$file must pin simaptic-pack-ci by full commit SHA"; exit 1; }
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::job.workflow_sha is not a commit SHA: '$SHA'"; exit 1; }
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
   bof-build:
     name: Build BOFs with MinGW
     if: ${{ inputs.build-bofs }}
@@ -515,7 +510,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [pin, validate, drift, generate, metadata, bof-build, csharp-build]
     outputs:
-      asset-url: ${{ steps.upload.outputs.asset-url }}
+      archive: ${{ steps.build.outputs.archive }}
       sha256: ${{ steps.build.outputs.sha256 }}
       modules: ${{ steps.modules.outputs.json }}
       version: ${{ steps.build.outputs.version }}
@@ -526,7 +521,7 @@ jobs:
           path: pack-repo
           persist-credentials: false
           fetch-depth: 0
-      - name: Mint a token (release on this repo, read simaptic-pack-ci and Simaptic)
+      - name: Mint a token (read simaptic-pack-ci and Simaptic)
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
@@ -534,10 +529,9 @@ jobs:
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
           owner: Simaptic-Labs
           repositories: |
-            ${{ github.event.repository.name }}
             simaptic-pack-ci
             simaptic-ce
-          permission-contents: write
+          permission-contents: read
       - name: Check out simaptic-pack-ci at the pinned SHA
         uses: actions/checkout@v7
         with:
@@ -547,12 +541,6 @@ jobs:
           persist-credentials: false
           path: ci
           fetch-depth: 0
-      - name: Export the marketplace token for Simaptic
-        env:
-          TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |
-          echo "::add-mask::$TOKEN"
-          echo "SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
       - name: Python and uv
         uses: ./ci/.github/actions/uv
       - name: Simaptic (for the prove step)
@@ -636,8 +624,10 @@ jobs:
         run: |
           json=$(uv run --project simaptic-ce/server --no-sync python ci/ci/list_modules.py "dist/${{ steps.build.outputs.archive }}")
           echo "json=$json" >> "$GITHUB_OUTPUT"
+      - name: Scrub credentials before pack code runs
+        uses: ./ci/.github/actions/scrub-credentials
       - name: Prove the release tarball installs and generates every module
-        # Must run BEFORE "Upload to the private release": extract the
+        # Must run before the upload job: extract the
         # just-built tarball into artifact/ and run generate against the
         # extracted plugin root with --prune so the pack's files are the
         # ones generated even before PR 5b lands. If this step fails, no
@@ -653,29 +643,73 @@ jobs:
           else
             uv run --project simaptic-ce/server --no-sync python ci/ci/generate.py artifact --simaptic-ce simaptic-ce --prune --artifact
           fi
-      - name: Upload to the private release
+      - name: Hand the archive to the upload job
+        uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+  upload:
+    # Creates the GitHub release. Runs no pack code: it holds a write token.
+    if: ${{ !cancelled() && inputs.release && needs.package.result == 'success' }}
+    runs-on: ubuntu-latest
+    needs: [package]
+    outputs:
+      asset-url: ${{ steps.upload.outputs.asset-url }}
+    steps:
+      - name: Download the archive
+        uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      - name: Download the MinGW toolchain record
+        if: ${{ inputs.build-bofs }}
+        uses: actions/download-artifact@v4
+        with:
+          name: bof-build-meta
+          path: bof-build-meta
+      - name: Download the C# engine record
+        if: ${{ inputs.build-csharp }}
+        uses: actions/download-artifact@v4
+        with:
+          name: csharp-build-meta
+          path: csharp-build-meta
+      - name: Mint a token (release on this repo)
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: Simaptic-Labs
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+      - name: Create the release
         id: upload
-        working-directory: pack-repo
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          ARCHIVE: ${{ steps.build.outputs.archive }}
+          ARCHIVE: ${{ needs.package.outputs.archive }}
+          SHA256: ${{ needs.package.outputs.sha256 }}
           BUILD_BOFS: ${{ inputs.build-bofs }}
         run: |
-          assets=("../dist/$ARCHIVE" "../dist/$ARCHIVE.sha256")
+          # Pack code ran after the archive was built: release only those bytes.
+          echo "$SHA256  dist/$ARCHIVE" | sha256sum --check --strict
+          echo "$SHA256  $ARCHIVE" > "dist/$ARCHIVE.sha256"
+          assets=("dist/$ARCHIVE" "dist/$ARCHIVE.sha256")
           notes="Release $GITHUB_REF_NAME"
-          if [ "$BUILD_BOFS" = true ] && [ -f ../bof-build-meta/bofs.toolchain ]; then
+          if [ "$BUILD_BOFS" = true ] && [ -f bof-build-meta/bofs.toolchain ]; then
             # Record the MinGW toolchain and runner image that built this
             # release's .o objects in the release notes. The registry entry
             # pins the exact byte-identical archive by sha256; byte-for-byte
             # reproducibility across runner images is not required.
             notes="$(printf '%s\n\nBOF toolchain:\n\n```\n%s\n```\n' \
-              "$notes" "$(cat ../bof-build-meta/bofs.toolchain)")"
+              "$notes" "$(cat bof-build-meta/bofs.toolchain)")"
           fi
-          if [ -f ../csharp-build-meta/engine.manifest ]; then
+          if [ -f csharp-build-meta/engine.manifest ]; then
             # The engine release every C# module in this pack compiled with,
             # against the pack's own library source.
             notes="$(printf '%s\n\nC# build:\n\n```\n%s\n```\n' \
-              "$notes" "$(cat ../csharp-build-meta/engine.manifest)")"
+              "$notes" "$(cat csharp-build-meta/engine.manifest)")"
           fi
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "$notes"
@@ -686,11 +720,9 @@ jobs:
   publish:
     # !cancelled() is required: package sits downstream of a possibly-skipped
     # bof-build, and without a status function that skip propagates here.
-    if: >-
-      ${{ !cancelled() && inputs.release && !inputs.skip-publish && needs.package.result
-      == 'success' }}
+    if: ${{ !cancelled() && inputs.release && !inputs.skip-publish && needs.upload.result == 'success' }}
     runs-on: ubuntu-latest
-    needs: [pin, package]
+    needs: [pin, package, upload]
     steps:
       - name: Check out the pack
         uses: actions/checkout@v7
@@ -704,9 +736,7 @@ jobs:
           app-id: ${{ secrets.CI_APP_ID }}
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
           owner: Simaptic-Labs
-          repositories: |
-            simaptic-pack-ci
-            simaptic-plugin-registry
+          repositories: simaptic-plugin-registry
           permission-contents: write
           permission-pull-requests: write
       - name: Check out simaptic-pack-ci at the pinned SHA
@@ -714,16 +744,9 @@ jobs:
         with:
           repository: Simaptic-Labs/simaptic-pack-ci
           ref: ${{ needs.pin.outputs.sha }}
-          token: ${{ steps.app-token.outputs.token }}
           persist-credentials: false
           path: ci
           fetch-depth: 0
-      - name: Export the marketplace token for Simaptic
-        env:
-          TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |
-          echo "::add-mask::$TOKEN"
-          echo "SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN=$TOKEN" >> "$GITHUB_ENV"
       - name: Check out the registry (8.x)
         uses: actions/checkout@v7
         with:
@@ -742,7 +765,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TOKEN: ${{ steps.app-token.outputs.token }}
-          ASSET_URL: ${{ needs.package.outputs.asset-url }}
+          ASSET_URL: ${{ needs.upload.outputs.asset-url }}
           SHA256: ${{ needs.package.outputs.sha256 }}
           VERSION: ${{ needs.package.outputs.version }}
           MODULES: ${{ needs.package.outputs.modules }}
