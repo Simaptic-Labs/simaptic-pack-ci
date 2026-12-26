@@ -4,7 +4,7 @@ Operators do not clone this repository. Simaptic installs the pack from a releas
 asset (a tarball) that the plugin registry lists.
 
 - **Marketplace.** Install the pack from Simaptic's module marketplace. Simaptic
-  resolves it through the `8.x` registry (`Simaptic-Labs/simaptic-plugin-registry`)
+  resolves it through the plugin registry (`Simaptic-Labs/simaptic-plugin-registry`)
   and downloads the release asset.
 - **Default set.** If the pack is part of the `simaptic-default` metapackage, it is
   installed with the default modules at setup or first boot. `simaptic-default`
@@ -17,5 +17,3 @@ asset (a tarball) that the plugin registry lists.
 The module list is in [`pack/README.md`](../pack/README.md). Pack versions
 follow `pack/plugin.yaml`; a release is a `vX.Y.Z` tag (see
 [CONTRIBUTING.md](../CONTRIBUTING.md)).
-
-BOF packs are not part of `simaptic-default` until BOF ships as packs.
