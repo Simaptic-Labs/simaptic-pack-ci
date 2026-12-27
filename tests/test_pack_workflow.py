@@ -300,6 +300,25 @@ def test_upload_releases_only_the_archive_that_was_built(cur, tmp_path, tampered
         assert output == "asset-url=https://github.com/Simaptic-Labs/p/releases/download/v1.0.0/p-1.0.0.tar.gz\n"
 
 
+# --- C# build -----------------------------------------------------------------
+
+
+def test_csharp_build_takes_the_compiler_built_in_the_package(cur, tmp_path):
+    """Core's build script installs into the user's data directory unless it is
+    asked for the in-package build, the one this step copies."""
+    script = tmp_path / "simaptic-ce/setup/build-compiler.sh"
+    script.parent.mkdir(parents=True)
+    script.write_text(
+        '[ "$1" = --in-package ] || exit 0\n'
+        "out=server/src/simaptic/server/compiler/SimapticCompiler\n"
+        'mkdir -p "$out" && touch "$out/SimapticCompiler"\n'
+    )
+    build = step(cur, "csharp-build", "Build the compiler engine from source")["run"]
+    proc, _ = run_step(tmp_path, build, {}, {})
+    assert proc.returncode == 0, proc.stderr
+    assert (tmp_path / "engine/SimapticCompiler/SimapticCompiler").is_file()
+
+
 # --- plugin packs -------------------------------------------------------------
 
 
