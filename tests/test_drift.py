@@ -113,6 +113,15 @@ def test_drift_requires_a_manifest_at_the_lock_commit(tmp_path, ci, capsys):
     assert "no shared-sources.yaml" in capsys.readouterr().err
 
 
+def test_drift_refuses_the_old_lock_key(tmp_path, ci, capsys):
+    sha = commit_manifest(ci, entry("pa"))
+    make_pack(tmp_path / "pa", "pa", sha, V1)
+    lock = tmp_path / "pa/shared-sources.lock"
+    lock.write_text(lock.read_text().replace("simaptic_pack_ci", "empire_pack_ci"))
+    assert drift.main([str(tmp_path / "pa"), "--ci-repo", str(ci)]) == 1
+    assert "lock simaptic_pack_ci None is not a full commit SHA" in capsys.readouterr().err
+
+
 def test_sync_shared_updates_lock_and_pin(tmp_path, ci, capsys):
     old = commit_manifest(ci, entry("pa", "pb"))
     packs = tmp_path / "packs"
@@ -150,6 +159,23 @@ def test_sync_shared_updates_lock_and_pin(tmp_path, ci, capsys):
     ]
     # A second run is refused per pack (branch exists), not duplicated.
     assert sync_shared.main(argv) == 0
+
+
+def test_sync_shared_leaves_a_tag_pin_alone(tmp_path, ci, capsys):
+    old = commit_manifest(ci, entry("pa"))
+    pack = tmp_path / "packs/pa"
+    make_pack(pack, "pa", old, V1)
+    ci_yml = pack / ".github/workflows/ci.yml"
+    ci_yml.write_text(ci_yml.read_text().replace(f"{PIN}{old}", f"{PIN}v1"))
+    git(pack, "commit", "-qam", "call v1")
+    new = commit_manifest(ci, entry("pa", "pb"))
+    argv = ["--manifest-commit", new, "--packs-dir", str(tmp_path / "packs"),
+            "--ci-repo", str(ci)]
+    assert sync_shared.main(argv) == 0, capsys.readouterr().err
+    workflow = git(pack, "show", f"sync/{new}:.github/workflows/ci.yml")
+    assert workflow == f"uses: {PIN}v1"
+    lock = yaml.safe_load(git(pack, "show", f"sync/{new}:shared-sources.lock"))
+    assert lock["simaptic_pack_ci"] == new
 
 
 def test_sync_shared_without_source_fails(tmp_path, ci, capsys):

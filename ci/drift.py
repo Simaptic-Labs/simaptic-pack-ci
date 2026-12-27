@@ -29,13 +29,6 @@ from ci_common import (  # noqa: E402
 
 MANIFEST = "shared-sources.yaml"
 LOCK_KEY = "simaptic_pack_ci"
-LOCK_KEY_LEGACY = "empire_pack_ci"
-
-
-def _lock_ci_sha(lock: dict) -> str | None:
-    """Read the pack-ci commit SHA from the lock, accepting both the current
-    and the legacy key name."""
-    return lock.get(LOCK_KEY) or lock.get(LOCK_KEY_LEGACY)
 
 
 def manifest_at(ci_repo: Path, sha: str) -> dict | None:
@@ -93,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
             problems.append(f"lock lists {rel}, which is not in pack/module_source/")
         elif sha256_file(path) != digest:
             problems.append(f"{rel} differs from the lock (drifted from shared source)")
-    ci_sha = _lock_ci_sha(lock)
+    ci_sha = lock.get(LOCK_KEY)
     try:
         manifest = manifest_at(args.ci_repo.resolve(), ci_sha)
     except CIError as e:

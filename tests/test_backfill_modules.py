@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from conftest import require_core
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location(
@@ -19,6 +20,11 @@ spec = importlib.util.spec_from_file_location(
 )
 backfill = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(backfill)
+
+
+@pytest.fixture(autouse=True)
+def _core():
+    require_core(checkout=False)
 
 
 def make_pack(path: Path, ids=("a/one", "b/two")) -> str:

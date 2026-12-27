@@ -67,10 +67,10 @@ def state(**kw):
         "default_set": DSET,
         "default_main_pins": {"alpha": "1.0.0", "beta": "1.0.0"},
         "default_main_version": "1.0.0",
-        "major_prs": {},
+        "bump_prs": {},
         "open_registry_prs": [],
         "bundles": {"1.0.0": files("1.0.0")},
-        "v8_ref": "1.0.0",
+        "main_ref": "1.0.0",
         "bundle_pin_ref": None,
     }
     return State(**{**base, **kw})
@@ -102,9 +102,18 @@ def test_unopened_major_dispatches_bump():
 def test_declined_major_does_not_dispatch(pr_state):
     s = state(
         registry=make_registry(alpha=("1.0.0", "2.0.0"), defaults=["1.0.0"]),
-        major_prs={"bot/major-alpha-2": pr_state},
+        bump_prs={"bot/major-alpha-2": pr_state},
     )
     assert kinds(s) == []
+
+
+@pytest.mark.parametrize(
+    "pr_state,actions",
+    [("open", [("bump", "")]), ("closed", []), ("merged", [])],
+)
+def test_open_routine_pr_with_nothing_to_bump_dispatches_bump(pr_state, actions):
+    # bump.yml closes it; merging it would pin what the selection no longer wants.
+    assert kinds(state(bump_prs={"bot/routine-bump": pr_state})) == actions
 
 
 def test_main_version_not_in_registry_dispatches_release():
@@ -116,6 +125,42 @@ def test_open_release_pr_suppresses_release():
     prs = [(7, "pack/simaptic-default-1.1.0", NOW - timedelta(minutes=5))]
     s = state(default_main_version="1.1.0", open_registry_prs=prs)
     assert kinds(s) == []
+
+
+def test_open_default_release_of_an_older_version_holds_the_next_one():
+    prs = [(7, "pack/simaptic-default-1.1.0", NOW - timedelta(minutes=5))]
+    s = state(default_main_version="2.0.0", open_registry_prs=prs)
+    assert kinds(s) == []
+
+
+@pytest.mark.parametrize("mergeable,rc", [(False, 1), (True, 0), (None, 0)])
+def test_cli_conflicted_default_release_is_an_error(capsys, mergeable, rc):
+    # It can never merge, so waiting for it in silence would stop every release.
+    waiting = {
+        "number": 3,
+        "created_at": "2026-11-19T08:00:00Z",
+        "head": {"ref": "pack/simaptic-default-1.1.0"},
+        "user": {"login": BOT},
+    }
+    api, _, _ = cli_api(make_registry(defaults=["1.0.0"]), prs=[waiting])
+    api.responses[("GET", f"{REG}/pulls/3")] = {"mergeable": mergeable}
+    assert run(api) == rc
+    out, err = capsys.readouterr()
+    assert json.loads(out) == [{"kind": "regate", "arg": "3"}]
+    assert ("close it" in err) == (rc == 1)
+
+
+def test_open_default_release_holds_the_next_bump(capsys):
+    # A second simaptic-default PR would conflict with the first once that merges.
+    s = state(
+        registry=make_registry(alpha=("1.0.0", "1.0.1"), defaults=["1.0.0"]),
+        default_main_version="1.1.0",
+        open_registry_prs=[
+            (7, "pack/simaptic-default-1.1.0", NOW - timedelta(minutes=5))
+        ],
+    )
+    assert kinds(s) == []
+    assert "simaptic-default release is open" in capsys.readouterr().err
 
 
 def test_incomplete_bundle_dispatches_bundle():
@@ -150,8 +195,8 @@ def test_core_pin_already_on_branch_is_noop():
 
 def test_stale_bot_pr_regated_fresh_one_not():
     prs = [
-        (3, "pack/alpha-1.0.1", NOW - timedelta(hours=3)),
-        (4, "pack/beta-1.0.1", NOW - timedelta(minutes=30)),
+        (3, "pack/alpha-1.0.1", NOW - timedelta(minutes=31)),
+        (4, "pack/beta-1.0.1", NOW - timedelta(minutes=29)),
     ]
     assert kinds(state(open_registry_prs=prs)) == [("regate", "3")]
 
@@ -164,11 +209,6 @@ def test_two_quick_pack_versions_end_in_one_bump():
 def test_no_empire_default_in_registry_no_crash():
     s = state(registry=make_registry(), bundles={})
     assert kinds(s) == [("release-default", "")]
-
-
-def test_v8_ahead_of_every_bundle_no_core_pin():
-    s = state(v8_ref="9.9.9", bundles={"1.0.0": files("1.0.0")})
-    assert kinds(s) == []
 
 
 def test_only_first_applicable_step_is_emitted_plus_regates():
@@ -220,10 +260,10 @@ def release(ref, names):
     }
 
 
-def cli_api(registry, *, v8="1.0.0", branch="1.0.0", releases=None, prs=None):
+def cli_api(registry, *, main="1.0.0", branch="1.0.0", releases=None, prs=None):
     releases = [release("1.0.0", files("1.0.0"))] if releases is None else releases
     r = {
-        ("GET", f"{REG}/commits/8.x"): {"sha": SHA},
+        ("GET", f"{REG}/commits/1.x"): {"sha": SHA},
         ("GET", f"{REG}/contents/registry.yaml?ref={SHA}"): b64(
             yaml.safe_dump(registry)
         ),
@@ -235,7 +275,7 @@ def cli_api(registry, *, v8="1.0.0", branch="1.0.0", releases=None, prs=None):
         ("GET_ALL", f"{REG}/pulls"): prs or [],
         ("GET_ALL", "/repos/Simaptic-Labs/simaptic-module-bundle/releases"): releases,
         ("GET", f"{CFG}?ref=bot/bundle-pin"): b64(config(branch)),
-        ("GET", f"{CFG}?ref=main"): b64(config(v8)),
+        ("GET", f"{CFG}?ref=main"): b64(config(main)),
         ("GET_ALL", f"{CORE}/pulls"): [],
     }
     return FakeGhApi(r), r, branch
@@ -322,6 +362,32 @@ def test_cli_fails_closed_on_read_error(capsys):
     assert not [c for c in api.calls if c[0] == "POST"]
 
 
+def test_cli_read_error_elsewhere_still_regates(capsys):
+    waiting = {
+        "number": 3,
+        "created_at": "2026-11-19T08:00:00Z",
+        "head": {"ref": "pack/alpha-1.0.1"},
+        "user": {"login": BOT},
+    }
+    api, _, _ = cli_api(make_registry(defaults=["1.0.0"]), prs=[waiting])
+    api.responses[("GET", f"{CFG}?ref=main")] = GhApiError(404, "moved")
+    gate = f"{REG}/actions/workflows/gate.yml/dispatches"
+    api.responses[("POST", gate)] = None
+    assert run(api, ["--dispatch"]) == 1
+    assert post_map(api) == {gate: {"ref": "main", "inputs": {"pr": "3"}}}
+    out, err = capsys.readouterr()
+    assert json.loads(out) == [{"kind": "regate", "arg": "3"}]
+    assert "moved" in err
+
+
+def test_cli_unreadable_pr_list_dispatches_nothing(capsys):
+    registry = make_registry(alpha=("1.0.0", "1.0.1"), defaults=["1.0.0"])
+    api, _, _ = cli_api(registry)
+    api.responses[("GET_ALL", f"{REG}/pulls")] = GhApiError(403, "x")
+    assert run(api, ["--dispatch"]) == 1
+    assert not [c for c in api.calls if c[0] == "POST"]
+
+
 def test_cli_branch_404_means_no_pin_other_error_fails(capsys):
     registry = make_registry(defaults=["1.0.0", "1.1.0"])
     rel = [release("1.0.0", files("1.0.0")), release("1.1.0", files("1.1.0"))]
@@ -333,15 +399,43 @@ def test_cli_branch_404_means_no_pin_other_error_fails(capsys):
     assert run(api) == 1
 
 
-def test_cli_major_pr_states(capsys):
+@pytest.mark.parametrize(
+    "repo,actions",
+    [
+        ({"full_name": "Simaptic-Labs/simaptic-default"}, []),
+        # Not the bot's PR: a fork can use the same branch name.
+        ({"full_name": "someone/simaptic-default"}, [{"kind": "bump", "arg": ""}]),
+        (None, [{"kind": "bump", "arg": ""}]),  # the fork was deleted
+    ],
+)
+def test_cli_declined_major_is_not_bumped_again(capsys, repo, actions):
     registry = make_registry(alpha=("1.0.0", "2.0.0"), defaults=["1.0.0"])
     api, _, _ = cli_api(registry)
     api.responses[("GET", f"{CFG}?ref=bot/bundle-pin")] = GhApiError(404, "x")
     api.responses[("GET_ALL", f"{DEF}/pulls")] = [
-        {"head": {"ref": "bot/major-alpha-2"}, "merged_at": None, "state": "closed"}
+        {
+            "head": {"ref": "bot/major-alpha-2", "repo": repo},
+            "merged_at": None,
+            "state": "closed",
+        }
     ]
     assert run(api) == 0
-    assert json.loads(capsys.readouterr().out) == []
+    assert json.loads(capsys.readouterr().out) == actions
+
+
+def test_cli_open_routine_pr_counts_over_its_older_closed_ones(capsys):
+    api, _, _ = cli_api(make_registry(defaults=["1.0.0"]))
+    api.responses[("GET", f"{CFG}?ref=bot/bundle-pin")] = GhApiError(404, "x")
+    head = {
+        "ref": "bot/routine-bump",
+        "repo": {"full_name": "Simaptic-Labs/simaptic-default"},
+    }
+    api.responses[("GET_ALL", f"{DEF}/pulls")] = [
+        {"head": head, "merged_at": None, "state": "open"},
+        {"head": head, "merged_at": "2026-11-01T00:00:00Z", "state": "closed"},
+    ]
+    assert run(api) == 0
+    assert json.loads(capsys.readouterr().out) == [{"kind": "bump", "arg": ""}]
 
 
 def post_map(api):
@@ -376,7 +470,7 @@ def test_cli_query_params(capsys):
     assert run(api) == 0
     params = {c[1]: c[2] for c in api.calls if c[0] == "GET_ALL"}
     assert params[f"{DEF}/pulls"]["state"] == "all"
-    assert params[f"{REG}/pulls"] == {"state": "open", "base": "8.x"}
+    assert params[f"{REG}/pulls"] == {"state": "open", "base": "1.x"}
 
 
 def test_bad_main_version_still_regates():
@@ -476,8 +570,8 @@ def test_main_behind_registry_skips_release(capsys):
     assert "behind" in capsys.readouterr().err
 
 
-def test_v8_at_or_above_bundles_notice(capsys):
-    assert kinds(state(v8_ref="9.9.9")) == []
+def test_core_at_or_above_every_bundle_needs_no_pin(capsys):
+    assert kinds(state(main_ref="9.9.9")) == []
     assert "at or above" in capsys.readouterr().err
 
 

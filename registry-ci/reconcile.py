@@ -6,9 +6,12 @@ Runs from the registry's default branch. Gathers the state with read-only
 calls, prints the actions as JSON and, with ``--dispatch``, performs them as
 ``workflow_dispatch`` calls. The first applicable step of bump, release,
 bundle and core pin is emitted (each depends on the one before it), plus one
-``regate`` per stale bot PR. It fails closed: any read error exits 1 before
-anything is dispatched. A selection error (``default-set.yaml`` names a pack the
-registry cannot satisfy) stops the chain but not the regates, and exits 1. An
+``regate`` per bot PR open for more than 30 minutes, which is how an approved PR
+gets merged: the gate decides again, so a regate is always safe. The chain fails
+closed: on a read error, when ``default-set.yaml`` names a pack the registry cannot
+satisfy, or when the open ``simaptic-default`` release PR is in conflict, none of
+its steps is dispatched and the exit code is 1. The regates still are, unless the
+list of PRs itself could not be read. An
 open ``bot/bundle-pin`` PR that GitHub reports unmergeable gets core-pin
 dispatched again (core_pin.py rebuilds it). Tokens: ``GITHUB_TOKEN_READ`` and,
 for ``--dispatch``, ``GITHUB_TOKEN_DISPATCH``.
@@ -45,7 +48,8 @@ DEFAULT_REPO = "Simaptic-Labs/simaptic-default"
 PACK_CI = "Simaptic-Labs/simaptic-pack-ci"
 BUNDLES = "Simaptic-Labs/simaptic-module-bundle"
 NOT_FOUND = 404
-STALE = timedelta(hours=2)
+# Registry CI starts the gate itself when it finishes; leave a new PR to it.
+STALE = timedelta(minutes=30)
 READ_ENV = "GITHUB_TOKEN_READ"
 DISPATCH_ENV = "GITHUB_TOKEN_DISPATCH"
 _BUNDLE_TAG = re.compile(r"bundle-(\d+\.\d+\.\d+)")
@@ -57,14 +61,15 @@ class State:
     default_set: dict
     default_main_pins: dict[str, str]
     default_main_version: str
-    major_prs: dict[str, str]
+    bump_prs: dict[str, str]
     open_registry_prs: list[tuple[int, str, datetime]]
     bundles: dict[str, set[str]]
-    v8_ref: str
+    main_ref: str
     bundle_pin_ref: str | None
     # The open bot/bundle-pin PR's ``mergeable``: None when there is no PR or
     # GitHub has not computed it yet (neither is a reason to rebuild).
     bundle_pin_mergeable: bool | None = None
+    default_release_conflicts: bool = False
 
 
 @dataclass(frozen=True)
@@ -79,8 +84,10 @@ def _bump_needed(state: State) -> bool:
         return True
     if any(n not in selection.pins for n in state.default_main_pins):
         return True  # a pack left default-set.yaml: the bump drops its pin
+    if state.bump_prs.get("bot/routine-bump") == "open":
+        return True  # nothing is left for that PR to move: the bump closes it
     return any(
-        f"bot/major-{pack}-{version_key(version)[0]}" not in state.major_prs
+        f"bot/major-{pack}-{version_key(version)[0]}" not in state.bump_prs
         for pack, version in selection.majors.items()
     )
 
@@ -97,18 +104,31 @@ def _notice(message: str) -> None:
     print(f"notice: {message}", file=sys.stderr)
 
 
+def _default_releases(prs: list[tuple[int, str, datetime]]) -> list[int]:
+    return [n for n, head, _ in prs if head.startswith(f"pack/{cut.DEFAULT_PACK}-")]
+
+
 def _chain(state: State) -> list[Action]:
     """The one step of bump, release-default, bundle, core-pin that applies."""
     latest = cut.latest_default(state.registry)
     if latest is None:
-        _notice(f"no {cut.DEFAULT_PACK} in the registry's 8.x")
+        _notice(f"no {cut.DEFAULT_PACK} in the registry's 1.x")
     main_version = state.default_main_version
+    if state.default_release_conflicts:
+        raise ValueError(
+            f"the open {cut.DEFAULT_PACK} registry PR is in conflict and cannot "
+            "merge; close it, and the next run opens a new one"
+        )
+    if _default_releases(state.open_registry_prs):
+        # A second one would conflict with it as soon as it merges.
+        _notice(
+            f"a {cut.DEFAULT_PACK} release is open; no further step runs until "
+            "its registry PR is merged or closed"
+        )
+        return []
     if _bump_needed(state):
         return [Action("bump")]
     if latest is None or version_key(main_version) > version_key(latest[0]):
-        release_pr = f"pack/{cut.DEFAULT_PACK}-{main_version}"
-        if any(head == release_pr for _, head, _ in state.open_registry_prs):
-            return []
         return [Action("release-default")]
     if version_key(main_version) < version_key(latest[0]):
         _notice(
@@ -119,12 +139,20 @@ def _chain(state: State) -> list[Action]:
         return [Action("bundle", latest[0])]
     complete = _complete(state)
     newest = max(complete, key=version_key) if complete else None
-    if newest is None or version_key(newest) <= version_key(state.v8_ref):
-        _notice(f"v8 pins {state.v8_ref}, at or above every complete bundle")
+    if newest is None or version_key(newest) <= version_key(state.main_ref):
+        _notice(f"core pins {state.main_ref}, at or above every complete bundle")
         return []
     if newest == state.bundle_pin_ref and state.bundle_pin_mergeable is not False:
         return []
     return [Action("core-pin", newest)]
+
+
+def _regates(prs: list[tuple[int, str, datetime]], now: datetime) -> list[Action]:
+    return [
+        Action("regate", str(number))
+        for number, _, created in prs
+        if now - created > STALE
+    ]
 
 
 def decide(
@@ -139,11 +167,7 @@ def decide(
         if errors is not None:
             errors.append(str(e))
         actions = []
-    return actions + [
-        Action("regate", str(number))
-        for number, _, created in state.open_registry_prs
-        if now - created > STALE
-    ]
+    return actions + _regates(state.open_registry_prs, now)
 
 
 def _contents(api, repo: str, path: str, ref: str) -> str:
@@ -173,23 +197,24 @@ def _pin_pr_mergeable(api) -> bool | None:
     return api.get(f"/repos/{CORE}/pulls/{prs[0]['number']}").get("mergeable")
 
 
-def _major_prs(api) -> dict[str, str]:
+def _bump_prs(api) -> dict[str, str]:
+    """The state of each ``bot/`` branch's PR: open if any is, else the newest's."""
     out = {}
     for pr in api.get_all(f"/repos/{DEFAULT_REPO}/pulls", {"state": "all"}):
         head = pr["head"]["ref"]
-        if head.startswith("bot/major-"):
-            out[head] = (
-                "merged"
-                if pr.get("merged_at")
-                else "closed"
-                if pr.get("state") == "closed"
-                else "open"
-            )
+        # A fork (null once deleted) can use the same branch name.
+        repo = (pr["head"].get("repo") or {}).get("full_name")
+        if repo != DEFAULT_REPO or not head.startswith("bot/"):
+            continue
+        if pr.get("state") != "closed":
+            out[head] = "open"
+        else:  # listed newest first
+            out.setdefault(head, "merged" if pr.get("merged_at") else "closed")
     return out
 
 
 def _bot_prs(api, bot_login: str) -> list[tuple[int, str, datetime]]:
-    prs = api.get_all(f"/repos/{REGISTRY}/pulls", {"state": "open", "base": "8.x"})
+    prs = api.get_all(f"/repos/{REGISTRY}/pulls", {"state": "open", "base": "1.x"})
     return [
         (pr["number"], pr["head"]["ref"], datetime.fromisoformat(pr["created_at"]))
         for pr in prs
@@ -212,9 +237,9 @@ def _bundles(api) -> dict[str, set[str]]:
     return out
 
 
-def gather(api, bot_login: str) -> tuple[State, str]:
-    """The state and the registry's ``8.x`` HEAD sha."""
-    sha = api.get(f"/repos/{REGISTRY}/commits/8.x")["sha"]
+def gather(api, open_prs: list[tuple[int, str, datetime]]) -> tuple[State, str]:
+    """The state and the registry's ``1.x`` HEAD sha."""
+    sha = api.get(f"/repos/{REGISTRY}/commits/1.x")["sha"]
     plugin = yaml.safe_load(_contents(api, DEFAULT_REPO, "pack/plugin.yaml", "main"))
     pin_ref = _core_ref(api, PIN_BRANCH)
     state = State(
@@ -224,12 +249,16 @@ def gather(api, bot_login: str) -> tuple[State, str]:
         ),
         default_main_pins=default_pins(plugin),
         default_main_version=str(plugin["version"]),
-        major_prs=_major_prs(api),
-        open_registry_prs=_bot_prs(api, bot_login),
+        bump_prs=_bump_prs(api),
+        open_registry_prs=open_prs,
         bundles=_bundles(api),
-        v8_ref=_core_ref(api, CORE_BASE),
+        main_ref=_core_ref(api, CORE_BASE),
         bundle_pin_ref=pin_ref,
         bundle_pin_mergeable=None if pin_ref is None else _pin_pr_mergeable(api),
+        default_release_conflicts=any(
+            api.get(f"/repos/{REGISTRY}/pulls/{n}").get("mergeable") is False
+            for n in _default_releases(open_prs)
+        ),
     )
     return state, sha
 
@@ -275,12 +304,18 @@ def main(
             return 2
         dispatch_api = GhApi(token)
     errors: list[str] = []
+    now = now or datetime.now(UTC)
     try:
-        state, sha = gather(read_api, args.bot_login)
-        actions = decide(state, now or datetime.now(UTC), errors)
-    except Exception as e:  # fail closed: nothing is dispatched on any read problem
+        open_prs = _bot_prs(read_api, args.bot_login)
+    except Exception as e:
         print(f"reconcile failed: {e}", file=sys.stderr)
         return 1
+    try:
+        state, sha = gather(read_api, open_prs)
+        actions = decide(state, now, errors)
+    except Exception as e:  # the chain fails closed; the regates do not need it
+        errors.append(str(e))
+        actions, sha = _regates(open_prs, now), ""
     print(json.dumps([asdict(a) for a in actions]))
     failed = bool(errors)
     if args.dispatch:

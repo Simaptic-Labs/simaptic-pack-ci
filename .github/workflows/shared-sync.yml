@@ -80,5 +80,5 @@ jobs:
             git -c http.extraheader="AUTHORIZATION: basic $b64" push origin "sync/$GITHUB_SHA"
             gh pr create --head "sync/$GITHUB_SHA" \
               --title "chore: sync shared sources to simaptic-pack-ci ${GITHUB_SHA::12}" \
-              --body "Updates the shared files, the lock and the workflow pin together (spec R4)."
+              --body "Updates the shared files and the lock, and the workflow pin if this pack pins a commit."
           fi

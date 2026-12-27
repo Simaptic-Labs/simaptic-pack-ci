@@ -13,8 +13,8 @@
    are listed in `shared-sources.yaml` and recorded per pack in `shared-sources.lock`;
    `tools/sync_shared.py` and `shared-sync.yml` update them through sync PRs.
 4. **Release.** A `vX.Y.Z` tag packages `pack/` as a tarball, uploads it to a
-   private release of the pack repository and opens a PR against the registry.
-5. **Registry.** `Simaptic-Labs/simaptic-plugin-registry` (branch `8.x`) lists
+   GitHub release of the pack repository and opens a PR against the registry.
+5. **Registry.** `Simaptic-Labs/simaptic-plugin-registry` (branch `1.x`) lists
    every released pack version with its asset URL and sha256.
 6. **Bundle.** `bundle/cut.py` snapshots the default packs and a trimmed registry
    into an offline bundle, published to `simaptic-module-bundle`.
@@ -30,17 +30,19 @@ pushes to `main`) and `release.yml` (`v*` tags, with `release: true`). Input
 
 | Job | What it does |
 | --- | --- |
-| `pin` | Reads the full commit SHA of `simaptic-pack-ci` from the caller's own `uses:` line and fails if it is not a 40-character SHA. |
+| `pin` | Reads the `simaptic-pack-ci` commit the workflow runs from (`job.workflow_sha`); every other job checks its scripts out at that commit. |
 | `validate` | Checks the pack out and runs `ci/validate.py` against a Simaptic checkout. |
 | `drift` | Runs `ci/drift.py`: each shared file must match the lock's sha256, and the lock must equal `shared-sources.yaml` at the commit the lock records. |
 | `generate` | Runs `ci/generate.py --prune` against Simaptic with core's `module_source` removed, for `simaptic-ref` and for `latest-tag`. |
 | `metadata` | Runs `ci/metadata.py`: version and changelog checks against the registry; on a release the version must also be newer than the registry and match the tag. |
 | `csharp-build` | When `build-csharp: true`. Downloads the Simaptic Compiler release that `simaptic-ref`'s `config.yaml` pins, deletes the engine's bundled copy of each library the pack ships (`hide_bundled`), then compiles every library-backed C# module against `pack/module_source/csharp` with `ci/compile_csharp.py` (`--release` on tags). |
-| `package` | Release only. Builds the deterministic tarball with `ci/package.py`, checks it against `git archive`, and uploads it to a private release. |
-| `publish` | Release only. Adds the registry entry with `ci/publish_entry.py`, pushes a `pack/<name>-<version>` branch and opens a PR on `8.x`. The registry gate merges it once its checks pass (see `registry-ci/gate.py`). |
+| `package` | Release only. Builds the deterministic tarball with `ci/package.py`, checks it against `git archive`, and proves that it installs. |
+| `upload` | Release only. Creates the GitHub release with the tarball and its `.sha256`. Runs no pack code. |
+| `publish` | Release only. Adds the registry entry with `ci/publish_entry.py`, pushes a `pack/<name>-<version>` branch and opens a PR on `1.x`. The registry gate merges it once its checks pass and a maintainer approves it (see `registry-ci/gate.py`). |
 
-Helper scripts and actions are checked out at the pinned SHA, so a pack's CI is
-exactly the pinned commit. Dependabot and the sync PRs bump the pin in each pack.
+Helper scripts and actions are checked out at the commit `pack.yml` runs from, so a
+run uses exactly one commit of this repository. A pack on `v1` follows the tag; for a
+pack pinned to a commit, the sync PRs bump the pin.
 `package` runs after `validate`, `drift`, `generate` and `metadata` pass, and after
 `csharp-build` passes or is skipped.
 
@@ -85,13 +87,13 @@ has nothing to delete.
 - `nightly-drift.yml`: reports packs whose lock lags the manifest head.
 - `bundle.yml`: bundle cut, dispatched by reconcile or by hand; cuts and verifies the bundle and, with `publish`, publishes `bundle-<ref>` and opens the core pin PR.
 - `registry-ci/workflow.yml`: copied into the registry repository; checks registry PRs.
-- `registry-ci/gate.workflow.yml` and `registry-ci/reconcile.workflow.yml`: copied to the registry's `main`; the gate bot-merges App-authored registry PRs, and reconcile drives the bump, release, bundle and core pin from current state.
+- `registry-ci/gate.workflow.yml` and `registry-ci/reconcile.workflow.yml`: copied to the registry's `main` (copy a change there before `v1` moves to it, because they run the scripts at `v1`); the gate merges App-authored registry PRs that a maintainer approved, and reconcile drives the bump, release, bundle and core pin from current state.
 
 ## Pack template
 
 `template/` is rendered into each pack. Files ending `.j2` are rendered with
 Jinja2 (`StrictUndefined`) and lose the suffix; other files are copied as is.
-Render variables: `pack_name`, `repo_name`, `description`, `simaptic_pack_ci`.
+Render variables: `pack_name`, `repo_name`, `description`, `build_bofs`.
 It supplies the root `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `LICENSE`,
 `docs/`, the pack's workflows and Dependabot configuration. The generated paths
 (`pack/`, `shared-sources.lock`) are not template files.

@@ -1,6 +1,36 @@
 """Shared test helpers."""
 
 import copy
+import importlib.util
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+# The simaptic-ce checkout some tests run against: SIMAPTIC_CHECKOUT, or the
+# directory beside this repository's parent.
+SIMAPTIC_CE = Path(
+    os.environ.get(
+        "SIMAPTIC_CHECKOUT", Path(__file__).resolve().parents[3] / "simaptic-ce"
+    )
+).resolve()
+
+
+def core_missing(*, checkout=True):
+    """Why tests that need core cannot run here, or ``None`` when they can."""
+    if checkout and not (SIMAPTIC_CE / "simaptic").is_file():
+        return "needs a simaptic-ce checkout"
+    # A dependency of core, not a core module: if core moves a module that these
+    # tests need, they must fail, not skip.
+    if importlib.util.find_spec("fastapi") is None:
+        return "needs core's environment"
+    return None
+
+
+def require_core(*, checkout=True):
+    if reason := core_missing(checkout=checkout):
+        pytest.skip(reason)
 
 
 class FakeGhApi:
@@ -49,3 +79,28 @@ class FakeGhApi:
 
     def download(self, url):
         return self._call("DOWNLOAD", url, None)
+
+
+def run_step(tmp_path, script, stubs, env):
+    """Run a step's shell script the way Actions does, with stub commands first
+    on PATH. Returns the process and what it wrote to ``$GITHUB_OUTPUT``."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    for name, body in stubs.items():
+        (bin_dir / name).write_text("#!/bin/bash\n" + body)
+        (bin_dir / name).chmod(0o755)
+    output = tmp_path / "github_output"
+    output.write_text("")
+    proc = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", script],
+        cwd=tmp_path,
+        env={
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "GITHUB_OUTPUT": str(output),
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc, output.read_text()

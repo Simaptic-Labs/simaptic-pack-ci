@@ -9,8 +9,9 @@ runs:
     - name: Install uv
       uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
+        version: '0.13.5'
         python-version: '3.14'
-        # The install is a one-shot `uv sync --frozen` in the simaptic-ce action,
+        # The install is a one-shot `uv sync --locked` in the simaptic-ce action,
         # and legs that skip it (the latest-tag leg when no server/-layout tag
         # exists) leave the cache empty, which setup-uv's cache-save post step
         # treats as an error. There is nothing worth caching across these short
