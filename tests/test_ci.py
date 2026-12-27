@@ -713,7 +713,7 @@ def test_publish_entry_reads_modules_json(pack, registry):
 @pytest.mark.parametrize(
     "url,sha",
     [
-        ("https://github.com/Simaptic-Labs/x/releases/download/v1/x.tar.gz", SHA),
+        ("https://github.com/evil/x/releases/download/v1/x.tar.gz", SHA),
         ("https://api.github.com/repos/evil/x/releases/assets/1", SHA),
         (ASSET, "xyz"),
     ],

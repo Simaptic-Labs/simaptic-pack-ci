@@ -272,7 +272,7 @@ def test_upload_releases_only_the_archive_that_was_built(cur, tmp_path, tampered
     (dist / "p-1.0.0.tar.gz").write_bytes(b"archive")
     (dist / "p-1.0.0.tar.gz.sha256").write_text("changed by pack code")
     sha = hashlib.sha256(b"other" if tampered else b"archive").hexdigest()
-    gh = 'echo "$*" >> gh.log\n[ "$1" = api ] && echo https://asset || true\n'
+    gh = 'echo "$*" >> gh.log\n'
     proc, output = run_step(
         tmp_path,
         step(cur, "upload", "Create the release")["run"],
@@ -297,7 +297,7 @@ def test_upload_releases_only_the_archive_that_was_built(cur, tmp_path, tampered
         assert (
             dist / "p-1.0.0.tar.gz.sha256"
         ).read_text() == f"{sha}  p-1.0.0.tar.gz\n"
-        assert output == "asset-url=https://asset\n"
+        assert output == "asset-url=https://github.com/Simaptic-Labs/p/releases/download/v1.0.0/p-1.0.0.tar.gz\n"
 
 
 # --- plugin packs -------------------------------------------------------------
