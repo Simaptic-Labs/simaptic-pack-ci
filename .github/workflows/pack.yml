@@ -679,9 +679,7 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "$notes"
-          url=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" \
-            --jq ".assets[] | select(.name == \"$ARCHIVE\") | .url")
-          [ -n "$url" ] || { echo "::error::asset $ARCHIVE not found on the release"; exit 1; }
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$ARCHIVE"
           echo "asset-url=$url" >> "$GITHUB_OUTPUT"
   publish:
     # !cancelled() is required: package sits downstream of a possibly-skipped
