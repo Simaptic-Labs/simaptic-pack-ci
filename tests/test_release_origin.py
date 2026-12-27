@@ -233,6 +233,30 @@ def test_repo_from_tar_url():
             ro.repo_from_tar_url(bad)
 
 
+def test_repo_from_direct_download_url():
+    url = "https://github.com/Simaptic-Labs/simaptic-pack-foo/releases/download/v1.0.0/foo-1.0.0.tar.gz"
+    assert ro.repo_from_tar_url(url) == "Simaptic-Labs/simaptic-pack-foo"
+
+
+def test_repo_from_direct_download_url_with_dots_and_hyphens():
+    url = "https://github.com/Simaptic-Labs/simaptic-pack-powershell-code-execution/releases/download/v1.0.2/powershell_code_execution-1.0.2.tar.gz"
+    assert ro.repo_from_tar_url(url) == "Simaptic-Labs/simaptic-pack-powershell-code-execution"
+
+
+def test_repo_from_api_url_still_works():
+    url = "https://api.github.com/repos/Simaptic-Labs/simaptic-pack-foo/releases/assets/12345"
+    assert ro.repo_from_tar_url(url) == "Simaptic-Labs/simaptic-pack-foo"
+
+
+def test_repo_from_direct_url_rejects_non_simaptic():
+    for bad in (
+        "https://github.com/evil/x/releases/download/v1.0.0/x-1.0.0.tar.gz",
+        "https://example.com/Simaptic-Labs/x/releases/download/v1.0.0/x-1.0.0.tar.gz",
+    ):
+        with pytest.raises(ValueError):
+            ro.repo_from_tar_url(bad)
+
+
 def test_load_exemptions(tmp_path):
     f = tmp_path / "e.yaml"
     f.write_text(f"exempt:\n  - {{pack: p, version: 1.0.0, commit: {C}}}\n")
