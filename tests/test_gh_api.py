@@ -188,6 +188,21 @@ def test_download_same_host_redirect_keeps_auth():
     assert second.get_header("Accept") == "application/octet-stream"
 
 
+def test_download_direct_url_sends_no_auth_no_octet_stream():
+    cdn = "https://objects.githubusercontent.com/signed?sig=abc"
+    redir = urllib.error.HTTPError(
+        "https://github.com/x", 302, "redir", {"Location": cdn}, None
+    )
+    opener = FakeOpener(redir, FakeResponse(b"tarball"))
+    api = gh_api.GhApi("t", opener=opener)
+    url = "https://github.com/Simaptic-Labs/simaptic-pack-foo/releases/download/v1.0.0/foo-1.0.0.tar.gz"
+    assert api.download(url) == b"tarball"
+    first, second = opener.requests
+    assert first.get_header("Authorization") is None
+    assert first.get_header("Accept") is None
+    assert second.get_header("Authorization") is None
+
+
 def test_download_redirect_loop_fails_closed():
     loop = [redirect(302, "https://s3.example/a")] * (gh_api.MAX_REDIRECTS + 1)
     with pytest.raises(gh_api.GhApiError):
