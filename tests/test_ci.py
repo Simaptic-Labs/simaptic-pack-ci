@@ -605,6 +605,25 @@ def test_publish_entry_appends_and_refuses_duplicates(pack, registry, capsys):
     assert "already in the registry" in capsys.readouterr().err
 
 
+DIRECT_ASSET = "https://github.com/Simaptic-Labs/simaptic-pack-ci-fixture/releases/download/v2.0.0/ci_fixture-2.0.0.tar.gz"
+
+
+def test_publish_entry_accepts_direct_download_url(pack, registry, capsys):
+    args = [
+        "--asset-url",
+        DIRECT_ASSET,
+        "--sha256",
+        SHA,
+        "--pack-yaml",
+        str(pack / "pack/plugin.yaml"),
+        "--registry",
+        str(registry),
+    ]
+    assert publish_entry.main(args) == 0
+    entry = yaml.safe_load(registry.read_text())["plugins"][0]["versions"][0]
+    assert entry["tar_url"] == DIRECT_ASSET
+
+
 def _config(**extra):
     return {"name": "pack-x", "version": "1.0.0", "plugin_api": 1, **extra}
 
@@ -694,7 +713,7 @@ def test_publish_entry_reads_modules_json(pack, registry):
 @pytest.mark.parametrize(
     "url,sha",
     [
-        ("https://github.com/Simaptic-Labs/x/releases/download/v1/x.tar.gz", SHA),
+        ("https://github.com/evil/x/releases/download/v1/x.tar.gz", SHA),
         ("https://api.github.com/repos/evil/x/releases/assets/1", SHA),
         (ASSET, "xyz"),
     ],

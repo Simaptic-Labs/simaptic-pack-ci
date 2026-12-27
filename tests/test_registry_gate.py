@@ -57,6 +57,17 @@ def _default(version, **pins):
     }
 
 
+def _direct_entry(version, repo="pk", **extra):
+    return {
+        "name": version,
+        "tar_url": f"https://github.com/Simaptic-Labs/{repo}/releases/download/v{version}/{repo}-{version}.tar.gz",
+        "sha256": "ab" * 32,
+        "plugin_api": 1,
+        "contents": ["modules"],
+        **extra,
+    }
+
+
 BASE = _reg(
     pk=[_entry("1.0.0")], **{"simaptic-default": [_default("1.0.0", pk="1.0.0")]}
 )
@@ -163,6 +174,17 @@ def test_simaptic_default_pins_checked_against_the_current_registry():
 
 def test_bot_pr_with_good_version_merges():
     problems, (origin, asset) = run()
+    assert problems == []
+    assert origin.calls == asset.calls == [("pk", "1.1.0")]
+
+
+def test_bot_pr_with_direct_download_url_merges():
+    base = _reg(pk=[_entry("1.0.0")], **{"simaptic-default": [_default("1.0.0", pk="1.0.0")]})
+    head = _reg(
+        pk=[_entry("1.0.0"), _direct_entry("1.1.0")],
+        **{"simaptic-default": [_default("1.0.0", pk="1.0.0")]},
+    )
+    problems, (origin, asset) = run(base=base, head=head)
     assert problems == []
     assert origin.calls == asset.calls == [("pk", "1.1.0")]
 

@@ -29,9 +29,13 @@ from ci_common import (  # noqa: E402
     report,
 )
 
-ASSET_URL = re.compile(
+_API_ASSET_URL = re.compile(
     r"https://api\.github\.com/repos/Simaptic-Labs/[A-Za-z0-9._-]+/releases/assets/\d+"
 )
+_DIRECT_ASSET_URL = re.compile(
+    r"https://github\.com/Simaptic-Labs/[A-Za-z0-9._-]+/releases/download/v[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.tar\.gz"
+)
+ASSET_URL = _API_ASSET_URL
 
 
 def add_entry(
@@ -132,10 +136,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     problems = []
-    if not ASSET_URL.fullmatch(args.asset_url):
+    if not (
+        _API_ASSET_URL.fullmatch(args.asset_url)
+        or _DIRECT_ASSET_URL.fullmatch(args.asset_url)
+    ):
         problems.append(
             "asset URL must be https://api.github.com/repos/Simaptic-Labs/<repo>"
-            f"/releases/assets/<id>, not {args.asset_url!r}"
+            "/releases/assets/<id> or https://github.com/Simaptic-Labs/<repo>"
+            f"/releases/download/<tag>/<file>.tar.gz, not {args.asset_url!r}"
         )
     if not SHA256.fullmatch(args.sha256):
         problems.append("sha256 must be 64 lowercase hex digits")
