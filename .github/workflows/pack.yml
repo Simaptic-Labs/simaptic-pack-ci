@@ -175,7 +175,7 @@ jobs:
       - name: Build the compiler engine from source
         run: |
           cd simaptic-ce
-          bash setup/build-compiler.sh
+          bash setup/build-compiler.sh --in-package
           cd ..
           mkdir -p engine/SimapticCompiler
           cp -a simaptic-ce/server/src/simaptic/server/compiler/SimapticCompiler/. engine/SimapticCompiler/
