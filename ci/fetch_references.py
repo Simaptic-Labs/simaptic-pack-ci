@@ -1,7 +1,8 @@
 """fetch-references: ``fetch_references.py <pack repo> --manifest FILE``.
 
 Downloads each pinned NuGet reference assembly a pack's C# modules declare,
-reads only the one nupkg member named by ``Source.Path``, and writes it to ``pack/<module_source_dir>/references/<Location>``.
+reads only the one nupkg member named by ``Source.Path``, and writes it to
+``pack/<module_source_dir>/references/<Location>``.
 Runs before ``validate`` in CI, so it refuses to write anything while any
 pinned entry has problems. ``--manifest`` gets one repo-relative path per
 written file (the ``csharp.manifest`` format). Committed entries are tracked in

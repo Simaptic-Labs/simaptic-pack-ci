@@ -257,13 +257,12 @@ def _nuget_module():
     ).encode()
 
 
-def _nuget_archive(dll=b"MZnuget", extra=None):
+def _nuget_archive(extra=None):
     files = {
         "plugin.yaml": yaml.safe_dump(PLUGIN).encode(),
         "modules/csharp/Nu.yaml": _nuget_module(),
+        f"module_source/references/{NUGET_LOC}": b"MZnuget",
     }
-    if dll is not None:
-        files[f"module_source/references/{NUGET_LOC}"] = dll
     files.update(extra or {})
     return _archive(files)
 
