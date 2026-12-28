@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tarfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -42,6 +43,10 @@ local_registry = _load("bundle_local_registry", ROOT / "bundle/local_registry.py
 
 FIXTURE = ROOT / "tests/fixtures/pack-ok"
 SHA = "a" * 64
+
+DOWNLOAD_URL = (
+    "https://github.com/Simaptic-Labs/a/releases/download/v1.1.0/a-1.1.0.tar.gz"
+)
 
 
 def git(repo: Path, *args: str) -> str:
@@ -187,8 +192,10 @@ def test_a_ref_is_never_rebuilt(tmp_path, capsys):
     assert (out / "1.1.0/handoff.yaml").read_bytes() == b"published"
 
 
-def test_urls_must_be_api_assets_unless_rehearsing():
+def test_urls_must_be_release_assets_unless_rehearsing():
     trimmed = cut.trim(registry_doc(), "1.1.0", {"pack-a": "1.1.0", "pack-b": "1.0.0"})
+    cut.check_urls(trimmed, local=False)
+    trimmed["plugins"][1]["versions"][0]["tar_url"] = DOWNLOAD_URL
     cut.check_urls(trimmed, local=False)
     trimmed["plugins"][1]["versions"][0]["tar_url"] = "file:///tmp/a.tar.gz"
     with pytest.raises(cut.Stop, match="tar_url"):
@@ -197,6 +204,27 @@ def test_urls_must_be_api_assets_unless_rehearsing():
     trimmed["plugins"][1]["versions"][0]["tar_url"] = "https://evil.example/a.tar.gz"
     with pytest.raises(cut.Stop, match="tar_url"):
         cut.check_urls(trimmed, local=True)
+
+
+@pytest.mark.parametrize(
+    ("url", "authorized"),
+    [
+        ("https://api.github.com/repos/Simaptic-Labs/a/releases/assets/1", True),
+        (DOWNLOAD_URL, False),
+    ],
+)
+def test_the_token_goes_only_to_the_api(monkeypatch, url, authorized):
+    sent = {}
+
+    def get(url, headers, timeout):
+        sent.update(headers)
+        return SimpleNamespace(status_code=200, content=b"tarball")
+
+    requests = SimpleNamespace(get=get, codes=SimpleNamespace(ok=200))
+    monkeypatch.setitem(sys.modules, "requests", requests)
+    monkeypatch.setenv(cut.TOKEN_ENV, "market")
+    assert cut.fetch_bytes(url) == b"tarball"
+    assert ("Authorization" in sent) is authorized
 
 
 def test_throwaway_env_drops_the_origin_token_keeps_the_marketplace_one(

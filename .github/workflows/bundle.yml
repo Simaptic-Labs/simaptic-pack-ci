@@ -5,7 +5,7 @@ name: Bundle cut
 # three assets, a published ref is never rebuilt, handoff.yaml is never uploaded)
 # and opens the rolling core pin PR (bundle/core_pin.py; a bot never merges it).
 # `core-pin-only` skips the cut and publish and pins an already published ref.
-# When the newest simaptic-default does not pin the selection (cut.py exit 2) the
+# When the newest simaptic-default does not pin the selection (cut.py exit 10) the
 # cut dispatches simaptic-default bump.yml and stops cleanly.
 # Credentials (R3): a GitHub App (CI_APP_ID + CI_APP_PRIVATE_KEY, owner Simaptic-Labs),
 # one least-privilege installation token per job and purpose, never GITHUB_TOKEN
@@ -186,13 +186,13 @@ jobs:
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
           case "$rc" in
             0) ;;
-            2) echo "::notice::release needed; dispatching simaptic-default bump" ;;
+            10) echo "::notice::release needed; dispatching simaptic-default bump" ;;
             3) echo "::notice::the bundle ref already exists; nothing to cut" ;;
             *) exit "$rc" ;;
           esac
       - name: Mint a token to dispatch the simaptic-default bump
         id: bump-token
-        if: steps.cut.outputs.rc == '2'
+        if: steps.cut.outputs.rc == '10'
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.CI_APP_ID }}
@@ -201,7 +201,7 @@ jobs:
           repositories: simaptic-default
           permission-actions: write
       - name: Dispatch the simaptic-default bump
-        if: steps.cut.outputs.rc == '2'
+        if: steps.cut.outputs.rc == '10'
         env:
           GH_TOKEN: ${{ steps.bump-token.outputs.token }}
         run: |

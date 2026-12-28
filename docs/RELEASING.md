@@ -76,7 +76,7 @@ registry commit, and optionally the `simaptic-default` version core pins now.
    within the major `simaptic-default` pins, never below the pin and with its
    dependencies satisfied. A pack held at its pin gets a `::warning::`.
 2. The newest `simaptic-default` registry entry must pin exactly that selection.
-   If not, it prints the `simaptic-default` release that is needed and exits 2;
+   If not, it prints the `simaptic-default` release that is needed and exits 10;
    the workflow then dispatches the `simaptic-default` bump and stops cleanly. If the pins match the
    current version it prints "pins unchanged" and stops.
 3. It runs the pack-generation tests over the selected packs, exports the bundle

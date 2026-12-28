@@ -11,9 +11,9 @@ Checks, all run so every problem is listed:
 
 1. Schema: core's ``_validate_registry_document`` accepts the document and
    ``filter_v2_registry`` drops nothing (its error log is captured).
-2. Form: every entry is ``tar_url`` under ``https://api.github.com/repos/
-   Simaptic-Labs/``, with no ``git_url`` and no ``subdirectory``. A pack carries
-   ``plugin_api: 1`` and non-empty ``contents`` that is a subset of ``main``,
+2. Form: every entry is ``tar_url`` naming a Simaptic-Labs release asset
+   (``ci_common.asset_repo``), with no ``git_url`` and no ``subdirectory``.
+   A pack carries ``plugin_api: 1`` and non-empty ``contents`` that is a subset of ``main``,
    ``modules``, ``parsers`` (and may list ``dependencies`` with no
    ``registry``; a ``modules`` id list needs ``modules`` in ``contents``); a
    metapackage (``dependencies`` and no ``contents``) lists only exact pins
@@ -49,9 +49,10 @@ from pathlib import Path
 
 import yaml
 
-BC_ASSET = re.compile(
-    r"https://api\.github\.com/repos/Simaptic-Labs/[A-Za-z0-9._-]+/releases/assets/\d+"
-)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ci"))
+
+from ci_common import ASSET_URL_FORMS, asset_repo  # noqa: E402
+
 EXACT_PIN = re.compile(r"==\d+\.\d+\.\d+")
 KINDS = ("pack", "plugin", "agent", "bundle")
 CONTENT_KINDS = {"main", "modules", "parsers"}
@@ -125,7 +126,7 @@ def check_schema(head: dict, schema, *, local: bool) -> list[str]:
 
 
 def check_form(head: dict, *, local: bool) -> list[str]:
-    """(2) Every entry is an API asset ``tar_url`` of the right shape."""
+    """(2) Every entry is a release-asset ``tar_url`` of the right shape."""
     problems = []
     for p in head.get("plugins") or []:
         if not isinstance(p, dict):
@@ -152,10 +153,9 @@ def check_form(head: dict, *, local: bool) -> list[str]:
             problems.append(f"{label} uses git_url; Simaptic-Labs entries use tar_url")
         if not isinstance(url, str):
             problems.append(f"{label} has no tar_url")
-        elif not (BC_ASSET.fullmatch(url) or (local and url.startswith("file://"))):
+        elif not (asset_repo(url) or (local and url.startswith("file://"))):
             problems.append(
-                f"{label} tar_url must be https://api.github.com/repos/"
-                f"Simaptic-Labs/<repo>/releases/assets/<id>, not {url!r}"
+                f"{label} tar_url must be {ASSET_URL_FORMS}, not {url!r}"
             )
         if v.get("subdirectory"):
             problems.append(
