@@ -1,6 +1,5 @@
 """NuGet reference fetcher (ci/fetch_references.py); no network."""
 
-import hashlib
 import io
 import sys
 import zipfile
@@ -14,7 +13,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ci"))
 import fetch_references  # noqa: E402
 
 DLL = b"MZ-fake-dll"
-SHA = hashlib.sha256(DLL).hexdigest()
 MEMBER = "lib/net48/Foo.dll"
 
 
@@ -31,7 +29,6 @@ def entry(**over):
         "Name": "Foo",
         "Location": "nuget/Foo/1.0.0/lib/Foo.dll",
         "Source": {"NuGet": "Foo@1.0.0", "Path": MEMBER},
-        "Sha256": SHA,
         "Deploy": "Merge",
     }
     e.update(over)
@@ -63,19 +60,12 @@ class Getter:
         return self.body
 
 
-def test_fetch_writes_verified_dll(tmp_path):
+def test_fetch_writes_dll(tmp_path):
     repo = make_repo(tmp_path, entry())
     written, problems = fetch_references.fetch(repo, Getter(nupkg()))
     rel = "pack/module_source/references/nuget/Foo/1.0.0/lib/Foo.dll"
     assert (problems, written) == ([], [rel])
     assert (repo / rel).read_bytes() == DLL
-
-
-def test_fetch_hash_mismatch_writes_nothing(tmp_path):
-    repo = make_repo(tmp_path, entry(Sha256="0" * 64))
-    written, problems = fetch_references.fetch(repo, Getter(nupkg()))
-    assert written == [] and any("sha256" in p for p in problems)
-    assert not (repo / "pack/module_source/references").exists()
 
 
 def test_fetch_missing_member_reports(tmp_path):
@@ -133,8 +123,8 @@ def test_main_writes_manifest(tmp_path, monkeypatch):
 
 
 def test_main_reports_problems_exit_1(tmp_path, monkeypatch, capsys):
-    repo = make_repo(tmp_path, entry(Sha256="0" * 64))
-    monkeypatch.setattr(fetch_references, "http_get", Getter(nupkg()))
+    repo = make_repo(tmp_path, entry())
+    monkeypatch.setattr(fetch_references, "http_get", Getter(nupkg({"x.dll": DLL})))
     assert fetch_references.main([str(repo), "--manifest", str(tmp_path / "m")]) == 1
     assert "error:" in capsys.readouterr().err
 

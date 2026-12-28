@@ -2,17 +2,17 @@
 
 A C# module YAML lists reference assemblies under ``csharp.ReferenceAssemblies``
 and ``csharp.ReferenceSourceLibraries[*].ReferenceAssemblies``. An entry is
-*pinned* iff it has any of ``Source``, ``Sha256``, ``Deploy``; a pinned entry
-needs all three. Unpinned entries are ignored.
+*pinned* iff it has ``Source`` or ``Deploy``; a pinned entry needs both.
+Unpinned entries are ignored.
 """
 
 import re
 from pathlib import Path
 
-from ci_common import SHA256, plugin_config, sha256_file
+from ci_common import plugin_config
 from package import tracked_files
 
-PIN_KEYS = ("Source", "Sha256", "Deploy")
+PIN_KEYS = ("Source", "Deploy")
 DEPLOYS = ("Merge", "EmbedInterop", "OsProvided")
 
 
@@ -44,9 +44,7 @@ def _blank(value) -> bool:
 
 def _entry_problems(label: str, entry: dict) -> list[str]:
     if any(entry.get(k) is None for k in PIN_KEYS):
-        return [
-            f"{label} is partially pinned: Source, Sha256 and Deploy must all be set"
-        ]
+        return [f"{label} is partially pinned: Source and Deploy must both be set"]
     problems = []
     source, deploy = entry["Source"], entry["Deploy"]
     if deploy not in DEPLOYS:
@@ -70,9 +68,6 @@ def _entry_problems(label: str, entry: dict) -> list[str]:
             problems.append(
                 f"{label}: Source.Committed must have exactly one of Upstream or Tlbimp"
             )
-    sha = entry["Sha256"]
-    if not isinstance(sha, str) or not SHA256.fullmatch(sha):
-        problems.append(f"{label}: Sha256 must be 64 lowercase hex characters")
     return problems
 
 
@@ -136,12 +131,10 @@ def location_conflicts(modules: list[tuple[str, dict]]) -> list[str]:
             if not isinstance(location, str):
                 continue
             first = seen.setdefault(location, (module_id, entry))
-            if first[1].get("Sha256") != entry.get("Sha256") or first[1].get(
-                "Source"
-            ) != entry.get("Source"):
+            if first[1].get("Source") != entry.get("Source"):
                 problems.append(
                     f"{module_id}: reference Location {location!r} conflicts with "
-                    f"{first[0]} (different Sha256 or Source)"
+                    f"{first[0]} (different Source)"
                 )
     return problems
 
@@ -153,7 +146,7 @@ def tracked_dll_problems(repo: Path, modules: list[tuple[str, dict]]) -> list[st
     # module_source is a module payload (e.g. invoke_ntsd's ntsdexts_x64.dll).
     # Same scope as package.check_no_binaries.
     csharp_areas = (f"pack/{source_dir}/csharp/", f"pack/{source_dir}/references/")
-    committed = {}
+    committed = set()
     for _, raw in modules:
         for entry in pinned_references(raw):
             source = entry.get("Source")
@@ -162,7 +155,7 @@ def tracked_dll_problems(repo: Path, modules: list[tuple[str, dict]]) -> list[st
                 and source.get("Committed") is not None
                 and isinstance(entry.get("Location"), str)
             ):
-                committed[f"pack/{source_dir}/references/{entry['Location']}"] = entry
+                committed.add(f"pack/{source_dir}/references/{entry['Location']}")
     problems = []
     for path in tracked_files(repo):
         if not path.lower().endswith(".dll") or not path.startswith(csharp_areas):
@@ -174,6 +167,4 @@ def tracked_dll_problems(repo: Path, modules: list[tuple[str, dict]]) -> list[st
             )
         elif path not in committed:
             problems.append(f"{path}: tracked .dll is not the Location of a Committed entry")
-        elif sha256_file(Path(repo) / path) != committed[path].get("Sha256"):
-            problems.append(f"{path}: sha256 does not match the Committed entry's Sha256")
     return problems

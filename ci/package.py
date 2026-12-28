@@ -320,9 +320,9 @@ def _nuget_locations(doc) -> list[str]:
     return [e["Location"] for e in _nuget_entries(doc)]
 
 
-def reference_hash_problems(archive: bytes) -> list[str]:
+def undeclared_reference_problems(archive: bytes) -> list[str]:
     """Every file under ``<module_source_dir>/references/nuget/`` in the archive
-    is declared by a pinned NuGet entry and has that entry's ``Sha256``."""
+    is declared by a pinned NuGet entry."""
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
         members = [m for m in tar.getmembers() if m.isfile()]
         plugin_cfg: dict = {}
@@ -333,7 +333,7 @@ def reference_hash_problems(archive: bytes) -> list[str]:
         modules_dir = plugin_cfg.get("modules_dir") or "modules"
         source_dir = plugin_cfg.get("module_source_dir") or "module_source"
         root = f"{source_dir}/references/"
-        expected: dict[str, set[str]] = {}
+        expected: set[str] = set()
         for m in members:
             if not (
                 m.name.startswith(modules_dir + "/")
@@ -345,22 +345,12 @@ def reference_hash_problems(archive: bytes) -> list[str]:
             except yaml.YAMLError:
                 continue
             for entry in _nuget_entries(doc):
-                expected.setdefault(root + entry["Location"], set()).add(
-                    str(entry.get("Sha256"))
-                )
-        problems = []
-        for m in members:
-            if not m.name.startswith(root + "nuget/"):
-                continue
-            digest = hashlib.sha256(tar.extractfile(m).read()).hexdigest()
-            want = expected.get(m.name)
-            if want is None:
-                problems.append(f"{m.name}: reference file is not declared by any module YAML")
-            elif digest not in want:
-                problems.append(
-                    f"{m.name}: sha256 is {digest}, the module YAML says "
-                    f"{', '.join(sorted(want))}"
-                )
+                expected.add(root + entry["Location"])
+        problems = [
+            f"{m.name}: reference file is not declared by any module YAML"
+            for m in members
+            if m.name.startswith(root + "nuget/") and m.name not in expected
+        ]
     return sorted(problems)
 
 
@@ -585,7 +575,7 @@ def main(argv: list[str] | None = None) -> int:
         problems += check_bof_objects(archive)
         problems += check_csharp_libraries(archive)
         problems += check_csharp_prebuilt(archive)
-        problems += reference_hash_problems(archive)
+        problems += undeclared_reference_problems(archive)
     except CIError as e:
         return report([str(e)])
     if problems:

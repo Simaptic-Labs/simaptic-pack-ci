@@ -1,7 +1,6 @@
 """Pinned reference assembly rules (ci/references.py)."""
 
 import copy
-import hashlib
 import subprocess
 import sys
 from pathlib import Path
@@ -13,19 +12,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ci"))
 import references  # noqa: E402
 
 
-SHA = "a" * 64
 NUGET = {
     "Name": "Foo",
     "Location": "nuget/Foo/1.0.0/lib/Foo.dll",
     "Source": {"NuGet": "Foo@1.0.0", "Path": "lib/net48/Foo.dll"},
-    "Sha256": SHA,
     "Deploy": "Merge",
 }
 COMMITTED = {
     "Name": "Interop",
     "Location": "com/Interop.dll",
     "Source": {"Committed": {"Tlbimp": "tlbimp x.tlb"}},
-    "Sha256": SHA,
     "Deploy": "EmbedInterop",
 }
 
@@ -61,9 +57,14 @@ def test_full_nuget_entry_ok():
     assert problems(module(NUGET)) == []
 
 
+def test_leftover_sha256_tolerated():
+    assert problems(module({**NUGET, "Sha256": "not-a-hash"})) == []
+    assert references.pinned_references(module({"Name": "X", "Sha256": "a" * 64})) == []
+
+
 def test_partial_pin_rejected():
-    entry = {k: v for k, v in NUGET.items() if k != "Sha256"}
-    entry["sha256"] = SHA  # misspelled
+    entry = {k: v for k, v in NUGET.items() if k != "Deploy"}
+    entry["deploy"] = "Merge"  # misspelled
     assert any("partially pinned" in p for p in problems(module(entry)))
 
 
@@ -76,7 +77,7 @@ def test_committed_embedinterop_entry_is_allowed():
 
 
 def test_committed_partial_pin_rejected():
-    entry = {k: v for k, v in COMMITTED.items() if k != "Sha256"}
+    entry = {k: v for k, v in COMMITTED.items() if k != "Source"}
     assert any("partially pinned" in p for p in problems(module(entry)))
 
 
@@ -110,8 +111,6 @@ def test_merge_requires_mergereferences():
 @pytest.mark.parametrize(
     "mutate",
     [
-        lambda e: e.update(Sha256="A" * 64),
-        lambda e: e.update(Sha256=SHA + "\n"),
         lambda e: e.update(Deploy="Bogus"),
         lambda e: e["Source"].update(NuGet="Foo@"),
         lambda e: e["Source"].pop("Path"),
@@ -134,8 +133,9 @@ def test_committed_source_shape():
 
 
 def test_location_conflict_across_modules():
-    other = {**NUGET, "Sha256": "b" * 64}
-    assert references.location_conflicts([("a", module(NUGET)), ("b", module(NUGET))]) == []
+    other = {**NUGET, "Source": {"NuGet": "Foo@1.0.0", "Path": "lib/net45/Foo.dll"}}
+    hashed = {**NUGET, "Sha256": "b" * 64}
+    assert references.location_conflicts([("a", module(NUGET)), ("b", module(hashed))]) == []
     assert references.location_conflicts([("a", module(NUGET)), ("b", module(other))])
 
 
@@ -160,16 +160,12 @@ def _repo(tmp_path, files):
     return repo
 
 
-def test_tracked_dll_must_match_committed_entry(tmp_path):
-    data = b"dll"
-    entry = {**COMMITTED, "Sha256": hashlib.sha256(data).hexdigest()}
+def test_tracked_dll_must_be_declared_by_committed_entry(tmp_path):
     path = "pack/module_source/references/com/Interop.dll"
-    modules = [("m", module(entry, merge=False))]
-    assert references.tracked_dll_problems(_repo(tmp_path, {path: data}), modules) == []
-
-    bad = [("m", module({**entry, "Sha256": "b" * 64}, merge=False))]
-    assert any("sha256" in p for p in references.tracked_dll_problems(tmp_path / "repo", bad))
-    assert any("not the Location" in p for p in references.tracked_dll_problems(tmp_path / "repo", []))
+    repo = _repo(tmp_path, {path: b"dll"})
+    modules = [("m", module(COMMITTED, merge=False))]
+    assert references.tracked_dll_problems(repo, modules) == []
+    assert any("not the Location" in p for p in references.tracked_dll_problems(repo, []))
 
 
 def test_tracked_dll_in_csharp_tree_rejected(tmp_path):

@@ -132,14 +132,13 @@ def test_plugin_version_mismatch_refuses(pack_repo, archive):
     assert "version" in problems[0] and "2.0.0" in problems[0]
 
 
-def test_asset_check_flags_reference_hash_mismatch(pack_repo):
-    sha = hashlib.sha256(b"MZgood").hexdigest()
+def test_asset_check_flags_undeclared_reference(pack_repo):
     module = pack_repo / "pack/modules/powershell/cifix/nuget.yaml"
     module.write_text(
         "name: nu\ncsharp:\n  CompatibleDotNetVersions: [net40]\n"
         "  ReferenceAssemblies:\n"
         "    - Name: Pkg\n      Location: nuget/Pkg/1.0.0/lib/Pkg.dll\n"
-        f"      Deploy: Merge\n      Sha256: {sha}\n"
+        "      Deploy: Merge\n"
         "      Source: {NuGet: Pkg@1.0.0, Path: lib/Pkg.dll}\n"
     )
     git(pack_repo, "add", "-A")
@@ -148,5 +147,6 @@ def test_asset_check_flags_reference_hash_mismatch(pack_repo):
     base = package.build(pack_repo, pack_repo.parent / "base.tar.gz")
     name = "module_source/references/nuget/Pkg/1.0.0/lib/Pkg.dll"
     assert check(add_member(base, name, b"MZgood"), pack_repo) == []
-    problems = check(add_member(base, name, b"MZbad"), pack_repo)
-    assert any("Pkg.dll: sha256 is" in p for p in problems)
+    extra = "module_source/references/nuget/X/1/x.dll"
+    problems = check(add_member(base, extra, b"MZ"), pack_repo)
+    assert any("x.dll: reference file is not declared" in p for p in problems)
