@@ -490,7 +490,7 @@ def test_git_url_entry_fails():
 @pytest.mark.parametrize(
     "url",
     [
-        "https://github.com/Simaptic-Labs/x/releases/download/v1/x.tar.gz",
+        "https://github.com/evil/x/releases/download/v1/x.tar.gz",
         "https://api.github.com/repos/evil/x/releases/assets/1",
         "https://api.github.com.evil/repos/Simaptic-Labs/x/releases/assets/1",
         "https://api.github.com/repos/Simaptic-Labs/x/releases/assets/abc",
@@ -501,6 +501,12 @@ def test_wrong_url_form_fails(url):
     doc = document(("pack-b", [{**_form_entry(), "tar_url": url}]))
     (problem,) = check.check_form(doc, local=False)
     assert "tar_url must be https://api.github.com/repos/Simaptic-Labs/" in problem
+
+
+def test_download_url_form_passes():
+    url = "https://github.com/Simaptic-Labs/x/releases/download/v1.0.0/x-1.0.0.tar.gz"
+    doc = document(("pack-b", [{**_form_entry(), "tar_url": url}]))
+    assert check.check_form(doc, local=False) == []
 
 
 def test_file_url_refused_without_local_rehearsal(reg, capsys):

@@ -12,7 +12,6 @@ Reads ``GITHUB_TOKEN_ORIGIN`` from the environment; exits 0 (pass) or 1.
 
 import argparse
 import os
-import re
 import sys
 import time
 from dataclasses import dataclass
@@ -20,18 +19,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ci_common import COMMIT, CIError, load_yaml, report  # noqa: E402
+from ci_common import (  # noqa: E402
+    ASSET_URL_FORMS,
+    COMMIT,
+    CIError,
+    asset_repo,
+    load_yaml,
+    report,
+)
 from gh_api import GhApi, GhApiError  # noqa: E402
 
 CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
 TOKEN_ENV = "GITHUB_TOKEN_ORIGIN"  # noqa: S105 - the env var's name
-_API_ASSET = re.compile(
-    r"https://api\.github\.com/repos/(Simaptic-Labs/[A-Za-z0-9._-]+)/releases/assets/\d+"
-)
-_DIRECT_ASSET = re.compile(
-    r"https://github\.com/(Simaptic-Labs/[A-Za-z0-9._-]+)/releases/download/v[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.tar\.gz"
-)
-BC_ASSET = _API_ASSET
 NOT_PR_MERGE = "is not the merge of a PR into main"
 
 
@@ -71,15 +70,11 @@ def load_exemptions(path: Path) -> list[Exemption]:
 
 
 def repo_from_tar_url(url: str) -> str:
-    """``Simaptic-Labs/<repo>`` from an API asset URL or a direct download URL."""
-    m = _API_ASSET.fullmatch(url or "") or _DIRECT_ASSET.fullmatch(url or "")
-    if not m:
-        raise ValueError(
-            f"{url!r} is not a Simaptic-Labs release-asset URL"
-            " (expected api.github.com/.../assets/<id>"
-            " or github.com/.../releases/download/<tag>/<file>)"
-        )
-    return m.group(1)
+    """``Simaptic-Labs/<repo>`` from a release-asset URL; ValueError otherwise."""
+    repo = asset_repo(url or "")
+    if not repo:
+        raise ValueError(f"{url!r} is not {ASSET_URL_FORMS}")
+    return repo
 
 
 def tag_commit(api: GhApi, repo: str, tag: str) -> str:

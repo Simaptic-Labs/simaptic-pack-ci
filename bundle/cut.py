@@ -30,9 +30,10 @@ Run it under the Simaptic checkout's uv environment
 (``uv run --project <simaptic-ce>/server --no-sync python bundle/cut.py ...``):
 core's code, ``requests`` and ``cryptography`` are
 imported or launched from it. Asset downloads use
-``SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN`` and only reach
-``https://api.github.com/repos/Simaptic-Labs/...``. Exit codes: 0 done or
-"pins unchanged"; 1 a check failed; 2 an ``simaptic-default`` release is needed;
+``SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN`` for API URLs and only reach
+Simaptic-Labs release assets. Exit codes: 0 done or
+"pins unchanged"; 1 a check failed; 10 an ``simaptic-default`` release is needed
+(not 2, which uv and argparse use for their own failures);
 3 ``<out>/<ref>/`` already holds a file of this ref (a ref is never rebuilt).
 """
 
@@ -61,10 +62,13 @@ sys.path.insert(0, str(HERE))
 import package as package_job  # noqa: E402
 import selection as selection_rule  # noqa: E402
 from ci_common import (  # noqa: E402
+    API_ASSET_URL,
+    ASSET_URL_FORMS,
     COMMIT,
     SHA256,
     VERSION,
     CIError,
+    asset_repo,
     plugin_id,
     version_key,
 )
@@ -82,9 +86,6 @@ DEFAULT_PACK = "simaptic-default"
 RELEASE_REPO = "Simaptic-Labs/simaptic-module-bundle"
 ASSET = "simaptic-module-bundle-{ref}.tar.gz"
 EXACT_PIN = re.compile(r"==(\d+\.\d+\.\d+)")
-BC_ASSET = re.compile(
-    r"https://api\.github\.com/repos/Simaptic-Labs/[A-Za-z0-9._-]+/releases/assets/\d+"
-)
 TOKEN_ENV = "SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN"  # noqa: S105 - the env var's name
 # Credentials the packs' own code must not inherit.
 GATE_STRIPPED = frozenset(
@@ -96,7 +97,7 @@ SERVER = "server"
 GENERATION_TEST = "src/simaptic/test/test_pack_generation.py"
 
 
-EXIT_FAILED, EXIT_RELEASE_NEEDED, EXIT_EXISTS = 1, 2, 3
+EXIT_FAILED, EXIT_RELEASE_NEEDED, EXIT_EXISTS = 1, 10, 3
 
 
 class Stop(Exception):
@@ -225,16 +226,15 @@ def trim(registry: dict, version: str, selection: dict[str, str]) -> dict:
 
 
 def check_urls(trimmed: dict, *, local: bool) -> None:
-    """Every kept entry is an API asset (or, rehearsing, an absolute file://)."""
+    """Every kept entry is a release asset (or, rehearsing, an absolute file://)."""
     for plugin in trimmed["plugins"]:
         for v in plugin["versions"]:
             url = str(v.get("tar_url") or "")
-            ok = BC_ASSET.fullmatch(url) or (local and url.startswith("file://"))
+            ok = asset_repo(url) or (local and url.startswith("file://"))
             if not ok:
                 raise Stop(
-                    f"{plugin['name']} {v['name']}: tar_url {url!r} must be an "
-                    "https://api.github.com/repos/Simaptic-Labs/<repo>/releases/"
-                    "assets/<id> URL" + (" (or file://)" if local else "")
+                    f"{plugin['name']} {v['name']}: tar_url {url!r} must be "
+                    + ASSET_URL_FORMS + (" (or file://)" if local else "")
                 )
             if not SHA256.fullmatch(str(v.get("sha256") or "")):
                 raise Stop(f"{plugin['name']} {v['name']}: no sha256")
@@ -248,11 +248,11 @@ def fetch_bytes(url: str) -> bytes:
         return Path(url.removeprefix("file://")).read_bytes()
     import requests  # noqa: PLC0415 - only the uv env has it
 
-    if not BC_ASSET.fullmatch(url):
+    if not asset_repo(url):
         raise Stop(f"refusing to fetch {url!r}")
     headers = {"Accept": "application/octet-stream"}
     token = os.environ.get(TOKEN_ENV)
-    if token:
+    if token and API_ASSET_URL.fullmatch(url):
         headers["Authorization"] = f"Bearer {token}"
     # requests drops Authorization when a redirect changes host.
     response = requests.get(url, headers=headers, timeout=60)

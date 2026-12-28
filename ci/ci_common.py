@@ -19,6 +19,17 @@ VERSION = re.compile(r"\d+\.\d+\.\d+")
 TAG = re.compile(r"v(\d+\.\d+\.\d+)")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 COMMIT = re.compile(r"[0-9a-f]{40}")
+# A registry entry's tar_url: the asset's API URL or its download URL.
+API_ASSET_URL = re.compile(
+    r"https://api\.github\.com/repos/(Simaptic-Labs/[A-Za-z0-9._-]+)/releases/assets/\d+"
+)
+DOWNLOAD_URL = re.compile(
+    r"https://github\.com/(Simaptic-Labs/[A-Za-z0-9._-]+)/releases/download/v[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.tar\.gz"
+)
+ASSET_URL_FORMS = (
+    "https://api.github.com/repos/Simaptic-Labs/<repo>/releases/assets/<id> or "
+    "https://github.com/Simaptic-Labs/<repo>/releases/download/<tag>/<file>.tar.gz"
+)
 # Simaptic's slugify (server/src/simaptic/server/utils/string_util.py): the plugin id.
 _SLUG = re.compile(r"[/_\-\s]")
 
@@ -32,6 +43,12 @@ def report(problems: list[str]) -> int:
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)
     return 1 if problems else 0
+
+
+def asset_repo(url: str) -> str | None:
+    """``Simaptic-Labs/<repo>`` when ``url`` is a release-asset URL, else None."""
+    m = API_ASSET_URL.fullmatch(url) or DOWNLOAD_URL.fullmatch(url)
+    return m.group(1) if m else None
 
 
 def plugin_id(name: str) -> str:

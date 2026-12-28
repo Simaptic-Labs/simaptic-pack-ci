@@ -12,7 +12,6 @@ import argparse
 import copy
 import difflib
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -21,21 +20,15 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ci_common import (  # noqa: E402
+    ASSET_URL_FORMS,
     SHA256,
     VERSION,
     CIError,
+    asset_repo,
     load_yaml,
     plugin_id,
     report,
 )
-
-_API_ASSET_URL = re.compile(
-    r"https://api\.github\.com/repos/Simaptic-Labs/[A-Za-z0-9._-]+/releases/assets/\d+"
-)
-_DIRECT_ASSET_URL = re.compile(
-    r"https://github\.com/Simaptic-Labs/[A-Za-z0-9._-]+/releases/download/v[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.tar\.gz"
-)
-ASSET_URL = _API_ASSET_URL
 
 
 def add_entry(
@@ -136,15 +129,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     problems = []
-    if not (
-        _API_ASSET_URL.fullmatch(args.asset_url)
-        or _DIRECT_ASSET_URL.fullmatch(args.asset_url)
-    ):
-        problems.append(
-            "asset URL must be https://api.github.com/repos/Simaptic-Labs/<repo>"
-            "/releases/assets/<id> or https://github.com/Simaptic-Labs/<repo>"
-            f"/releases/download/<tag>/<file>.tar.gz, not {args.asset_url!r}"
-        )
+    if not asset_repo(args.asset_url):
+        problems.append(f"asset URL must be {ASSET_URL_FORMS}, not {args.asset_url!r}")
     if not SHA256.fullmatch(args.sha256):
         problems.append("sha256 must be 64 lowercase hex digits")
     if problems:
