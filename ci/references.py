@@ -70,8 +70,6 @@ def _entry_problems(label: str, entry: dict) -> list[str]:
             problems.append(
                 f"{label}: Source.Committed must have exactly one of Upstream or Tlbimp"
             )
-        if deploy != "EmbedInterop":
-            problems.append(f"{label}: Committed sources require Deploy: EmbedInterop")
     sha = entry["Sha256"]
     if not isinstance(sha, str) or not SHA256.fullmatch(sha):
         problems.append(f"{label}: Sha256 must be 64 lowercase hex characters")

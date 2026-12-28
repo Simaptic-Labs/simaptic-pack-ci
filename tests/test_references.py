@@ -67,10 +67,17 @@ def test_partial_pin_rejected():
     assert any("partially pinned" in p for p in problems(module(entry)))
 
 
-def test_committed_requires_embedinterop():
-    entry = {**COMMITTED, "Deploy": "Merge"}
-    assert any("EmbedInterop" in p for p in problems(module(entry)))
+def test_committed_merge_entry_is_allowed():
+    assert problems(module({**COMMITTED, "Deploy": "Merge"})) == []
+
+
+def test_committed_embedinterop_entry_is_allowed():
     assert problems(module(COMMITTED, merge=False)) == []
+
+
+def test_committed_partial_pin_rejected():
+    entry = {k: v for k, v in COMMITTED.items() if k != "Sha256"}
+    assert any("partially pinned" in p for p in problems(module(entry)))
 
 
 @pytest.mark.parametrize(
