@@ -247,14 +247,12 @@ NUGET_REF = {
     "Name": "Foo",
     "Location": "nuget/Foo/1.0.0/Foo.dll",
     "Source": {"NuGet": "Foo@1.0.0", "Path": "lib/net48/Foo.dll"},
-    "Sha256": "a" * 64,
     "Deploy": "Merge",
 }
 COM_REF = {
     "Name": "Interop.Bar",
     "Location": "com/Interop.Bar.dll",
     "Source": {"Committed": {"Upstream": f"owner/alpha@{SA}:lib/Interop.Bar.dll"}},
-    "Sha256": "b" * 64,
     "Deploy": "EmbedInterop",
 }
 NUGET_UP = {

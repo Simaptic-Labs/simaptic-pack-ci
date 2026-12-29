@@ -566,7 +566,6 @@ def _pinned_module(name):
         {
             "Name": "X.dll",
             "Source": {"NuGet": "X@1.0", "Path": "lib/X.dll"},
-            "Sha256": "0" * 64,
             "Deploy": "OsProvided",
         }
     ]

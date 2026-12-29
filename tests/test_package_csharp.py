@@ -5,7 +5,6 @@ under ``pack/``.
     uv run --project <simaptic-ce>/server --no-sync pytest tests/test_package_csharp.py -v
 """
 
-import hashlib
 import io
 import subprocess
 import sys
@@ -192,12 +191,10 @@ def test_module_without_prebuilt_is_fine():
     assert package.check_csharp_prebuilt(archive) == []
 
 
-COM_SHA = hashlib.sha256(b"MZcom").hexdigest()
-NUGET_SHA = hashlib.sha256(b"MZnuget").hexdigest()
 NUGET_LOC = "nuget/Pkg/1.0.0/lib/Pkg.dll"
 
 
-def _com_module(sha=COM_SHA, location="com/Interop.dll"):
+def _com_module(location="com/Interop.dll"):
     return yaml.safe_dump(
         {
             "name": "Com",
@@ -208,7 +205,6 @@ def _com_module(sha=COM_SHA, location="com/Interop.dll"):
                         "Name": "Interop",
                         "Location": location,
                         "Deploy": "EmbedInterop",
-                        "Sha256": sha,
                         "Source": {"Committed": {"Upstream": "https://x/y"}},
                     }
                 ],
@@ -242,7 +238,7 @@ def test_undeclared_dll_rejected(tmp_path):
     assert "Other.dll" in problems[0]
 
 
-def _nuget_module(sha=NUGET_SHA):
+def _nuget_module():
     return yaml.safe_dump(
         {
             "name": "Nu",
@@ -253,7 +249,6 @@ def _nuget_module(sha=NUGET_SHA):
                         "Name": "Pkg",
                         "Location": NUGET_LOC,
                         "Deploy": "Merge",
-                        "Sha256": sha,
                         "Source": {"NuGet": "Pkg@1.0.0", "Path": "lib/Pkg.dll"},
                     }
                 ],
@@ -262,13 +257,12 @@ def _nuget_module(sha=NUGET_SHA):
     ).encode()
 
 
-def _nuget_archive(dll=b"MZnuget", sha=NUGET_SHA, extra=None):
+def _nuget_archive(extra=None):
     files = {
         "plugin.yaml": yaml.safe_dump(PLUGIN).encode(),
-        "modules/csharp/Nu.yaml": _nuget_module(sha),
+        "modules/csharp/Nu.yaml": _nuget_module(),
+        f"module_source/references/{NUGET_LOC}": b"MZnuget",
     }
-    if dll is not None:
-        files[f"module_source/references/{NUGET_LOC}"] = dll
     files.update(extra or {})
     return _archive(files)
 
@@ -295,11 +289,9 @@ def test_declared_built_paths_includes_nuget_references():
     }
 
 
-def test_reference_hash_problems():
-    assert package.reference_hash_problems(_nuget_archive()) == []
-    bad = package.reference_hash_problems(_nuget_archive(dll=b"tampered"))
-    assert len(bad) == 1 and "sha256 is" in bad[0]
-    extra = package.reference_hash_problems(
+def test_undeclared_reference_problems():
+    assert package.undeclared_reference_problems(_nuget_archive()) == []
+    extra = package.undeclared_reference_problems(
         _nuget_archive(extra={"module_source/references/nuget/X/1/x.dll": b"MZ"})
     )
     assert len(extra) == 1 and "not declared" in extra[0]

@@ -746,7 +746,7 @@ def test_bundle_cut_accepts_tarball_with_references(tmp_path, pack_repo):
         "name: nu\ncsharp:\n  CompatibleDotNetVersions: [net40]\n"
         "  ReferenceAssemblies:\n"
         "    - Name: Pkg\n      Location: nuget/Pkg/1.0.0/lib/Pkg.dll\n"
-        "      Deploy: Merge\n      Sha256: " + "0" * 64 + "\n"
+        "      Deploy: Merge\n"
         "      Source: {NuGet: Pkg@1.0.0, Path: lib/Pkg.dll}\n"
     )
     git(pack_repo, "add", "-A")

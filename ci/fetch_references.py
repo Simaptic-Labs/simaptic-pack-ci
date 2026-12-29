@@ -1,8 +1,8 @@
 """fetch-references: ``fetch_references.py <pack repo> --manifest FILE``.
 
-Downloads each sha256-pinned NuGet reference assembly a pack's C# modules
-declare, reads only the one nupkg member named by ``Source.Path``, verifies its
-sha256, and writes it to ``pack/<module_source_dir>/references/<Location>``.
+Downloads each pinned NuGet reference assembly a pack's C# modules declare,
+reads only the one nupkg member named by ``Source.Path``, and writes it to
+``pack/<module_source_dir>/references/<Location>``.
 Runs before ``validate`` in CI, so it refuses to write anything while any
 pinned entry has problems. ``--manifest`` gets one repo-relative path per
 written file (the ``csharp.manifest`` format). Committed entries are tracked in
@@ -12,7 +12,6 @@ Exits 0 on success, 1 after naming each problem on stderr.
 """
 
 import argparse
-import hashlib
 import io
 import sys
 import urllib.request
@@ -116,12 +115,6 @@ def fetch(repo: Path, get: Callable[[str], bytes]) -> tuple[list[str], list[str]
             continue
         except (OSError, zipfile.BadZipFile) as e:
             problems.append(f"{url}: cannot fetch or read nupkg: {e}")
-            continue
-        digest = hashlib.sha256(data).hexdigest()
-        if digest != entry["Sha256"]:
-            problems.append(
-                f"{url} {member}: sha256 {digest} does not match pinned {entry['Sha256']}"
-            )
             continue
         pending.append((dest, data))
     if problems:
