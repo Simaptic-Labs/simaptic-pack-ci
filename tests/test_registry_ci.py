@@ -153,6 +153,15 @@ def test_real_asset_url_form_accepted_by_form_check():
     assert check.check_form(doc, local=False) == []
 
 
+def test_direct_download_url_form_accepted_by_form_check():
+    url = (
+        "https://github.com/Simaptic-Labs/simaptic-pack-x/releases/download/"
+        "v1.0.0/x-1.0.0.tar.gz"
+    )
+    doc = document(("pack-a", [{**_form_entry(), "tar_url": url}]))
+    assert check.check_form(doc, local=False) == []
+
+
 def _form_entry():
     return {
         "name": "1.0.0",
@@ -490,7 +499,9 @@ def test_git_url_entry_fails():
 @pytest.mark.parametrize(
     "url",
     [
-        "https://github.com/Simaptic-Labs/x/releases/download/v1/x.tar.gz",
+        "https://github.com/evil/x/releases/download/v1/x.tar.gz",
+        "https://github.com.evil/Simaptic-Labs/x/releases/download/v1/x.tar.gz",
+        "https://github.com/Simaptic-Labs/x/releases/download/v1/x.zip",
         "https://api.github.com/repos/evil/x/releases/assets/1",
         "https://api.github.com.evil/repos/Simaptic-Labs/x/releases/assets/1",
         "https://api.github.com/repos/Simaptic-Labs/x/releases/assets/abc",
