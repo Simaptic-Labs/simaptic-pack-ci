@@ -190,6 +190,11 @@ def test_a_ref_is_never_rebuilt(tmp_path, capsys):
 def test_urls_must_be_api_assets_unless_rehearsing():
     trimmed = cut.trim(registry_doc(), "1.1.0", {"pack-a": "1.1.0", "pack-b": "1.0.0"})
     cut.check_urls(trimmed, local=False)
+    trimmed["plugins"][1]["versions"][0]["tar_url"] = (
+        "https://github.com/Simaptic-Labs/pack-b/releases/download/v1.0.0/"
+        "pack-b-1.0.0.tar.gz"
+    )
+    cut.check_urls(trimmed, local=False)
     trimmed["plugins"][1]["versions"][0]["tar_url"] = "file:///tmp/a.tar.gz"
     with pytest.raises(cut.Stop, match="tar_url"):
         cut.check_urls(trimmed, local=False)

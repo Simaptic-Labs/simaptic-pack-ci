@@ -82,8 +82,11 @@ DEFAULT_PACK = "simaptic-default"
 RELEASE_REPO = "Simaptic-Labs/simaptic-module-bundle"
 ASSET = "simaptic-module-bundle-{ref}.tar.gz"
 EXACT_PIN = re.compile(r"==(\d+\.\d+\.\d+)")
-BC_ASSET = re.compile(
+_API_ASSET = re.compile(
     r"https://api\.github\.com/repos/Simaptic-Labs/[A-Za-z0-9._-]+/releases/assets/\d+"
+)
+_DIRECT_ASSET = re.compile(
+    r"https://github\.com/Simaptic-Labs/[A-Za-z0-9._-]+/releases/download/v[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.tar\.gz"
 )
 TOKEN_ENV = "SIMAPTIC_PLUGIN_MARKETPLACE__GITHUB__TOKEN"  # noqa: S105 - the env var's name
 # Credentials the packs' own code must not inherit.
@@ -229,12 +232,18 @@ def check_urls(trimmed: dict, *, local: bool) -> None:
     for plugin in trimmed["plugins"]:
         for v in plugin["versions"]:
             url = str(v.get("tar_url") or "")
-            ok = BC_ASSET.fullmatch(url) or (local and url.startswith("file://"))
+            ok = (
+                _API_ASSET.fullmatch(url)
+                or _DIRECT_ASSET.fullmatch(url)
+                or (local and url.startswith("file://"))
+            )
             if not ok:
                 raise Stop(
                     f"{plugin['name']} {v['name']}: tar_url {url!r} must be an "
                     "https://api.github.com/repos/Simaptic-Labs/<repo>/releases/"
-                    "assets/<id> URL" + (" (or file://)" if local else "")
+                    "assets/<id> or https://github.com/Simaptic-Labs/<repo>/"
+                    "releases/download/<tag>/<file>.tar.gz URL"
+                    + (" (or file://)" if local else "")
                 )
             if not SHA256.fullmatch(str(v.get("sha256") or "")):
                 raise Stop(f"{plugin['name']} {v['name']}: no sha256")
@@ -248,7 +257,7 @@ def fetch_bytes(url: str) -> bytes:
         return Path(url.removeprefix("file://")).read_bytes()
     import requests  # noqa: PLC0415 - only the uv env has it
 
-    if not BC_ASSET.fullmatch(url):
+    if not (_API_ASSET.fullmatch(url) or _DIRECT_ASSET.fullmatch(url)):
         raise Stop(f"refusing to fetch {url!r}")
     headers = {"Accept": "application/octet-stream"}
     token = os.environ.get(TOKEN_ENV)

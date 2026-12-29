@@ -11,8 +11,11 @@ Checks, all run so every problem is listed:
 
 1. Schema: core's ``_validate_registry_document`` accepts the document and
    ``filter_v2_registry`` drops nothing (its error log is captured).
-2. Form: every entry is ``tar_url`` under ``https://api.github.com/repos/
-   Simaptic-Labs/``, with no ``git_url`` and no ``subdirectory``. A pack carries
+2. Form: every entry's ``tar_url`` is an API asset
+   (``https://api.github.com/repos/Simaptic-Labs/.../releases/assets/<id>``) or a
+   direct download
+   (``https://github.com/Simaptic-Labs/.../releases/download/<tag>/<file>.tar.gz``),
+   with no ``git_url`` and no ``subdirectory``. A pack carries
    ``plugin_api: 1`` and non-empty ``contents`` that is a subset of ``main``,
    ``modules``, ``parsers`` (and may list ``dependencies`` with no
    ``registry``; a ``modules`` id list needs ``modules`` in ``contents``); a
@@ -49,8 +52,11 @@ from pathlib import Path
 
 import yaml
 
-BC_ASSET = re.compile(
+_API_ASSET = re.compile(
     r"https://api\.github\.com/repos/Simaptic-Labs/[A-Za-z0-9._-]+/releases/assets/\d+"
+)
+_DIRECT_ASSET = re.compile(
+    r"https://github\.com/Simaptic-Labs/[A-Za-z0-9._-]+/releases/download/v[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\.tar\.gz"
 )
 EXACT_PIN = re.compile(r"==\d+\.\d+\.\d+")
 KINDS = ("pack", "plugin", "agent", "bundle")
@@ -152,10 +158,16 @@ def check_form(head: dict, *, local: bool) -> list[str]:
             problems.append(f"{label} uses git_url; Simaptic-Labs entries use tar_url")
         if not isinstance(url, str):
             problems.append(f"{label} has no tar_url")
-        elif not (BC_ASSET.fullmatch(url) or (local and url.startswith("file://"))):
+        elif not (
+            _API_ASSET.fullmatch(url)
+            or _DIRECT_ASSET.fullmatch(url)
+            or (local and url.startswith("file://"))
+        ):
             problems.append(
                 f"{label} tar_url must be https://api.github.com/repos/"
-                f"Simaptic-Labs/<repo>/releases/assets/<id>, not {url!r}"
+                f"Simaptic-Labs/<repo>/releases/assets/<id> or https://github.com/"
+                f"Simaptic-Labs/<repo>/releases/download/<tag>/<file>.tar.gz, "
+                f"not {url!r}"
             )
         if v.get("subdirectory"):
             problems.append(
